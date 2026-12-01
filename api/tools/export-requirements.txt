@@ -1,0 +1,57 @@
+# Pins of the venv that api/tools/export_onnx.py runs in (Python 3.11, Windows x64).
+# It needs torch, so it is NOT the app's api/.venv: keep it apart, for example in .cache/export-venv.
+#
+# Build (torch==2.14.1+cpu only exists on the PyTorch CPU index, so it is added next to PyPI):
+#   python -m venv .cache/export-venv
+#   .cache/export-venv/Scripts/python.exe -m pip install -r api/tools/export-requirements.txt \
+#       --extra-index-url https://download.pytorch.org/whl/cpu
+#
+# Run (from the repository root; -X utf8 because the Windows console is not UTF-8, -I ignores PYTHON* variables):
+#   CUDA_VISIBLE_DEVICES=-1 .cache/export-venv/Scripts/python.exe -X utf8 -I api/tools/export_onnx.py \
+#       --source api/models/hub/models--google--siglip2-base-patch16-224/snapshots/<sha> \
+#       --hf-repo opoeci6/siglip2-base-patch16-224-onnx --out .cache/onnx-final/siglip2-base-patch16-224-onnx --verify
+#
+annotated-doc==0.0.4
+anyio==4.12.1
+certifi==2026.2.25
+click==8.3.1
+colorama==0.4.6
+filelock==3.25.2
+flatbuffers==25.12.19
+fsspec==2026.2.0
+h11==0.16.0
+hf-xet==1.4.2
+httpcore==1.0.9
+httpx==0.28.1
+huggingface_hub==1.7.1
+idna==3.11
+Jinja2==3.1.6
+markdown-it-py==4.0.0
+MarkupSafe==3.0.3
+mdurl==0.1.2
+ml_dtypes==0.7.0
+mpmath==1.3.0
+networkx==3.6.1
+numpy==2.4.3
+onnx==1.23.2
+onnx-ir==1.1.0
+onnxruntime==1.24.3
+onnxscript==0.7.2
+packaging==26.0
+pillow==12.1.1
+pillow_heif==1.3.0
+protobuf==6.33.5
+Pygments==2.19.2
+PyYAML==6.0.3
+regex==2026.2.28
+rich==14.3.3
+safetensors==0.7.0
+sentencepiece==0.2.1
+shellingham==1.5.4
+sympy==1.14.0
+tokenizers==0.22.2
+torch==2.14.1+cpu
+tqdm==4.67.3
+transformers==5.3.0
+typer==0.24.1
+typing_extensions==4.15.0
