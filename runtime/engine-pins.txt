@@ -1,0 +1,6 @@
+# Versions of the engine packages that api/constraints.txt does not pin, because the dev venv does not
+# have them: constraints.txt is the exact version list of the dev venv (torch cu130, onnxruntime), and
+# the runtime packs also need the CPU build of torch and the DirectML build of onnxruntime.
+# tools/runtime/make_locks.py reads this file next to constraints.txt; format: name==version.
+torch==2.14.1+cpu
+onnxruntime-directml==1.24.4
