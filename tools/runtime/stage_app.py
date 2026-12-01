@@ -1,6 +1,7 @@
 r"""Stage the parts of the Windows app that are not runtime packs: the bundled Python and the api source.
 
     python tools/runtime/stage_app.py [--out DIR] [--archive PATH] [--vcruntime-dir DIR]
+    python tools/runtime/stage_app.py --check DIR
 
 Default --out is .cache/app-stage. It gets:
   python/      python-build-standalone extracted fresh from the archive (SHA-256 checked against
@@ -19,6 +20,10 @@ downloads it there when it is missing and no --archive is given; this tool does 
 vcruntime140_threads.dll and msvcp140_atomic_wait.dll. Default: the newest
 VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT of the Visual Studio that vswhere finds, else System32. All
 six must have the identical file version.
+
+--check DIR recounts the files and bytes of DIR/python and DIR/api and compares them with DIR/stage.json (and
+the python id with runtime/python.json): the release build uses it on the staged folder that it downloaded
+as an artifact. It needs no build Python.
 """
 import argparse
 import json
@@ -215,6 +220,34 @@ def stage_app(out, archive, vcruntime_dir=None, runtime_dir=common.RUNTIME_DIR, 
     return report
 
 
+def check_stage(folder, runtime_dir=common.RUNTIME_DIR):
+    """The staged folder is the one stage.json describes: the python id, and the file count and byte
+    count of python/ and api/. Returns the report of stage.json."""
+    folder = Path(folder)
+    try:
+        report = json.loads((folder / STAGE_MARKER).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise ToolError(f"cannot read {folder / STAGE_MARKER}: {e}") from None
+    python_info = common.load_python_json(runtime_dir)
+    if not isinstance(report, dict) or report.get("python") != python_info["id"]:
+        raise ToolError(f"{folder / STAGE_MARKER} is for python "
+                        f"{report.get('python') if isinstance(report, dict) else None!r}, "
+                        f"runtime/python.json says {python_info['id']!r}")
+    for name in ("python_dir", "api_dir"):
+        recorded = report.get(name)
+        sub = folder / name.split("_")[0]
+        if not isinstance(recorded, dict) or not sub.is_dir():
+            raise ToolError(f"{name}: missing from {folder / STAGE_MARKER}, or {sub} is not a folder")
+        actual = common.tree_stats(sub)
+        if (actual["files"], actual["bytes"]) != (recorded.get("files"), recorded.get("bytes")):
+            raise ToolError(f"{sub} has {actual['files']} files and {actual['bytes']:,} bytes, "
+                            f"{STAGE_MARKER} says {recorded.get('files')} files and {recorded.get('bytes')} bytes")
+    for required in ("python/python.exe", "api/runtime_boot.py", "api/runtime_extract.py"):
+        if not (folder / required).is_file():
+            raise ToolError(f"{folder / required} is missing")
+    return report
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--out", default=str(common.STAGE_DIR))
@@ -222,7 +255,14 @@ def main(argv):
     parser.add_argument("--vcruntime-dir")
     parser.add_argument("--runtime-dir", default=str(common.RUNTIME_DIR))
     parser.add_argument("--workers", type=int)
+    parser.add_argument("--check", metavar="DIR", help="only check that DIR matches its stage.json")
     args = parser.parse_args(argv)
+    if args.check:
+        report = check_stage(args.check, args.runtime_dir)
+        say(f"{args.check}: python {report['python']}, python/ {report['python_dir']['files']} files "
+            f"{report['python_dir']['bytes']:,} bytes, api/ {report['api_dir']['files']} files "
+            f"{report['api_dir']['bytes']:,} bytes: as stage.json says")
+        return 0
     info = common.load_python_json(args.runtime_dir)
     archive = args.archive or common.DEFAULT_PBS_ARCHIVE_DIR / info["file"]
     stage_app(args.out, archive, args.vcruntime_dir, args.runtime_dir, args.workers)

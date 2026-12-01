@@ -1,7 +1,8 @@
 name: CI
 
 # Frontend checks on every pull request, on pushes to dev/main, and before every release
-# (release.yml calls this workflow, so a change here also gates releases). The backend tests stay local.
+# (release.yml calls this workflow, so a change here also gates releases). The backend tests stay local;
+# the runtime-locks job is the one cheap backend check.
 on:
   pull_request:
   push:
@@ -31,6 +32,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # Latest 22.x, not the runner's cached one: Electron 45 needs >= 22.12
       - name: Set up Node.js 22
@@ -53,3 +56,29 @@ jobs:
       # Renderer bundle plus the Electron main and preload scripts
       - name: Build
         run: npm run build
+
+  # A change to api/requirements.txt, api/constraints.txt or runtime/engine-pins.txt needs new locks
+  # (tools/runtime/make_locks.py), and the pack ids show what a change does to the published packs.
+  # Needs no network and no packages: plain Python.
+  runtime-locks:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Check That the Locks Match the Pins
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -I tools/runtime/make_locks.py --check-pins
+          python -I tools/runtime/pack_id.py --all

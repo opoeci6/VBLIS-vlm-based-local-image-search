@@ -27,7 +27,8 @@ Tools, in `tools/runtime/` (run them with the build Python, see step 1):
 | `build_pack.py` | Installs a lock, prunes, precompiles, writes `.vblis-files.txt` and `.vblis-pack.json`, streams a tar into `xz -T0 -6`, splits it into parts |
 | `make_manifest.py` | Writes the manifest (`schema 1`) from the `pack.json` of the four packs |
 | `check_manifest.mjs` | Runs the app's own `validateManifest` on a manifest file (`node tools/runtime/check_manifest.mjs FILE`) |
-| `stage_app.py` | Stages the pruned, precompiled bundled Python (with one consistent VC++ runtime set) and the allowlisted, precompiled api source |
+| `stage_app.py` | Stages the pruned, precompiled bundled Python (with one consistent VC++ runtime set) and the allowlisted, precompiled api source; `--check DIR` compares a staged folder with its `stage.json` |
+| `published_packs.py` | What the `runtime-packs` release holds: status, anonymous fetch, upload plan, check after the upload (see "CI and publishing") |
 | `validate_pack.py` | Extracts a variant with the staged Python and the real extractor, import-tests it, runs `pip check` and the backend smoke test |
 | `common.py`, `prune_rules.py` | Shared code |
 | `tests/` | `unittest` tests (offline, a few seconds) |
@@ -100,3 +101,71 @@ After a change that should not alter the packs, check with `pack_id.py --all`.
 If `api/requirements.txt`, `api/constraints.txt` or `engine-pins.txt` change, run `make_locks.py` again
 and commit the locks. If a new tracked file appears in `api/`, `stage_app.py` fails until it is on the
 allowlist or the exclusion list in `stage_app.py`.
+
+## CI and publishing
+
+Three workflows in `.github/workflows/`:
+
+| Workflow | What it does |
+| --- | --- |
+| `ci.yml` | Frontend checks, and the job `runtime-locks` (`make_locks.py --check-pins` and `pack_id.py --all`): a change to `api/constraints.txt` without new locks fails early |
+| `runtime-packs.yml` | Builds, validates and publishes the packs. Also called by `release.yml` |
+| `release.yml` | Checks, the packs, the installer, the draft release |
+
+`runtime-packs.yml` has one constant, `VARIANTS: cuda,cpu` (the variants that CI builds and ships; a later stage adds `dml`).
+The kinds it needs are `base` and the engine pack of each variant (`torch-cuda`, `torch-cpu`). Jobs:
+
+1. `plan` (read-only): checks the locks against the pins, computes the ids, and asks the release for
+   `<kind>-<id>.pack.json` of every needed kind, anonymously (`published_packs.py status`). 404 means not
+   published and the pack is built. Any other answer than 200 (after four attempts) fails the job: a GitHub
+   outage never turns into "build it". A published file that is not a valid pack.json also fails.
+2. `build` (read-only, one job per unpublished pack): `build_pack.py --kind K` under the build Python with pip
+   downloading from the indexes, after a check of the free disk space (15 GB) and with `TEMP` and pip's cache on
+   the runner's temp folder. The result must have the planned id. Artifact `pack-<kind>` (7 days).
+3. `validate` (read-only): puts the built packs (artifacts) and the published ones (downloaded anonymously, size and
+   SHA-256 checked) side by side in `.cache/runtime-build/packs/<kind>-<id>/`, checks kind, id and python id of every
+   pack.json, writes the manifest (`base_url` and `release_page` from the repository that runs the workflow, so a
+   fork points at its own release), runs `check_manifest.mjs`, `stage_app.py` and `validate_pack.py` for every
+   variant. Artifacts `runtime-manifest` and `app-stage` (30 days) and the manifest's SHA-256 as output.
+4. `publish` (only with `upload`; the only job with `contents: write`; it runs no npm and no pip): creates the release
+   `runtime-packs` when it is missing (a published pre-release, not marked latest), then uploads what is missing and
+   checks the release afterwards. One publish at a time (`concurrency` group `runtime-packs-publish`, nothing is
+   cancelled while it runs; a third queued run cancels the pending second one, so re-run a cancelled publish by hand).
+
+`release.yml` (`packs` job, then `build`): the installer job downloads `runtime-manifest` and `app-stage`, checks the
+manifest's SHA-256 against the output of `packs` and `app-stage` against its `stage.json`
+(`stage_app.py --check DIR`), builds with `VBLIS_RUNTIME_MANIFEST` set, fails when the installer, the 7z, the web zip or
+the manifest is above 400 MiB, and writes `SHA256SUMS.txt`. The `release` job creates the draft with the manifest attached.
+
+### The release layout
+
+The release `runtime-packs` (a published pre-release, tag `runtime-packs`) holds, for every pack ever built:
+
+- `<kind>-<id>.tar.xz`, or `<kind>-<id>.tar.xz.001`, `.002`, ... for a pack above 2,000,000,000 bytes
+- `<kind>-<id>.pack.json`: the `pack.json` of `build_pack.py`, uploaded AFTER the parts. It is the "this pack is
+  complete" marker that `plan` looks for.
+
+A pack that is published is reused: its files are not built or uploaded again, and `validate` downloads them like the
+app does. Files are never replaced or deleted: `publish` uploads only what is absent, skips what has the same size and
+SHA-256 (the `digest` GitHub gives; without one it downloads the file and hashes it) and fails on anything else (another
+size or hash, or an asset in a state other than `uploaded`). There is no `--clobber` and no delete. To redo a pack,
+change what decides its id (see "Published packs are never overwritten"). A half-uploaded asset (state `starter`) is
+removed by hand, then the workflow runs again.
+
+The release must stay a published pre-release: the app and the manifests point at its download URLs, and the workflow
+refuses to use a draft or a full release. If the repository turns on GitHub's "immutable releases", assets can no longer
+be added to a published release and the design needs one release per pack set. A release holds at most 1000 assets.
+
+### A build-only run
+
+- Actions -> Release VBLIS -> Run workflow, `publish_release` unchecked: checks, packs (built or reused, validated,
+  nothing uploaded), installer, size check. No release, no upload.
+- Actions -> Runtime packs -> Run workflow, `upload` unchecked: only the packs. GitHub shows this button only once
+  `runtime-packs.yml` is on the default branch; before that, run Release VBLIS with "Use workflow from" set to the
+  pushed branch (its `release.yml` calls the branch's `runtime-packs.yml`).
+
+Artifacts of a build-only run (installer, 7z, zip, manifest) are kept for 30 days. A run that publishes uploads new
+packs to `runtime-packs` before the draft release exists, which is harmless: the packs are content-addressed.
+
+`published_packs.py` (standard library, anonymous requests only) does the work the workflow steps call:
+`status`, `fetch`, `check-local`, `upload-plan` and `verify`; run it with `-h` for the options.
