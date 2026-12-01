@@ -6,7 +6,6 @@ VBLIS_DATA_DIR environment variable to relocate it (packaged builds, tests).
 import errno
 import os
 import shutil
-import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -25,18 +24,19 @@ DATA_DIR = DATA_ROOT / "data"
 CHROMA_DIR = DATA_ROOT / "chroma_data"
 ENV_FILE = DATA_ROOT / ".env"
 
-# Read-only files shipped with the program: next to this file, or inside the PyInstaller bundle.
-# Not user data: not in LEGACY_DATA_ITEMS, never created or moved.
-RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", API_DIR))
+# Read-only files shipped with the program: next to this file (the packaged app keeps places.npz in
+# resources/api/place_data too). Not user data: not in LEGACY_DATA_ITEMS, never created or moved.
+RESOURCE_DIR = API_DIR
 PLACES_FILE = RESOURCE_DIR / "place_data" / "places.npz"
 
-# The built web interface the network listener serves: VBLIS_WEB_DIR, else the copy bundled
-# with a frozen build, else the frontend's build folder next to the api folder (from source)
+# The built web interface the network listener serves: VBLIS_WEB_DIR, else the web folder next to
+# the api folder (the packaged layout resources/api + resources/web, also when the bundled Python is
+# started by hand), else the frontend's build folder next to the api folder (from source)
 _web_dir_env = os.environ.get("VBLIS_WEB_DIR")
 if _web_dir_env:
     WEB_DIR = Path(_web_dir_env).resolve()
-elif getattr(sys, "frozen", False):
-    WEB_DIR = RESOURCE_DIR / "web"
+elif (API_DIR.parent / "web" / "index.html").is_file():
+    WEB_DIR = API_DIR.parent / "web"
 else:
     WEB_DIR = API_DIR.parent / "app" / "dist"
 
@@ -83,10 +83,11 @@ def lock_data_dir():
 def migrate_legacy_data(legacy_root=None, data_root=None, frozen=None, retry_delay=1.0):
     """Move data that a packaged build stored next to its bundled code into DATA_ROOT.
 
-    Before VBLIS_DATA_DIR existed, frozen builds kept models, the index, caches and .env
-    inside the install folder (API_DIR), where installer updates and uninstalls can delete
-    them. Each item moves at most once and nothing is ever overwritten: an item already
-    present in data_root is left alone (an empty folder counts as absent). Runs under a
+    Before VBLIS_DATA_DIR existed, the old PyInstaller builds kept models, the index, caches and
+    .env inside the install folder (resources/api/_internal), where installer updates and
+    uninstalls can delete them. frozen=None means "packaged": VBLIS_PACKAGED=1, which
+    runtime_boot.py sets. Each item moves at most once and nothing is ever overwritten: an item
+    already present in data_root is left alone (an empty folder counts as absent). Runs under a
     cross-process lock and must run before anything opens those files.
 
     Returns {item: "moved" | "kept_existing" | "failed"} for the legacy items found. On
@@ -94,10 +95,10 @@ def migrate_legacy_data(legacy_root=None, data_root=None, frozen=None, retry_del
     would shadow the old copy forever. Raises MigrationLockedError if another process holds
     the lock.
     """
-    legacy_root = Path(legacy_root) if legacy_root is not None else API_DIR
+    legacy_root = Path(legacy_root) if legacy_root is not None else API_DIR / "_internal"
     data_root = Path(data_root) if data_root is not None else DATA_ROOT
     if frozen is None:
-        frozen = bool(getattr(sys, "frozen", False))
+        frozen = os.environ.get("VBLIS_PACKAGED") == "1"
     if not frozen or legacy_root.resolve() == data_root.resolve():
         return {}
 
