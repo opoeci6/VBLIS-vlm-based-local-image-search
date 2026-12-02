@@ -43,13 +43,13 @@ describe('RuntimeSection', () => {
     it('shows the installed variant and the space it takes', async () => {
       await renderSection();
       expect(screen.getByText('AI engine')).toBeTruthy();
-      expect(screen.getByText('CPU only')).toBeTruthy();
+      expect(screen.getByText('PyTorch (CPU only)')).toBeTruthy();
       expect(screen.getByText('1.2 GB')).toBeTruthy();
     });
 
     it('hints at the recommended variant when it differs, and not when it is the installed one', async () => {
       await renderSection();
-      expect(screen.getByTestId('runtime-recommended-hint').textContent).toBe('Recommended for this computer: NVIDIA GPU.');
+      expect(screen.getByTestId('runtime-recommended-hint').textContent).toBe('Recommended for this computer: PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer).');
       cleanup();
       await renderSection({ ...RUNNING, recommended: { variant: 'cpu', reason: 'no_gpu', gpus: [] } });
       expect(screen.queryByTestId('runtime-recommended-hint')).toBeNull();
@@ -57,14 +57,14 @@ describe('RuntimeSection', () => {
 
     it('offers a switch to each other variant with its download size', async () => {
       await renderSection();
-      expect(screen.getByRole('button', { name: 'Switch to NVIDIA GPU (1.86 GB)' })).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Switch to DirectML (AMD, Intel, older NVIDIA) (150 MB)' })).toBeTruthy();
-      expect(screen.queryByRole('button', { name: /Switch to CPU only/ })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Switch to PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer) (1.86 GB)' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Switch to DirectML (AMD, Intel, NVIDIA GTX 10 series or older) (150 MB)' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Switch to PyTorch \(CPU only\)/ })).toBeNull();
     });
 
     it('asks first, then switches; the question can be dismissed', async () => {
       const { api } = await renderSection();
-      fireEvent.click(screen.getByRole('button', { name: 'Switch to NVIDIA GPU (1.86 GB)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer) (1.86 GB)' }));
       expect(api.switchVariant).not.toHaveBeenCalled();
       const confirm = screen.getByTestId('runtime-switch-confirm');
       expect(confirm.textContent).toContain('The AI engine restarts, and an indexing task in progress is interrupted.');
@@ -74,7 +74,7 @@ describe('RuntimeSection', () => {
       expect(screen.queryByTestId('runtime-switch-confirm')).toBeNull();
       expect(api.switchVariant).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Switch to NVIDIA GPU (1.86 GB)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer) (1.86 GB)' }));
       fireEvent.click(screen.getByRole('button', { name: 'Switch and restart' }));
       expect(api.switchVariant).toHaveBeenCalledTimes(1);
       expect(api.switchVariant).toHaveBeenCalledWith('cuda');
@@ -89,29 +89,29 @@ describe('RuntimeSection', () => {
       await renderSection();
       // CPU installed: DirectML is among the choices.
       expect(screen.getByText(note)).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Switch to NVIDIA GPU (1.86 GB)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer) (1.86 GB)' }));
       expect(screen.queryAllByText(note)).toHaveLength(0);
       cleanup();
 
       // CUDA installed: the switch to DirectML says it, the switch to the CPU engine does not.
       await renderSection({ ...RUNNING, variant: 'cuda' });
-      fireEvent.click(screen.getByRole('button', { name: 'Switch to CPU only (226 MB)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to PyTorch (CPU only) (226 MB)' }));
       expect(screen.getByTestId('runtime-switch-confirm').textContent).not.toMatch(note);
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Switch to DirectML (AMD, Intel, older NVIDIA) (150 MB)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to DirectML (AMD, Intel, NVIDIA GTX 10 series or older) (150 MB)' }));
       expect(screen.getByTestId('runtime-switch-confirm').textContent).toMatch(note);
       cleanup();
 
       // DirectML installed: switching away from it says it too.
       await renderSection({ ...RUNNING, variant: 'dml' });
-      fireEvent.click(screen.getByRole('button', { name: 'Switch to CPU only (226 MB)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to PyTorch (CPU only) (226 MB)' }));
       expect(screen.getByTestId('runtime-switch-confirm').textContent).toMatch(note);
     });
 
     it('says so when the switch fails', async () => {
       const { api } = await renderSection();
       api.switchVariant.mockRejectedValue(new Error('x'));
-      fireEvent.click(screen.getByRole('button', { name: 'Switch to NVIDIA GPU (1.86 GB)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Switch to PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer) (1.86 GB)' }));
       fireEvent.click(screen.getByRole('button', { name: 'Switch and restart' }));
       expect((await screen.findByRole('alert')).textContent).toBe('That did not work. Try again.');
     });
@@ -158,7 +158,7 @@ describe('RuntimeSection', () => {
         const { emit } = await renderSection(SWITCHING);
         act(() => emit(makeRuntimeState({ ...RUNNING, variant: 'cuda', phase: 'running', backendRunning: true })));
         expect(screen.queryByTestId('runtime-progress')).toBeNull();
-        expect(screen.getByRole('button', { name: /^Switch to CPU only/ })).toBeTruthy();
+        expect(screen.getByRole('button', { name: /^Switch to PyTorch \(CPU only\)/ })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Repair' }).disabled).toBe(false);
       });
 
@@ -178,7 +178,7 @@ describe('RuntimeSection', () => {
         expect(box.textContent).toContain('A downloaded file was damaged and has been deleted. Try again.');
         expect(box.textContent).toContain('engine.tar.xz');
         // The buttons stay, so the user can try again.
-        expect(screen.getByRole('button', { name: 'Switch to NVIDIA GPU (1.86 GB)' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Switch to PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer) (1.86 GB)' })).toBeTruthy();
       });
 
       it('shows the space needed for a full disk', async () => {
@@ -204,10 +204,10 @@ describe('RuntimeSection', () => {
         installRuntimeApi(ON_DISK());
         render(<RuntimeSection />);
         await screen.findByText('Installed engine');
-        expect(screen.queryByRole('button', { name: 'Switch to NVIDIA GPU (0 B)' })).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: 'Switch to NVIDIA GPU' }));
+        expect(screen.queryByRole('button', { name: 'Switch to PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer) (0 B)' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Switch to PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer)' }));
         const confirm = screen.getByTestId('runtime-switch-confirm');
-        expect(confirm.textContent).toContain('Switch to NVIDIA GPU? The AI engine restarts, and an indexing task in progress is interrupted.');
+        expect(confirm.textContent).toContain('Switch to PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer)? The AI engine restarts, and an indexing task in progress is interrupted.');
         expect(confirm.textContent).not.toContain('downloads');
         fireEvent.click(screen.getByRole('button', { name: 'Switch and restart' }));
       });
@@ -217,8 +217,8 @@ describe('RuntimeSection', () => {
         installRuntimeApi(ON_DISK());
         render(<RuntimeSection />);
         await screen.findByText('已安装的引擎');
-        fireEvent.click(screen.getByRole('button', { name: '切换到 NVIDIA 显卡' }));
-        expect(screen.getByTestId('runtime-switch-confirm').textContent).toContain('切换到 NVIDIA 显卡？AI 引擎将重新启动，正在进行的索引任务会被中断。');
+        fireEvent.click(screen.getByRole('button', { name: '切换到 PyTorch CUDA（GTX 16 / RTX 20 系列及更新的 NVIDIA 显卡）' }));
+        expect(screen.getByTestId('runtime-switch-confirm').textContent).toContain('切换到 PyTorch CUDA（GTX 16 / RTX 20 系列及更新的 NVIDIA 显卡）？AI 引擎将重新启动，正在进行的索引任务会被中断。');
       });
     });
 
@@ -245,8 +245,8 @@ describe('RuntimeSection', () => {
       render(<RuntimeSection />);
       expect(await screen.findByText('已安装的引擎')).toBeTruthy();
       expect(screen.getByText('AI 引擎')).toBeTruthy();
-      expect(screen.getByRole('button', { name: '切换到 NVIDIA 显卡（1.86 GB）' })).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: '切换到 NVIDIA 显卡（1.86 GB）' }));
+      expect(screen.getByRole('button', { name: '切换到 PyTorch CUDA（GTX 16 / RTX 20 系列及更新的 NVIDIA 显卡）（1.86 GB）' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: '切换到 PyTorch CUDA（GTX 16 / RTX 20 系列及更新的 NVIDIA 显卡）（1.86 GB）' }));
       expect(screen.getByTestId('runtime-switch-confirm').textContent).toContain('AI 引擎将重新启动');
     });
   });

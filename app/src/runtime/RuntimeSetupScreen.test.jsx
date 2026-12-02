@@ -25,7 +25,7 @@ describe('RuntimeSetupScreen', () => {
       expect(screen.getByText('VBLIS needs to download its AI engine once. Your pictures stay on this computer.')).toBeTruthy();
       const cards = variantCards();
       expect(cards.map((item) => item.getAttribute('data-variant'))).toEqual(['cuda', 'dml', 'cpu']);
-      expect(within(card('NVIDIA GPU')).getByText('Download 1.86 GB')).toBeTruthy();
+      expect(within(card('^PyTorch CUDA')).getByText('Download 1.86 GB')).toBeTruthy();
       expect(within(card('DirectML')).getByText('Download 150 MB')).toBeTruthy();
       expect(within(card('CPU only')).getByText('Download 226 MB')).toBeTruthy();
       expect(within(card('CPU only')).getByText(/works on every computer/i)).toBeTruthy();
@@ -39,14 +39,14 @@ describe('RuntimeSetupScreen', () => {
       render(<RuntimeSetupScreen state={state} api={window.electronAPI.runtime} />);
       expect(within(card('CPU only')).queryByText(/^Download /)).toBeNull();
       expect(within(card('CPU only')).getByText(/on disk/)).toBeTruthy();
-      expect(within(card('NVIDIA GPU')).getByText('Download 1.86 GB')).toBeTruthy();
+      expect(within(card('^PyTorch CUDA')).getByText('Download 1.86 GB')).toBeTruthy();
     });
 
     it('marks only the recommended variant and preselects it', () => {
       renderScreen();
       expect(screen.getAllByText('Recommended')).toHaveLength(1);
-      expect(within(card('NVIDIA GPU')).getByText('Recommended')).toBeTruthy();
-      expect(card('NVIDIA GPU').getAttribute('aria-checked')).toBe('true');
+      expect(within(card('^PyTorch CUDA')).getByText('Recommended')).toBeTruthy();
+      expect(card('^PyTorch CUDA').getAttribute('aria-checked')).toBe('true');
       expect(card('CPU only').getAttribute('aria-checked')).toBe('false');
     });
 
@@ -54,7 +54,7 @@ describe('RuntimeSetupScreen', () => {
       const { api } = renderScreen();
       fireEvent.click(card('CPU only'));
       expect(card('CPU only').getAttribute('aria-checked')).toBe('true');
-      expect(card('NVIDIA GPU').getAttribute('aria-checked')).toBe('false');
+      expect(card('^PyTorch CUDA').getAttribute('aria-checked')).toBe('false');
       fireEvent.click(screen.getByRole('button', { name: 'Download and install' }));
       expect(api.install).toHaveBeenCalledTimes(1);
       expect(api.install).toHaveBeenCalledWith('cpu');
@@ -84,7 +84,7 @@ describe('RuntimeSetupScreen', () => {
       installRuntimeApi(state);
       render(<RuntimeSetupScreen state={state} api={window.electronAPI.runtime} />);
       expect(within(card('CPU only')).getByText('Installed')).toBeTruthy();
-      expect(within(card('NVIDIA GPU')).queryByText('Installed')).toBeNull();
+      expect(within(card('^PyTorch CUDA')).queryByText('Installed')).toBeNull();
     });
 
     it('says so when install fails to start', async () => {
@@ -100,7 +100,7 @@ describe('RuntimeSetupScreen', () => {
     const cases = [
       ['nvidia_ok', 'cuda', [nvidia], 'Your NVIDIA GeForce RTX 3060 Laptop GPU and driver 617.14 support CUDA.'],
       ['nvidia_ok', 'cuda', [], 'Your NVIDIA graphics card and its driver support CUDA.'],
-      ['nvidia_old_driver', 'dml', [nvidia], 'Update the NVIDIA driver to 580 or newer to use the faster NVIDIA engine.'],
+      ['nvidia_old_driver', 'dml', [nvidia], 'Update the NVIDIA driver to 580 or newer to use the faster PyTorch CUDA engine.'],
       ['nvidia_old_gpu', 'dml', [nvidia], 'This NVIDIA graphics card is too old'],
       ['nvidia_unknown_cc', 'cuda', [nvidia], 'the graphics card could not be checked. If VBLIS then uses the processor instead of the graphics card, choose DirectML.'],
       ['amd', 'dml', [{ name: 'AMD Radeon', vendor: 'amd' }], 'AMD graphics cards work with DirectML.'],

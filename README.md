@@ -21,7 +21,8 @@ VBLIS is a powerful, privacy-focused local image search application that uses ad
 - **Fast Re-sync**: Re-syncing a folder only processes new or changed files, so an unchanged folder is checked in a fraction of a second.
 - **Index Caching**: The index is cached on disk and can be refreshed or removed in the settings. Thumbnails are also cached for faster loading.
 - **Multiple Model Support**: Choose between SigLIP 2 and CLIP models (see [Models](#models)).
-- **GPU Acceleration**: Built-in support for NVIDIA GPUs via CUDA for fast inference. Without one, VBLIS runs on the CPU.
+- **GPU Acceleration**: NVIDIA graphics cards through CUDA, and AMD, Intel and older NVIDIA cards through DirectML. Without a usable graphics card, VBLIS runs on the CPU. A server on an Apple Silicon Mac uses the Mac's GPU.
+- **Small Download**: The app itself is about 120 MB. On first start it downloads its AI engine once, the one that fits your PC: about 1.9 GB for NVIDIA cards, 0.15 GB for DirectML, 0.2 GB for the CPU only. You can switch engines later in the settings.
 - **HEIC/HEIF and AVIF Support**: Full support for modern image formats commonly used on high-end cameras, iPhones and the web.
 - **Two Interface Styles**: A modern style and a terminal style, each in dark and light mode.
 - **English and Simplified Chinese**: The interface follows the Windows language, or the language you choose in the settings.
@@ -30,10 +31,14 @@ VBLIS is a powerful, privacy-focused local image search application that uses ad
 
 ## System Requirements
 
-- Windows 10 or 11, 64-bit.
-- Server mode also runs on a 64-bit Linux (x86-64 or ARM64) with Python 3.11 to 3.13, or in Docker. See [SERVER.md](SERVER.md).
-- An NVIDIA GPU is optional: VBLIS uses it through CUDA when one is available (a GeForce GTX 16 or RTX 20-series card or newer, with NVIDIA driver 580 or newer) and runs on the CPU otherwise (indexing is slower). Older cards, such as the GTX 10 series, run on the CPU, and Settings says why.
-- Disk space: about 3.7 GB for the app, plus 0.6–4.3 GB for each downloaded model, plus the index and the thumbnail cache.
+- Windows 10 or 11, 64-bit. The DirectML engine needs Windows 10 version 1903 or newer.
+- Server mode also runs on a 64-bit Linux (x86-64 or ARM64) with Python 3.11 to 3.13, in Docker, or on an Apple Silicon Mac. See [SERVER.md](SERVER.md).
+- A graphics card is optional. On first start VBLIS recommends one of three AI engines; you can always pick another:
+  - **PyTorch CUDA**, the fastest: a GeForce GTX 16 or RTX 20-series card or newer, with NVIDIA driver 580 or newer.
+  - **DirectML**: AMD and Intel (Iris Xe, Arc) graphics, and NVIDIA cards that CUDA can't use (the GTX 10 series and older, or a driver older than 580).
+  - **PyTorch (CPU only)**: works on any PC; indexing is slower.
+- Disk space: about 0.5 GB for the app, plus the AI engine (3.4 GB for NVIDIA, 0.7 GB for DirectML, 1.0 GB for the CPU only), plus 0.6–4.6 GB for each downloaded model, plus the index and the thumbnail cache.
+- An internet connection on first start, to download the AI engine (or the files copied from another PC; see [How to Use](#how-to-use)).
 
 ## Supported Formats
 
@@ -52,6 +57,8 @@ VBLIS is a powerful, privacy-focused local image search application that uses ad
 
 The `naflex` models look at each image in its own aspect ratio; the others resize it to a square first. Each model keeps its own index, so after switching to another model, index your folders again for it.
 
+The DirectML engine runs a converted copy of each model (ONNX, about the same size, from [these repositories](https://huggingface.co/opoeci6)), with the same search results. It shares the index with the other engines, so switching engines needs no re-indexing.
+
 ## How to Use
 
 1. **Download & Install**: From the [Releases](https://github.com/opoeci6/VBLIS-vlm-based-local-image-search/releases) page, download the latest `VBLIS-Setup-<version>.exe` and run it.
@@ -59,22 +66,27 @@ Or use the portable version `VBLIS-<version>-win.7z`: extract it with [7-Zip](ht
 For a server on Linux or in Docker, follow [SERVER.md](SERVER.md) instead. The release's `VBLIS-web-<version>.zip` holds the web interface, so the server needs no Node.js.
 > [!NOTE]
 > The installer isn't code-signed, so Windows SmartScreen may show "Windows protected your PC". Click **More info**, then **Run anyway**. To check a download, compare the output of `Get-FileHash <file>` in PowerShell with its line in the release's `SHA256SUMS.txt`.
-2. **Select a Model**: On first launch, choose a model and download it (a SigLIP 2 model is highly recommended; see [Models](#models)).
-3. **Add Folders**: Click **Add Folder(s)** or drag and drop folders into the app to start indexing your library. VBLIS indexes all the subfolders of each folder.
-4. **Search**: Once indexing is complete, type a query in the search bar or drag an image into the search area to find what you're looking for.
+2. **Set Up the AI Engine**: On first start, VBLIS shows the three engines with the one that fits your PC marked as recommended, and downloads the one you pick (once; updates keep it).
+> [!TIP]
+> **No internet on that PC, or GitHub is slow or blocked?** Under **Download source** you can enter a mirror address. Or, on another computer, open the release's `runtime-manifest.json`, download the files it lists from the [runtime-packs](https://github.com/opoeci6/VBLIS-vlm-based-local-image-search/releases/tag/runtime-packs) release (**Copy download links** in the setup screen gives the list), bring them over and choose **Use files I already have**. Every file is checked against its fingerprint (SHA-256), whatever its source.
+3. **Select a Model**: Choose a model and download it (a SigLIP 2 model is highly recommended; see [Models](#models)). Models come from Hugging Face; in the settings (**Models and GPU** → **Download models from**) you can switch to the hf-mirror.com mirror or another address. Every model file is checked against its fingerprint (SHA-256) there too.
+4. **Add Folders**: Click **Add Folder(s)** or drag and drop folders into the app to start indexing your library. VBLIS indexes all the subfolders of each folder.
+5. **Search**: Once indexing is complete, type a query in the search bar or drag an image into the search area to find what you're looking for.
 > [!TIP]
 > VBLIS partially supports search while indexing. You can search while the app is indexing your folders, but the results will be limited to the images that have been indexed so far.
-5. **GPU Settings**: If you have an NVIDIA GPU, ensure GPU acceleration is enabled in the settings (**Models and GPU**) for optimal performance.
-6. **Result Filtering**: In the settings you can adjust how many results to display (a video counts as one result and brings its best frames; open it and use **Find more frames** to see all of its matching frames) and two minimums: a **match score** for text searches (with SigLIP models, how sure the model is that a result fits your words) and a **similarity** for image searches (how visually close a result is to the dropped image). VBLIS remembers these three settings; **Reset to defaults** restores them. The library view always shows everything.
-7. **Search Filters**: The **Filters** button next to the search bar narrows any search to images or videos, chosen folders, a date range (the date a photo or video was taken, or the file's modified date when it has none), a place (a country or region, or a region or city inside it, from the GPS data of the file), orientation, file format, a minimum resolution, and duplicates (exact copies or images that look alike). Changing a filter updates the current results right away. Date, place, orientation and resolution come from media details that VBLIS reads while indexing; for folders indexed with an older version, use **Read details now** in the Filters panel. Places are matched to the nearest known town or city without boundary data, so a photo taken close to a border or in a suburb can be named after the neighbouring place.
-8. **Model Management**: You can download, switch, and delete models in the settings.
-9. **Index and Cache Management**: You can clear the index and cache in the settings (**Library**).
-10. **Language**: Choose English or Simplified Chinese in the settings, or let VBLIS follow Windows. Searching works best with English queries; in Chinese, use common words.
-11. **Share on Your Network**: Turn on **Share on my network** in the settings, add an account for each person with **Manage accounts**, and open one of the addresses it shows in a browser on a phone or another computer. Sharing uses HTTPS with a certificate the app makes itself, so each browser shows a warning on the first visit; the app explains how to continue. Sharing lasts while the app is open. See [SERVER.md](SERVER.md) for HTTPS, permissions and running VBLIS as a server.
-12. **Copy the Index to Another Device**: In the settings, **Library** → **Export for another device** writes the index into one file. Import it on the other machine with `import-index`, which maps your PC's folders to where the pictures are there; see [SERVER.md](SERVER.md).
+6. **GPU and AI Engine**: In the settings (**Models and GPU**), keep GPU acceleration on for the best speed; the section names the graphics card in use and says why when one can't be used. **AI engine** in the same place switches between the PyTorch CUDA, DirectML and PyTorch (CPU only) engines (the new one is downloaded first; your index stays, the model files download again for the new engine) and removes the files of engines you no longer use. With DirectML, keep the batch size at 8 or **Auto** on integrated graphics.
+7. **Result Filtering**: In the settings you can adjust how many results to display (a video counts as one result and brings its best frames; open it and use **Find more frames** to see all of its matching frames) and two minimums: a **match score** for text searches (with SigLIP models, how sure the model is that a result fits your words) and a **similarity** for image searches (how visually close a result is to the dropped image). VBLIS remembers these three settings; **Reset to defaults** restores them. The library view always shows everything.
+8. **Search Filters**: The **Filters** button next to the search bar narrows any search to images or videos, chosen folders, a date range (the date a photo or video was taken, or the file's modified date when it has none), a place (a country or region, or a region or city inside it, from the GPS data of the file), orientation, file format, a minimum resolution, and duplicates (exact copies or images that look alike). Changing a filter updates the current results right away. Date, place, orientation and resolution come from media details that VBLIS reads while indexing; for folders indexed with an older version, use **Read details now** in the Filters panel. Places are matched to the nearest known town or city without boundary data, so a photo taken close to a border or in a suburb can be named after the neighbouring place.
+9. **Model Management**: You can download, switch, and delete models in the settings.
+10. **Index and Cache Management**: You can clear the index and cache in the settings (**Library**).
+11. **Language**: Choose English or Simplified Chinese in the settings, or let VBLIS follow Windows. Searching works best with English queries; in Chinese, use common words.
+12. **Share on Your Network**: Turn on **Share on my network** in the settings, add an account for each person with **Manage accounts**, and open one of the addresses it shows in a browser on a phone or another computer. Sharing uses HTTPS with a certificate the app makes itself, so each browser shows a warning on the first visit; the app explains how to continue. Sharing lasts while the app is open. See [SERVER.md](SERVER.md) for HTTPS, permissions and running VBLIS as a server.
+13. **Copy the Index to Another Device**: In the settings, **Library** → **Export for another device** writes the index into one file. Import it on the other machine with `import-index`, which maps your PC's folders to where the pictures are there; see [SERVER.md](SERVER.md).
 
 ## Upgrading
 
+- **From v0.7.x to v0.8.0:** the download is small now. The first start downloads the AI engine once (see [How to Use](#how-to-use)); updates after that keep it. Your index, models, settings and accounts are kept and nothing needs re-indexing. If you choose the DirectML engine, it downloads its own copy of the model you use (the ONNX version) the first time; the index stays. When you turn on **Share on my network**, Windows asks again whether to let VBLIS through the firewall, because the search engine now runs as `python.exe` from the app's folder: allow it on private networks.
+- **Uninstalling** removes the downloaded AI engine (`%LOCALAPPDATA%\VBLIS\runtime`) and keeps your index, models and settings. An installation for all users leaves the AI engine in place and says where it is.
 - Your index, downloaded models and settings are kept. The installer keeps them in `%LOCALAPPDATA%\VBLIS`, and the portable version in the `VBLIS-data` folder next to `VBLIS.exe`. When you install over an older version, its data is moved there automatically.
 - After upgrading from v0.2.0 or older, re-sync your folders once (the **Re-sync** button of each folder in the Indexed Folders panel). That picks up AVIF files, and turns portrait videos and photos that older versions indexed sideways upright. Only those files are embedded again.
 - If some HEIC photos showed up turned in v0.4.0 or older, re-sync their folder once and use **Clear Image Cache** in the settings. Only those photos are embedded again.
@@ -87,7 +99,8 @@ For a server on Linux or in Docker, follow [SERVER.md](SERVER.md) instead. The r
 
 - [x] Support for more Vision-Language Models.
 - [x] Enhanced GPU acceleration settings (quantization, memory management).
-- [ ] Support for non-NVIDIA GPUs (MPS for Mac, Vulkan/DirectML for AMD/Intel).
+- [x] Support for non-NVIDIA GPUs (DirectML for AMD and Intel on Windows, the Apple GPU for a server on a Mac).
+- [x] A small download: the AI engine is downloaded on first start.
 - [x] Interface translations (i18n): English and Simplified Chinese.
 - [x] Browse the library without a search query.
 - [x] Place names and a location filter, from the GPS data in photos and videos.
