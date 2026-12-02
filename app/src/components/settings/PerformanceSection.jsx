@@ -13,17 +13,57 @@ const gpuProblemText = (t, problem) => {
   }
   if (problem.code === 'driver_too_old') return t('performance.problem.driverTooOld');
   if (problem.code === 'mps_failed') return t('performance.problem.mpsFailed');
+  if (problem.code === 'no_directml_adapter') return t('performance.problem.noDirectmlAdapter');
+  if (problem.code === 'directml_failed') {
+    return problem.gpu_name
+      ? t('performance.problem.directmlFailed', { name: problem.gpu_name })
+      : t('performance.problem.directmlFailedUnnamed');
+  }
+  if (problem.code === 'cpu_runtime') return t('performance.problem.cpuRuntime');
   return t('performance.problem.cudaFailed');
 };
+
+const DIRECTML_PROBLEM_CODES = ['no_directml_adapter', 'directml_failed'];
+// Above this batch size DirectML can run out of memory on integrated graphics (api/onnx_engine.py: auto is 8)
+const DIRECTML_SAFE_BATCH = 8;
 
 export const PerformanceSection = ({ gpuSettings, status, uiTheme, isSwitchingGpu, handleToggleGpu, handleUpdatePerformanceSettings }) => {
   const { t } = useTranslation('settings');
   const apple = gpuSettings.gpu_family === 'apple';
   const gpuProblem = gpuSettings.gpu_problem || null;
+  // The ONNX Runtime + DirectML engine (AMD, Intel and older NVIDIA graphics): usable, or stopped by a problem
+  const directml = gpuSettings.gpu_backend === 'directml' || DIRECTML_PROBLEM_CODES.includes(gpuProblem?.code);
+  // The runtime pack's CPU-only PyTorch engine: no graphics card is ever used (the family it reports is not meaningful)
+  const cpuRuntime = gpuProblem?.code === 'cpu_runtime';
+  const dmlName = gpuSettings.gpu_name && gpuSettings.gpu_name !== 'N/A' ? gpuSettings.gpu_name : '';
   const autoPrecisionLabel = t('performance.precision.auto', { precision: gpuSettings.active_precision ? gpuSettings.active_precision.toUpperCase() : 'FP32' });
-  const toggleLabel = gpuSettings.use_gpu
-    ? (apple ? t('performance.apple.gpuDisable') : t('performance.gpuDisable'))
-    : (apple ? t('performance.apple.gpuEnable') : t('performance.gpuEnable'));
+  const labelFamily = directml ? 'directml' : cpuRuntime ? 'cpuRuntime' : apple ? 'apple' : null;
+  const toggleLabel = labelFamily
+    ? t(`performance.${labelFamily}.${gpuSettings.use_gpu ? 'gpuDisable' : 'gpuEnable'}`)
+    : (gpuSettings.use_gpu ? t('performance.gpuDisable') : t('performance.gpuEnable'));
+  const gpuTitle = directml ? t('performance.directml.gpuSupport')
+    : cpuRuntime ? t('performance.cpuRuntime.gpuSupport')
+    : apple ? t('performance.apple.gpuSupport') : t('performance.gpuSupport');
+  const gpuUsingText = directml
+    ? (dmlName ? t('performance.directml.gpuUsing', { name: dmlName }) : t('performance.directml.gpuUsingUnnamed'))
+    : gpuSettings.gpu_name
+      ? t('performance.gpuUsing', { name: gpuSettings.gpu_name })
+      : (apple ? t('performance.apple.gpuUsing') : t('performance.gpuUsingCuda'));
+  // The row's second line when no graphics card can be used
+  const gpuUnavailableText = () => {
+    if (cpuRuntime) return t('performance.cpuRuntime.gpuStatus');
+    if (directml) {
+      if (gpuProblem?.code === 'no_directml_adapter') return t('performance.directml.gpuNotDetected');
+      return gpuProblem?.gpu_name
+        ? t('performance.gpuUnusable', { name: gpuProblem.gpu_name })
+        : t('performance.directml.gpuUnusableUnnamed');
+    }
+    return gpuProblem
+      ? (gpuProblem.gpu_name
+          ? t('performance.gpuUnusable', { name: gpuProblem.gpu_name })
+          : (apple ? t('performance.apple.gpuUnusableUnnamed') : t('performance.gpuUnusableUnnamed')))
+      : (apple ? t('performance.apple.gpuNotDetected') : t('performance.gpuNotDetected'));
+  };
   return (
     <div>
       <SectionTitle className="mb-3">{t('performance.title')}</SectionTitle>
@@ -37,20 +77,12 @@ export const PerformanceSection = ({ gpuSettings, status, uiTheme, isSwitchingGp
       >
         <div className="flex flex-col">
           <span className="text-sm font-bold text-neutral-700 dark:text-neutral-200">
-            {apple ? t('performance.apple.gpuSupport') : t('performance.gpuSupport')}
+            {gpuTitle}
           </span>
           <span className="text-[10px] text-neutral-400 dark:text-neutral-500 font-medium">
-            {gpuSettings.cuda_available 
-              ? (gpuSettings.use_gpu 
-                  ? (gpuSettings.gpu_name
-                      ? t('performance.gpuUsing', { name: gpuSettings.gpu_name })
-                      : (apple ? t('performance.apple.gpuUsing') : t('performance.gpuUsingCuda'))) 
-                  : t('performance.gpuDirects')) 
-              : gpuProblem
-                ? (gpuProblem.gpu_name
-                    ? t('performance.gpuUnusable', { name: gpuProblem.gpu_name })
-                    : (apple ? t('performance.apple.gpuUnusableUnnamed') : t('performance.gpuUnusableUnnamed')))
-                : (apple ? t('performance.apple.gpuNotDetected') : t('performance.gpuNotDetected'))}
+            {gpuSettings.cuda_available
+              ? (gpuSettings.use_gpu ? gpuUsingText : t('performance.gpuDirects'))
+              : gpuUnavailableText()}
           </span>
         </div>
         {uiTheme === 'modern' ? (
@@ -139,13 +171,23 @@ export const PerformanceSection = ({ gpuSettings, status, uiTheme, isSwitchingGp
               ? t('performance.batchSize.autoActive', { size: gpuSettings.effective_batch_size || 16 }) 
               : t('performance.batchSize.higher')}
           </span>
+          {directml && gpuSettings.batch_size > DIRECTML_SAFE_BATCH && (
+            <span className="block text-[9px] text-amber-500 font-medium mt-1.5">{t('performance.directml.batchMemory')}</span>
+          )}
         </div>
 
         <div className="p-3 border border-gray-100 dark:border-neutral-800 rounded-xl bg-gray-50/50 dark:bg-neutral-800/20">
           <label className="block text-xs font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
             {t('performance.precision.title')}
           </label>
-          {uiTheme === 'modern' ? (
+          {directml ? (
+            <div
+              data-testid="precision-fixed"
+              className="w-full text-xs font-semibold p-2 sm:p-1.5 rounded-lg bg-gray-100 dark:bg-neutral-800/60 border border-gray-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300"
+            >
+              {t('performance.directml.precisionValue')}
+            </div>
+          ) : uiTheme === 'modern' ? (
             <SettingsSelect
               value={gpuSettings.precision_mode || 'auto'}
               onChange={(val) => handleUpdatePerformanceSettings({ precision_mode: val })}
@@ -169,9 +211,11 @@ export const PerformanceSection = ({ gpuSettings, status, uiTheme, isSwitchingGp
             </select>
           )}
           <span className="block text-[9px] text-neutral-400 dark:text-neutral-500 mt-1.5">
-            {apple
-              ? t('performance.apple.precisionAuto')
-              : (gpuSettings.fp16_supported ? t('performance.precision.fp16Supported') : t('performance.precision.fallback'))}
+            {directml
+              ? t('performance.directml.precisionHint')
+              : apple
+                ? t('performance.apple.precisionAuto')
+                : (gpuSettings.fp16_supported ? t('performance.precision.fp16Supported') : t('performance.precision.fallback'))}
           </span>
         </div>
       </div>

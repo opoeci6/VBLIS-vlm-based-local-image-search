@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ModelCard } from './ModelCard';
 import { useReplica } from '../../session/replicaContext';
 import { SectionTitle } from './SectionTitle';
+import { ModelDownloadSourceControl } from './ModelDownloadSourceControl';
 
 export const ModelManagementSection = ({ models, status, pendingModel, uiTheme, handleUnloadModel, isUnloadingModel, handleModelSwitch, isSwitchingModel, setPendingModel, handleDownloadModel, handleCancelDownload, showConfirmDeleteModel, setShowConfirmDeleteModel, deleteIndexWithModel, setDeleteIndexWithModel, handleDeleteModel, isDeletingModel }) => {
   const { t } = useTranslation('settings');
@@ -16,6 +17,7 @@ export const ModelManagementSection = ({ models, status, pendingModel, uiTheme, 
       <p className="text-[11px] text-neutral-400 dark:text-neutral-500 mb-3 leading-relaxed italic">
         {t('modelManagement.description')}
       </p>
+      <ModelDownloadSourceControl />
       {ownModel && (
         <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mb-3 leading-relaxed">{t('replica:onlyOwnModel')}</p>
       )}
