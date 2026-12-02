@@ -51,8 +51,8 @@ permissions:
 
 env:
   # The variants that CI builds, validates and ships; the packs are base + the engine pack of each.
-  # A later stage adds dml (pack kind ort-dml).
-  VARIANTS: "cuda,cpu"
+  # cuda and cpu run the PyTorch engine, dml the ONNX Runtime + DirectML engine (pack kind ort-dml)
+  VARIANTS: "cuda,cpu,dml"
   RELEASE_TAG: runtime-packs
   # Where the app downloads from; a fork points at its own release
   BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/runtime-packs/

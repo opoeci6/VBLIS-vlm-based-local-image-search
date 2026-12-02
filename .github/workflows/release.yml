@@ -315,7 +315,7 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           body: |
-            The app downloads its AI runtime on first start: about 0.2 GB for the CPU runtime, about 1.9 GB for NVIDIA graphics cards. The files come from the [runtime-packs release](${{ github.server_url }}/${{ github.repository }}/releases/tag/runtime-packs), whose files are never replaced or deleted.
+            The app downloads its AI runtime on first start: about 1.9 GB for NVIDIA graphics cards (CUDA), about 0.15 GB for DirectML (AMD, Intel and older NVIDIA graphics), about 0.2 GB for the CPU only. The files come from the [runtime-packs release](${{ github.server_url }}/${{ github.repository }}/releases/tag/runtime-packs), whose files are never replaced or deleted.
 
             For a PC without internet: on another PC, download the files that `runtime-manifest.json` (attached below) lists from the runtime-packs release, copy them over and pick them in the setup screen of the app.
           files: |

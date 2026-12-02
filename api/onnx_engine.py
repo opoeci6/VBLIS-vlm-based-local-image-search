@@ -235,7 +235,16 @@ def _check_graph_inputs(session, specs, label):
 
 
 def _load_processor(folder: Path):
-    from transformers import AutoProcessor  # imported late: it is slow, and a start without a model never needs it
+    # Imported late: it is slow, and a start without a model never needs it. Its first import prints the advice
+    # "PyTorch was not found ...", which is expected here (this engine never uses PyTorch): only that import is quiet.
+    quiet = "TRANSFORMERS_NO_ADVISORY_WARNINGS" not in os.environ
+    if quiet:
+        os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
+    try:
+        from transformers import AutoProcessor
+    finally:
+        if quiet:
+            os.environ.pop("TRANSFORMERS_NO_ADVISORY_WARNINGS", None)
     return AutoProcessor.from_pretrained(str(folder), use_fast=False, local_files_only=True)
 
 
