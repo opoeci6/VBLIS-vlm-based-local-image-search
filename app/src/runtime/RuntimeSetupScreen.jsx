@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { DownloadSourceControl } from './DownloadSourceControl';
 import { RuntimeProgress } from './RuntimeProgress';
 import { RuntimeShell } from './RuntimeShell';
-import { VARIANTS, errorText, reasonText, variantDescription, variantName } from './runtimeText';
+import { VARIANTS, errorText, reasonText, uniqueGpuNames, variantDescription, variantName } from './runtimeText';
 import { cardClass, errorClass, primaryButton, secondaryButton } from '../components/settings/serverUi';
 import { cn } from '../utils/cn';
 import { formatBytes } from '../utils/formatters';
@@ -155,7 +155,7 @@ export function RuntimeSetupScreen({ state, api }) {
   const offered = (variant) => (shown.includes(variant) ? variant : null);
   const selected = offered(picked) ?? offered(state.target) ?? offered(state.recommended?.variant)
     ?? (shown.includes('cpu') ? 'cpu' : shown[0]);
-  const gpuNames = (state.recommended?.gpus ?? []).map((gpu) => gpu?.name).filter(Boolean);
+  const gpuNames = uniqueGpuNames(state.recommended?.gpus);
   const reason = reasonText(t, state.recommended);
 
   const install = async () => {

@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { RuntimeShell } from './RuntimeShell';
+import { formatExitCode } from './runtimeText';
 import { errorClass, primaryButton, secondaryButton } from '../components/settings/serverUi';
 
 // Shown for the phase backend-exited: the engine process ended on its own. `state.exit` holds the exit code
@@ -13,6 +14,13 @@ export function BackendStoppedScreen({ state, api }) {
   const packInvalid = state.error?.code === 'pack_invalid';
   const exit = state.exit;
   const lines = Array.isArray(exit?.logTail) ? exit.logTail : [];
+  const logRef = useRef(null);
+
+  // The newest lines are the useful ones: open the box scrolled to its end
+  useLayoutEffect(() => {
+    const box = logRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [exit?.logTail]);
 
   const run = async (action) => {
     setFailed(false);
@@ -31,7 +39,7 @@ export function BackendStoppedScreen({ state, api }) {
           <div className="space-y-1">
             <h1 className="text-xl font-bold text-neutral-900 dark:text-white">{t('stopped.title')}</h1>
             {exit && exit.code !== undefined && exit.code !== null && (
-              <p className="text-sm text-neutral-600 dark:text-neutral-300">{t('stopped.exitCode', { code: String(exit.code) })}</p>
+              <p className="text-sm text-neutral-600 dark:text-neutral-300">{t('stopped.exitCode', { code: formatExitCode(exit.code) })}</p>
             )}
             {packInvalid && <p className="text-sm text-amber-700 dark:text-amber-300">{t('stopped.repairHint')}</p>}
           </div>
@@ -40,6 +48,7 @@ export function BackendStoppedScreen({ state, api }) {
         <div className="space-y-1.5">
           <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">{t('stopped.logTitle')}</h2>
           <pre
+            ref={logRef}
             tabIndex={0}
             data-testid="runtime-log"
             className="max-h-72 overflow-auto custom-scrollbar rounded-xl border border-gray-200 dark:border-neutral-800 bg-gray-50 dark:bg-neutral-950 p-3 font-mono text-[11px] leading-relaxed text-neutral-700 dark:text-neutral-300 whitespace-pre-wrap break-all"

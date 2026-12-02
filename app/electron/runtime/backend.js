@@ -124,6 +124,21 @@ export class RotatingLog {
 
 // ---- the backend process ---------------------------------------------------------------------
 
+// ANSI escape sequences (colours from transformers, cursor moves from tqdm): CSI sequences and the
+// two-character ones
+// eslint-disable-next-line no-control-regex -- matching the escape character is the point
+const ANSI_ESCAPE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g;
+
+// A log line as a terminal would show it, for the tail on the "engine stopped" screen: without escape
+// sequences, and of a progress bar that redraws itself with "\r" only its last state. backend.log keeps
+// the raw bytes.
+export function cleanLogLine(line) {
+  const plain = line.replace(ANSI_ESCAPE, '');
+  if (!plain.includes('\r')) return plain;
+  const parts = plain.split('\r').filter((part) => part !== '');
+  return parts.length ? parts[parts.length - 1] : '';
+}
+
 export function createBackend({ spawn = nodeSpawn, logDir = null, console: out = console, onExit, tailLines = LOG_TAIL_LINES, stopTimeoutMs = STOP_TIMEOUT_MS, flushMs } = {}) {
   const log = logDir ? new RotatingLog({ dir: logDir, flushMs }) : null;
   let child = null;
@@ -137,7 +152,7 @@ export function createBackend({ spawn = nodeSpawn, logDir = null, console: out =
     const lines = (partials[stream] + text).split(/\r?\n/);
     partials[stream] = lines.pop();
     for (const line of lines) {
-      tail.push(line);
+      tail.push(cleanLogLine(line));
       if (tail.length > tailLines) tail.shift();
     }
   };

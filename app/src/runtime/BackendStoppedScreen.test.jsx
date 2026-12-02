@@ -31,6 +31,33 @@ describe('BackendStoppedScreen', () => {
     expect(log.className).toContain('font-mono');
   });
 
+  it('shows a Windows crash code or a forced stop in hex, small codes in decimal', () => {
+    renderScreen({ exit: { code: 4294967295, logTail: [] } });
+    expect(screen.getByText('Exit code: 0xFFFFFFFF')).toBeTruthy();
+    cleanup();
+    renderScreen({ exit: { code: 3221225477, logTail: [] } });
+    expect(screen.getByText('Exit code: 0xC0000005')).toBeTruthy();
+    cleanup();
+    renderScreen({ exit: { code: -1, logTail: [] } });
+    expect(screen.getByText('Exit code: 0xFFFFFFFF')).toBeTruthy();
+    cleanup();
+    renderScreen({ exit: { code: 3, logTail: [] } });
+    expect(screen.getByText('Exit code: 3')).toBeTruthy();
+  });
+
+  it('opens the log scrolled to its end, where the newest lines are', () => {
+    let scrolledTo = null;
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => 480 });
+    Object.defineProperty(HTMLElement.prototype, 'scrollTop', { configurable: true, get: () => 0, set: (value) => { scrolledTo = value; } });
+    try {
+      renderScreen();
+      expect(scrolledTo).toBe(480);
+    } finally {
+      delete HTMLElement.prototype.scrollHeight;
+      delete HTMLElement.prototype.scrollTop;
+    }
+  });
+
   it('shows the exit code 0 and says when the log is empty', () => {
     renderScreen({ exit: { code: 0, logTail: [] } });
     expect(screen.getByText('Exit code: 0')).toBeTruthy();

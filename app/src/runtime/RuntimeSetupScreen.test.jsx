@@ -127,6 +127,12 @@ describe('RuntimeSetupScreen', () => {
       expect(screen.getByText('Detected graphics: Card A, Card B')).toBeTruthy();
       expect(screen.queryByTestId('runtime-reason')).toBeNull();
     });
+
+    it('names an adapter that Chromium reports twice only once', () => {
+      const iris = { name: 'Intel(R) Iris(R) Xe Graphics', vendor: 'intel' };
+      renderScreen({ recommended: { variant: 'cpu', reason: 'something_new', gpus: [iris, { name: 'NVIDIA GeForce RTX 3060 Laptop GPU', vendor: 'nvidia' }, iris] } });
+      expect(screen.getByText('Detected graphics: Intel(R) Iris(R) Xe Graphics, NVIDIA GeForce RTX 3060 Laptop GPU')).toBeTruthy();
+    });
   });
 
   describe('progress', () => {

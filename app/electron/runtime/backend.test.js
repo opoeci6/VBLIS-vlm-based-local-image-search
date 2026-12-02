@@ -4,7 +4,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RotatingLog, buildBackendEnv, createBackend, devLaunchSpec, runtimeLaunchSpec } from './backend.js';
+import { RotatingLog, buildBackendEnv, cleanLogLine, createBackend, devLaunchSpec, runtimeLaunchSpec } from './backend.js';
 import { makeTempDir, removeTempDir } from './test-helpers.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -174,6 +174,30 @@ describe('createBackend', () => {
     proc.emit('exit', 0, null);
     expect(backend.logTail()).toHaveLength(1);
     expect(backend.logTail()[0].startsWith('a')).toBe(true);
+  });
+
+  it('keeps the tail readable: no colour codes, and of a progress bar only its last state', async () => {
+    const proc = scriptedProcess();
+    const logDir = path.join(dir, 'logs');
+    const backend = createBackend({ console: quiet, spawn: () => proc, logDir, flushMs: 10 });
+    backend.start({ command: 'x', args: [], cwd: dir, env: {} });
+    const colour = '\x1b[1mCLIPModel LOAD REPORT\x1b[0m from: x\n';
+    proc.stderr.emit('data', Buffer.from(colour));
+    proc.stderr.emit('data', Buffer.from('Loading weights:   0%|          | 0/398\rLoading weights: 100%|##########| 398/398\n'));
+    proc.stdout.emit('data', Buffer.from('plain line\r\n'));
+    expect(backend.logTail()).toEqual(['CLIPModel LOAD REPORT from: x', 'Loading weights: 100%|##########| 398/398', 'plain line']);
+    proc.exitCode = 0;
+    proc.emit('exit', 0, null);
+    // backend.log keeps the raw bytes
+    await waitFor(() => fs.existsSync(path.join(logDir, 'backend.log')) && fs.readFileSync(path.join(logDir, 'backend.log')).includes(Buffer.from(colour)));
+  });
+
+  it('cleans single lines like a terminal shows them', () => {
+    expect(cleanLogLine('\x1b[31mred\x1b[0m and \x1b[2Kcleared')).toBe('red and cleared');
+    expect(cleanLogLine('first\rsecond\rthird')).toBe('third');
+    expect(cleanLogLine('\rredrawn\r')).toBe('redrawn');
+    expect(cleanLogLine('\r')).toBe('');
+    expect(cleanLogLine('nothing to do: 100% [x]')).toBe('nothing to do: 100% [x]');
   });
 
   it('hands the environment to the process', async () => {

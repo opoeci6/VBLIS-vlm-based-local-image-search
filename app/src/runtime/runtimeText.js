@@ -24,6 +24,17 @@ export const variantDescription = (t, variant) => {
   }
 };
 
+// An exit code as Windows tools show it: small codes in decimal, the rest (crash codes such as 0xC0000005,
+// or -1 from a forced stop, which Node reports as 4294967295) as eight hex digits
+export const formatExitCode = (code) => {
+  if (!Number.isInteger(code)) return String(code);
+  if (code >= 0 && code <= 255) return String(code);
+  return `0x${(code >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
+};
+
+// The detected graphics, each name once (Chromium can report one adapter twice)
+export const uniqueGpuNames = (gpus) => [...new Set((gpus ?? []).map((gpu) => gpu?.name).filter(Boolean))];
+
 const isNvidia = (gpu) => /nvidia/i.test(`${gpu?.vendor ?? ''} ${gpu?.name ?? ''}`);
 
 // The one-line reason behind the recommendation, from `recommended` ({ variant, reason, gpus }). An unknown
