@@ -10,15 +10,15 @@
   },
   "variants": {
     "cuda": {
-      "name": "NVIDIA GPU",
+      "name": "PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer)",
       "desc": "The fastest choice on NVIDIA graphics cards with a recent driver."
     },
     "dml": {
-      "name": "DirectML (AMD, Intel, older NVIDIA)",
-      "desc": "Uses the graphics card through Windows. Works with most graphics cards and is slower than the NVIDIA engine."
+      "name": "DirectML (AMD, Intel, NVIDIA GTX 10 series or older)",
+      "desc": "Uses the graphics card through Windows. Works with most graphics cards and is slower than PyTorch CUDA."
     },
     "cpu": {
-      "name": "CPU only",
+      "name": "PyTorch (CPU only)",
       "desc": "Works on every computer, but indexing is slow."
     }
   },
@@ -31,9 +31,9 @@
   "reasons": {
     "nvidia_ok": "Your {{gpu}} and driver {{driver}} support CUDA.",
     "nvidia_ok_generic": "Your NVIDIA graphics card and its driver support CUDA.",
-    "nvidia_old_driver": "Update the NVIDIA driver to 580 or newer to use the faster NVIDIA engine. Until then, DirectML is the better choice.",
-    "nvidia_old_gpu": "This NVIDIA graphics card is too old for the NVIDIA engine. DirectML works with it.",
-    "nvidia_unknown_cc": "The NVIDIA driver supports the NVIDIA engine, but the graphics card could not be checked. If VBLIS then uses the processor instead of the graphics card, choose DirectML.",
+    "nvidia_old_driver": "Update the NVIDIA driver to 580 or newer to use the faster PyTorch CUDA engine. Until then, DirectML is the better choice.",
+    "nvidia_old_gpu": "This NVIDIA graphics card is too old for PyTorch CUDA. DirectML works with it.",
+    "nvidia_unknown_cc": "The NVIDIA driver supports PyTorch CUDA, but the graphics card could not be checked. If VBLIS then uses the processor instead of the graphics card, choose DirectML.",
     "amd": "AMD graphics cards work with DirectML.",
     "intel_xe": "Intel Iris Xe and Arc graphics work with DirectML.",
     "intel_other": "Your graphics are probably slower than the processor, so the CPU engine is the better choice.",

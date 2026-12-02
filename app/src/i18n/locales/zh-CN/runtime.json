@@ -10,15 +10,15 @@
   },
   "variants": {
     "cuda": {
-      "name": "NVIDIA 显卡",
+      "name": "PyTorch CUDA（GTX 16 / RTX 20 系列及更新的 NVIDIA 显卡）",
       "desc": "在驱动较新的 NVIDIA 显卡上速度最快。"
     },
     "dml": {
-      "name": "DirectML（AMD、Intel、较旧的 NVIDIA）",
-      "desc": "通过 Windows 使用显卡。适用于大多数显卡，速度比 NVIDIA 引擎慢。"
+      "name": "DirectML（AMD、Intel、GTX 10 系列及更早的 NVIDIA 显卡）",
+      "desc": "通过 Windows 使用显卡。适用于大多数显卡，速度比 PyTorch CUDA 慢。"
     },
     "cpu": {
-      "name": "仅 CPU",
+      "name": "PyTorch（仅 CPU）",
       "desc": "适用于所有电脑，但建立索引较慢。"
     }
   },
@@ -31,9 +31,9 @@
   "reasons": {
     "nvidia_ok": "{{gpu}} 及驱动 {{driver}} 支持 CUDA。",
     "nvidia_ok_generic": "NVIDIA 显卡及其驱动支持 CUDA。",
-    "nvidia_old_driver": "将 NVIDIA 驱动更新到 580 或更高版本，即可使用更快的 NVIDIA 引擎。在此之前，DirectML 是更好的选择。",
-    "nvidia_old_gpu": "这块 NVIDIA 显卡太旧，无法使用 NVIDIA 引擎，但可以使用 DirectML。",
-    "nvidia_unknown_cc": "NVIDIA 驱动支持 NVIDIA 引擎，但无法检查这块显卡。如果之后 VBLIS 使用的是处理器而不是显卡，请改选 DirectML。",
+    "nvidia_old_driver": "将 NVIDIA 驱动更新到 580 或更高版本，即可使用更快的 PyTorch CUDA 引擎。在此之前，DirectML 是更好的选择。",
+    "nvidia_old_gpu": "这块 NVIDIA 显卡太旧，无法使用 PyTorch CUDA，但可以使用 DirectML。",
+    "nvidia_unknown_cc": "NVIDIA 驱动支持 PyTorch CUDA，但无法检查这块显卡。如果之后 VBLIS 使用的是处理器而不是显卡，请改选 DirectML。",
     "amd": "AMD 显卡可使用 DirectML。",
     "intel_xe": "Intel Iris Xe 和 Arc 显卡可使用 DirectML。",
     "intel_other": "这块显卡很可能比处理器还慢，因此 CPU 引擎是更好的选择。",
