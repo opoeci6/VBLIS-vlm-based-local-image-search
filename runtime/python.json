@@ -1,0 +1,8 @@
+{
+  "version": "3.11.18",
+  "build": "20261124",
+  "id": "3.11.18+20261124",
+  "file": "cpython-3.11.18+20261124-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+  "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.11.18+20261124-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+  "sha256": "ae1f5a86e700982f23eefec97fd71622a5719b5b7b952c0a43bad94c63a47825"
+}

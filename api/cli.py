@@ -47,7 +47,7 @@ INDEX_COMMANDS = {"export-index", "import-index", "detach-replica"}
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="vblis",
+        prog="vblis", allow_abbrev=False,
         description="VBLIS backend. Without a command it runs for the desktop app.",
     )
     parser.add_argument("--data-dir", help="the data folder (models, index, settings); default: VBLIS_DATA_DIR")

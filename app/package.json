@@ -78,7 +78,11 @@
     },
     "extraResources": [
       {
-        "from": "../api/dist/api",
+        "from": "../.cache/app-stage/python",
+        "to": "python"
+      },
+      {
+        "from": "../.cache/app-stage/api",
         "to": "api"
       },
       {
@@ -86,6 +90,7 @@
         "to": "web"
       }
     ],
+    "afterPack": "./installer/after-pack.cjs",
     "win": {
       "target": [
         {
