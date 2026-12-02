@@ -153,6 +153,15 @@ The image was tested on ARM64 (Ubuntu 26.04 with Docker 29) with PyTorch 2.6.0; 
 
 ## On Windows, without the desktop app
 
+**With the installed app** (no source checkout or Python needed), its own Python runs the server with the AI engine the app downloaded. In PowerShell, for an installation in the default folder:
+
+```powershell
+$vblis = "$env:LOCALAPPDATA\Programs\VBLIS\resources"
+& "$vblis\python\python.exe" -I -B "$vblis\api\runtime_boot.py" --data-dir "$env:LOCALAPPDATA\VBLIS" serve
+```
+
+For the portable version, use the `resources` folder next to its `VBLIS.exe` and its `VBLIS-data` folder. Every command of this guide works the same way (`add-account`, `export-index`, `import-index`, ...). The engine is found in the data folder's `runtime` folder; with another `--data-dir`, add `--vblis-runtime "$env:LOCALAPPDATA\VBLIS\runtime"`. Close the desktop app first: only one VBLIS backend can use a data folder at a time.
+
 From a source checkout with the web interface built (`cd app && npm ci && npm run build`): `api\.venv\Scripts\python.exe api\main.py --data-dir D:\VBLIS-server serve`, and the same `add-account` and other commands as above. `VBLIS_WEB_DIR` can point at another copy of the built interface.
 
 Only one VBLIS backend can use a data folder at a time. Pointing the server at the desktop app's data (`%LOCALAPPDATA%\VBLIS`) works while the desktop app is closed. Windows asks once whether to let the program through the firewall; allow it on private networks.
@@ -213,6 +222,8 @@ The settings live in `data/server.json` inside the data folder. Change them with
 An owner can do the same in the browser, under **Settings → Manage accounts**. Everything that gives access asks for that owner's own password again: adding an account, renaming, changing a role or a password, deleting, turning an owner on or off, turning any account back on, and switching a viewer's permission on. A browser left signed in then can't be used to make a lasting way in or to widen anyone's access. Switching a permission off, turning a viewer off and signing an account out happen at once.
 
 A permission that isn't `true` or `false` in a hand-edited `server.json` counts as off.
+
+**Where models download from.** By default from Hugging Face. Where that is slow or blocked, an owner can choose the hf-mirror.com mirror or another https address in the browser under **Settings → Models and GPU → Download models from**, or set `MODEL_SOURCE` in the data folder's `.env` (`huggingface`, `hf-mirror`, or an address such as `https://models.example.org`; in Docker also as an environment variable). Every model file is downloaded at a fixed revision and checked against its SHA-256, so a mirror can only deliver the same files.
 
 For Docker or systemd, these environment variables override the file: `VBLIS_SERVER_HOST`, `VBLIS_SERVER_PORT`, `VBLIS_SERVER_TLS`, `VBLIS_SERVER_CERT_FILE`, `VBLIS_SERVER_KEY_FILE`, `VBLIS_SERVER_LIBRARY_ROOTS` (separated by `:` on Linux, `;` on Windows), `VBLIS_SERVER_ALLOWED_HOSTS`, `VBLIS_SERVER_TRUSTED_PROXIES` and `VBLIS_SERVER_LOCAL_NETWORKS` (comma-separated), and `VBLIS_SERVER_PUBLIC_ACCESS`.
 
