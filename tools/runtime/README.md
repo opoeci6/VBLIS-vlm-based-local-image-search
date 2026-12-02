@@ -66,7 +66,7 @@ node tools/runtime/check_manifest.mjs .cache/runtime-build/manifest.json
 # 6. validate each variant (extract, imports, VC++ DLLs, pip check, smoke test with CUDA_VISIBLE_DEVICES=-1)
 $BP tools/runtime/validate_pack.py --manifest .cache/runtime-build/manifest.json --variant cpu
 $BP tools/runtime/validate_pack.py --manifest .cache/runtime-build/manifest.json --variant cuda
-$BP tools/runtime/validate_pack.py --manifest .cache/runtime-build/manifest.json --variant dml   # no smoke test yet
+$BP tools/runtime/validate_pack.py --manifest .cache/runtime-build/manifest.json --variant dml
 
 # tests
 api/.venv/Scripts/python.exe -m unittest discover -s tools/runtime/tests -t tools/runtime
@@ -112,8 +112,8 @@ Three workflows in `.github/workflows/`:
 | `runtime-packs.yml` | Builds, validates and publishes the packs. Also called by `release.yml` |
 | `release.yml` | Checks, the packs, the installer, the draft release |
 
-`runtime-packs.yml` has one constant, `VARIANTS: cuda,cpu` (the variants that CI builds and ships; a later stage adds `dml`).
-The kinds it needs are `base` and the engine pack of each variant (`torch-cuda`, `torch-cpu`). Jobs:
+`runtime-packs.yml` has one constant, `VARIANTS: cuda,cpu,dml` (the variants that CI builds and ships).
+The kinds it needs are `base` and the engine pack of each variant (`torch-cuda`, `torch-cpu`, `ort-dml`). Jobs:
 
 1. `plan` (read-only): checks the locks against the pins, computes the ids, and asks the release for
    `<kind>-<id>.pack.json` of every needed kind, anonymously (`published_packs.py status`). 404 means not

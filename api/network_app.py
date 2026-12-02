@@ -73,6 +73,8 @@ ROUTE_TABLE = {
     ("POST", "/models/unload"): OWNER_ROUTE,
     ("GET", "/settings/gpu"): OWNER_ROUTE,
     ("POST", "/settings/gpu"): OWNER_ROUTE,
+    ("GET", "/settings/download-source"): OWNER_ROUTE,
+    ("POST", "/settings/download-source"): OWNER_ROUTE,
     ("GET", "/image/cache/stats"): OWNER_ROUTE,
     ("POST", "/image/cache/clear"): OWNER_ROUTE,
     ("POST", "/video/thumbnails/regenerate"): OWNER_ROUTE,

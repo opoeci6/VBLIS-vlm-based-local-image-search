@@ -109,6 +109,7 @@ ALLOWED_ROUTES = {
     ("POST", "/video/thumbnails/regenerate"): "this machine's cache",
     ("POST", "/video/frames/batch-extract"): "this machine's cache",
     ("POST", "/settings/gpu"): "this machine's hardware",
+    ("POST", "/settings/download-source"): "this machine's settings",
     ("POST", "/queue/control"): "queue state", ("DELETE", "/queue/history"): "queue state",
     ("POST", "/queue/reorder"): "queue state", ("POST", "/queue/{task_id}/cancel"): "queue state",
     ("POST", "/queue/{task_id}/move"): "queue state", ("POST", "/queue/{task_id}/pause"): "queue state",

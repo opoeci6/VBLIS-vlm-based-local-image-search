@@ -16,8 +16,8 @@ variant (base first, like the app):
      come from the staged python folder, not from System32.
   3. pip check (the build Python's pip with the packs added by site.addsitedir, in a -I process); the only
      allowed output is "chromadb <version> requires onnxruntime, which is not installed."
-  4. the backend smoke test (.github/scripts/smoke-test-backend.ps1) with CUDA_VISIBLE_DEVICES=-1, for
-     cuda and cpu. dml: skipped, the ONNX engine (D-b) is not built yet; --smoke forces it.
+  4. the backend smoke test (.github/scripts/smoke-test-backend.ps1) for every variant, with
+     CUDA_VISIBLE_DEVICES=-1 and USE_GPU=False (no GPU, DirectML included); --no-smoke skips it.
 The work folder (default .cache/runtime-validate, short on purpose: MAX_PATH) is deleted at the end
 unless --keep-work. Exit code 1 when any step fails.
 """
@@ -326,10 +326,9 @@ def validate(manifest_path, variant, parts_dir, stage, work, smoke, keep_work=Fa
         if problem:
             return report
         if smoke is None:
-            smoke = variant != "dml"
+            smoke = True
         if not smoke:
-            say("smoke test skipped: the ONNX engine (D-b) is not built yet" if variant == "dml"
-                else "smoke test skipped (--no-smoke)")
+            say("smoke test skipped (--no-smoke)")
         else:
             started = time.monotonic()
             problem, detail = smoke_test(stage, folders, variant, work, env)

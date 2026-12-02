@@ -16,7 +16,7 @@ Steps (tools/runtime/README.md describes the tools):
   8. electron-builder --win into .cache\dist-built (never publishes)
 
 Options:
-  -Variants cuda,cpu     the variants the app offers (dml needs the ONNX engine; add it once that exists)
+  -Variants cuda,cpu,dml the variants the app offers (default: all three)
   -Wheels DIR            a folder with the pinned wheels (offline); default: pip downloads them
   -PythonArchive FILE    the python-build-standalone archive named in runtime\python.json;
                          default: get_python.py downloads it into .cache\runtime-build\download
@@ -31,7 +31,7 @@ Options:
 # Named parameters only: "-Variants cuda cpu" (a space instead of a comma) must not bind "cpu" to -Wheels
 [CmdletBinding(PositionalBinding = $false)]
 param(
-    [string[]]$Variants = @("cuda", "cpu"),
+    [string[]]$Variants = @("cuda", "cpu", "dml"),
     [string]$Wheels = "",
     [string]$PythonArchive = "",
     [string]$VcRuntimeDir = "",

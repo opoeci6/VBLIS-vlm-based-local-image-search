@@ -10,7 +10,7 @@ validate_pack.py extracted the packs into .cache\runtime-validate\runtime):
     -Python .cache\app-stage\python\python.exe -Script .cache\app-stage\api\runtime_boot.py `
     -RuntimeDir .cache\runtime-validate\runtime -Packs "base-<id>;torch-cpu-<id>" -Variant cpu -Engine torch
 
-The backend runs with CUDA_VISIBLE_DEVICES=-1 (no GPU is used), HF_HUB_OFFLINE=1 and a data folder in
+The backend runs with CUDA_VISIBLE_DEVICES=-1 and USE_GPU=False (no GPU is used, DirectML included), HF_HUB_OFFLINE=1 and a data folder in
 the temp folder.
 #>
 param(
@@ -81,6 +81,9 @@ $env:VBLIS_DATA_DIR = Join-Path $work "data"
 $env:VBLIS_API_TOKEN = $token
 $env:HF_HUB_OFFLINE = "1"
 $env:CUDA_VISIBLE_DEVICES = "-1"  # never touch a GPU in a smoke test
+# DirectML ignores CUDA_VISIBLE_DEVICES: with the GPU turned off neither engine uses one (the ONNX engine then
+# skips its DirectML self-test too). Read by both engines; the temp data folder has no .env to override it.
+$env:USE_GPU = "False"
 # When set, parent_watch.py exits the backend as soon as its stdin is at EOF
 Remove-Item Env:VBLIS_EXIT_WITH_PARENT -ErrorAction SilentlyContinue
 

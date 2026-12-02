@@ -2,9 +2,10 @@ import shutil
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 import app_state
+import paths
 import replica
 import settings_store
-from model_manager import AVAILABLE_MODELS
+from model_list import AVAILABLE_MODELS
 from task_queue import MODEL_DEPENDENT_TASK_TYPES, TaskStatus
 
 router = APIRouter()
@@ -50,13 +51,21 @@ def delete_model(req: ModelDeleteRequest):
         raise HTTPException(status_code=400, detail="Cannot delete model while a download is in progress.")
 
     model_id = req.model_name
-    hub_path = app_state.model_manager.downloader.hub_path
-    model_path = app_state.model_manager.downloader.get_model_path(model_id)
-    locks_path = hub_path / ".locks" / model_path.name
-    # Defense in depth: never rmtree anything that isn't a direct child of the hub (or its .locks)
-    if (model_path.resolve().parent != hub_path.resolve()
-            or locks_path.resolve().parent != (hub_path / ".locks").resolve()):
-        raise HTTPException(status_code=400, detail=f"Unknown model: {model_id}")
+    folder_name = app_state.model_manager.downloader.get_model_folder_name(model_id)
+    # The PyTorch download (hub) and the ONNX one (onnx-hub) of this model; the engine in use may hold either
+    hubs = []
+    for hub_path in (app_state.model_manager.downloader.hub_path, paths.HUB_DIR, paths.ONNX_HUB_DIR):
+        if hub_path.resolve() not in [h.resolve() for h in hubs]:
+            hubs.append(hub_path)
+    folders = []  # (model folder, its .locks folder) of each hub
+    for hub_path in hubs:
+        model_path = hub_path / folder_name
+        locks_path = hub_path / ".locks" / folder_name
+        # Defense in depth: never rmtree anything that isn't a direct child of the hub (or its .locks)
+        if (model_path.resolve().parent != hub_path.resolve()
+                or locks_path.resolve().parent != (hub_path / ".locks").resolve()):
+            raise HTTPException(status_code=400, detail=f"Unknown model: {model_id}")
+        folders.append((model_path, locks_path))
 
     # If the model to delete is currently active, unload it first
     if app_state.model_manager.current_model_id == model_id:
@@ -70,14 +79,16 @@ def delete_model(req: ModelDeleteRequest):
         collection_name = model_id.replace("/", "_").replace("-", "_")
         app_state.indexer.delete_collection(collection_name)
 
-    if not model_path.exists():
+    if not any(model_path.exists() for model_path, _ in folders):
         raise HTTPException(status_code=404, detail="Model folder not found locally.")
 
     try:
-        shutil.rmtree(model_path)
-        # Also try to remove locks if any
-        if locks_path.exists():
-            shutil.rmtree(locks_path)
+        for model_path, locks_path in folders:
+            if model_path.exists():
+                shutil.rmtree(model_path)
+            # Also try to remove locks if any
+            if locks_path.exists():
+                shutil.rmtree(locks_path)
 
         return {"status": "success", "message": f"Model {model_id} deleted successfully."}
     except Exception as e:

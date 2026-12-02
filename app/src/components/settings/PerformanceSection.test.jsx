@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import i18n from '../../i18n';
 import { PerformanceSection } from './PerformanceSection';
 
 const makeGpu = (overrides = {}) => ({
@@ -206,6 +207,191 @@ describe('PerformanceSection', () => {
       expect(screen.getByText(/CUDA-capable GPU is required/)).toBeTruthy();
       expect(screen.getByLabelText('Enable NVIDIA GPU support').disabled).toBe(true);
       expect(screen.getByText('FP16 Tensor Cores supported')).toBeTruthy();
+    });
+  });
+
+  describe('DirectML engine', () => {
+    const makeDml = (overrides = {}) => makeGpu({
+      use_gpu: true,
+      gpu_backend: 'directml',
+      gpu_family: 'amd',
+      device: 'dml',
+      fp16_supported: false,
+      active_precision: 'fp32',
+      gpu_name: 'AMD Radeon RX 6600',
+      ...overrides,
+    });
+    // What the backend reports when DirectML can't be used: no GPU backend, the problem and the adapter's name
+    const makeDmlProblem = (gpu_problem, overrides = {}) => makeDml({
+      use_gpu: false,
+      cuda_available: false,
+      gpu_backend: null,
+      device: 'cpu',
+      gpu_problem,
+      ...overrides,
+    });
+
+    it.each(['modern', 'terminal'])('names the adapter and calls handleToggleGpu while on (%s)', (uiTheme) => {
+      const props = makeProps({ uiTheme, gpuSettings: makeDml() });
+      render(<PerformanceSection {...props} />);
+      expect(screen.getByText('GPU acceleration (DirectML)')).toBeTruthy();
+      expect(screen.getByText('Using AMD Radeon RX 6600 (DirectML)')).toBeTruthy();
+      expect(screen.queryByText('NVIDIA GPU Support')).toBeNull();
+      expect(screen.queryByRole('status')).toBeNull();
+      fireEvent.click(screen.getByLabelText('Disable GPU acceleration (DirectML)'));
+      expect(props.handleToggleGpu).toHaveBeenCalledTimes(1);
+    });
+
+    it('says the card is not used while off, and the toggle works', () => {
+      const props = makeProps({ gpuSettings: makeDml({ use_gpu: false }) });
+      render(<PerformanceSection {...props} />);
+      expect(screen.getByText('GPU acceleration (DirectML)')).toBeTruthy();
+      expect(screen.getByText('Directs tasks to GPU')).toBeTruthy();
+      const toggle = screen.getByLabelText('Enable GPU acceleration (DirectML)');
+      expect(toggle.disabled).toBe(false);
+      fireEvent.click(toggle);
+      expect(props.handleToggleGpu).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not print N/A when the adapter has no name', () => {
+      render(<PerformanceSection {...makeProps({ gpuSettings: makeDml({ gpu_name: 'N/A' }) })} />);
+      expect(screen.getByText('Using the graphics card (DirectML)')).toBeTruthy();
+    });
+
+    it.each(['modern', 'terminal'])('explains that no graphics card DirectML can use was found (%s)', (uiTheme) => {
+      const gpuSettings = makeDmlProblem(
+        { code: 'no_directml_adapter', gpu_name: null, capability: null },
+        { gpu_family: null, gpu_name: 'N/A' },
+      );
+      render(<PerformanceSection {...makeProps({ uiTheme, gpuSettings })} />);
+      expect(screen.getByText('GPU acceleration (DirectML)')).toBeTruthy();
+      expect(screen.getByText('No usable graphics card found')).toBeTruthy();
+      expect(screen.getByRole('status').textContent.trim()).toBe(
+        'No graphics card that DirectML can use was found, so VBLIS runs on the CPU.',
+      );
+      expect(screen.queryByText(/CUDA-capable GPU is required/)).toBeNull();
+      expect(screen.getByLabelText('Enable GPU acceleration (DirectML)').disabled).toBe(true);
+    });
+
+    it('says DirectML stopped working on the named adapter and how to try again', () => {
+      const gpuSettings = makeDmlProblem({ code: 'directml_failed', gpu_name: 'AMD Radeon RX 6600', capability: null });
+      render(<PerformanceSection {...makeProps({ gpuSettings })} />);
+      expect(screen.getByText("AMD Radeon RX 6600 can't be used")).toBeTruthy();
+      expect(screen.getByRole('status').textContent.trim()).toBe(
+        'DirectML stopped working on AMD Radeon RX 6600, so VBLIS uses the CPU for now. '
+        + 'Restart VBLIS to try the graphics card again.',
+      );
+      expect(screen.getByLabelText('Enable GPU acceleration (DirectML)').disabled).toBe(true);
+    });
+
+    it('says DirectML stopped working without a name', () => {
+      const gpuSettings = makeDmlProblem(
+        { code: 'directml_failed', gpu_name: null, capability: null },
+        { gpu_name: 'N/A' },
+      );
+      render(<PerformanceSection {...makeProps({ gpuSettings })} />);
+      expect(screen.getByText("The graphics card can't be used")).toBeTruthy();
+      expect(screen.getByRole('status').textContent.trim()).toBe(
+        'DirectML stopped working on the graphics card, so VBLIS uses the CPU for now. '
+        + 'Restart VBLIS to try the graphics card again.',
+      );
+    });
+
+    it.each(['modern', 'terminal'])('shows FP32 instead of a precision choice (%s)', (uiTheme) => {
+      const props = makeProps({ uiTheme, gpuSettings: makeDml() });
+      const { container } = render(<PerformanceSection {...props} />);
+      expect(screen.getByTestId('precision-fixed').textContent).toBe('FP32');
+      expect(screen.getByText('DirectML always runs in full precision (FP32)')).toBeTruthy();
+      // only the batch size can be chosen (a native select in the terminal style)
+      expect(container.querySelectorAll('select')).toHaveLength(uiTheme === 'terminal' ? 1 : 0);
+      expect(screen.queryByText('Auto (FP32)')).toBeNull();
+      expect(screen.queryByText('FP16 (Half Precision)')).toBeNull();
+      expect(screen.queryByText('FP16 Tensor Cores supported')).toBeNull();
+      expect(screen.queryByText('Auto fallback to FP32 for legacy GPUs')).toBeNull();
+    });
+
+    it('shows FP32 too while DirectML is stopped', () => {
+      const gpuSettings = makeDmlProblem({ code: 'directml_failed', gpu_name: 'AMD Radeon RX 6600', capability: null });
+      render(<PerformanceSection {...makeProps({ gpuSettings })} />);
+      expect(screen.getByTestId('precision-fixed').textContent).toBe('FP32');
+    });
+
+    it.each([16, 32, 64])('warns about out-of-memory with a batch size of %i', (size) => {
+      render(<PerformanceSection {...makeProps({ gpuSettings: makeDml({ batch_size: size }) })} />);
+      expect(screen.getByText(
+        'Batches above 8 can run out of memory on integrated graphics, and the graphics card then stays off until VBLIS restarts. '
+        + '8 (Auto) is the safe choice.',
+      )).toBeTruthy();
+      expect(screen.getByText('Higher batch size increases GPU utilization.')).toBeTruthy();
+    });
+
+    it.each([0, 1, 4, 8])('has no batch warning with a batch size of %i', (size) => {
+      render(<PerformanceSection {...makeProps({ gpuSettings: makeDml({ batch_size: size, effective_batch_size: 8 }) })} />);
+      expect(screen.queryByText(/can run out of memory on integrated graphics/)).toBeNull();
+    });
+
+    it('does not warn about the batch size on CUDA', () => {
+      render(<PerformanceSection {...makeProps({ gpuSettings: makeGpu({ batch_size: 64 }) })} />);
+      expect(screen.queryByText(/can run out of memory on integrated graphics/)).toBeNull();
+      expect(screen.queryByTestId('precision-fixed')).toBeNull();
+    });
+
+    it('renders in Chinese', async () => {
+      await i18n.changeLanguage('zh-CN');
+      const gpuSettings = makeDml({ batch_size: 16 });
+      const { unmount } = render(<PerformanceSection {...makeProps({ gpuSettings })} />);
+      expect(screen.getByText('GPU 加速（DirectML）')).toBeTruthy();
+      expect(screen.getByText('正在使用 AMD Radeon RX 6600（DirectML）')).toBeTruthy();
+      expect(screen.getByText('DirectML 始终以全精度（FP32）运行')).toBeTruthy();
+      expect(screen.getByText(/批大小超过 8 可能导致内存不足/)).toBeTruthy();
+      unmount();
+
+      render(<PerformanceSection {...makeProps({
+        gpuSettings: makeDmlProblem({ code: 'directml_failed', gpu_name: 'AMD Radeon RX 6600', capability: null }),
+      })} />);
+      expect(screen.getByRole('status').textContent.trim()).toBe(
+        'DirectML 在 AMD Radeon RX 6600 上停止工作，因此 VBLIS 暂时使用 CPU 运行。重启 VBLIS 后可再次尝试使用显卡。',
+      );
+    });
+  });
+
+  describe('the CPU-only AI engine', () => {
+    const cpuRuntime = (overrides = {}) => makeGpu({
+      cuda_available: false,
+      gpu_backend: null,
+      gpu_family: 'nvidia',
+      device: 'cpu',
+      fp16_supported: false,
+      gpu_name: 'N/A',
+      gpu_problem: { code: 'cpu_runtime', gpu_name: null, capability: null },
+      ...overrides,
+    });
+
+    it.each(['modern', 'terminal'])('says it runs on the CPU only and points to the AI engine section (%s)', (uiTheme) => {
+      render(<PerformanceSection {...makeProps({ uiTheme, gpuSettings: cpuRuntime() })} />);
+      expect(screen.getByText('GPU acceleration')).toBeTruthy();
+      expect(screen.queryByText('NVIDIA GPU Support')).toBeNull();
+      expect(screen.getByText('Not available with this AI engine')).toBeTruthy();
+      expect(screen.getByRole('status').textContent.trim()).toBe(
+        'This AI engine runs on the CPU only. To use a graphics card, choose another engine in the "AI engine" section below.',
+      );
+      expect(screen.queryByText(/CUDA-capable GPU is required/)).toBeNull();
+      expect(screen.getByLabelText('Enable GPU acceleration').disabled).toBe(true);
+    });
+
+    it('keeps the precision choice of the PyTorch engine', () => {
+      const { container } = render(<PerformanceSection {...makeProps({ uiTheme: 'terminal', gpuSettings: cpuRuntime() })} />);
+      expect(screen.queryByTestId('precision-fixed')).toBeNull();
+      expect(container.querySelectorAll('select')).toHaveLength(2);
+    });
+
+    it('renders in Chinese', async () => {
+      await i18n.changeLanguage('zh-CN');
+      render(<PerformanceSection {...makeProps({ gpuSettings: cpuRuntime() })} />);
+      expect(screen.getByText('此 AI 引擎不支持')).toBeTruthy();
+      expect(screen.getByRole('status').textContent.trim()).toBe(
+        '此 AI 引擎只使用 CPU 运行。若要使用显卡，请在下方的“AI 引擎”部分选择其他引擎。',
+      );
     });
   });
 });

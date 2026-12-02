@@ -112,6 +112,7 @@
         "confirm_password": "Enter your current password to confirm this change.",
         "account_changed": "Your account was changed a moment ago. Reload the page and try again.",
         "challenge_expired": "That took too long. Try again.",
+        "invalid_source": "This address can't be used. Enter an https:// address without a user name, password, \"?\" or \"#\".",
         "challenge_invalid": "The server's answer couldn't be used. Reload the page and try again.",
         "password_hash_invalid": "The new password couldn't be read. Reload the page and try again.",
         "empty": "The password can't be empty.",

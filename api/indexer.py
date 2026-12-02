@@ -11,7 +11,7 @@ import queue
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from model_manager import ModelManager
+from typing import TYPE_CHECKING
 import pathlib
 import paths
 import path_keys
@@ -37,6 +37,9 @@ from search_filters import compile_filters, filter_options, empty_filter_options
 from search_session import (
     SearchSession, SearchSessions, SearchSessionExpired, EXPIRED_MESSAGE, MODEL_CHANGED_MESSAGE
 )
+
+if TYPE_CHECKING:  # the engine (PyTorch or ONNX) is chosen in engine.py; nothing here needs it at run time
+    from model_manager import ModelManager
 
 paths.ensure_dirs()
 
@@ -398,7 +401,7 @@ STORED_HASH_REFRESH_S = 30.0
 
 
 class Indexer:
-    def __init__(self, model_manager: ModelManager, db_path=None, data_dir=None, cache_dir=None):
+    def __init__(self, model_manager: "ModelManager", db_path=None, data_dir=None, cache_dir=None):
         if db_path is None:
             db_path = paths.CHROMA_DIR
         self.db_path = str(db_path)

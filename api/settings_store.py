@@ -64,3 +64,11 @@ def persist_gpu_settings(use_gpu: bool, batch_size: int, precision_mode: str):
         })
     except Exception as e:
         print(f"Failed to persist GPU settings: {e}")
+
+
+def persist_model_source(value: str):
+    """Remember where models are downloaded from (model_source.validate's value)."""
+    try:
+        update_env({"MODEL_SOURCE": value})
+    except Exception as e:
+        print(f"Failed to persist the model download source: {e}")
