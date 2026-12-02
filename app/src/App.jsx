@@ -52,6 +52,8 @@ function App() {
   const [showConfirmClear, setShowConfirmClear] = useState(false);
   // The picker for folders on the server, which is how the owner adds folders from a browser.
   const [showFolderPicker, setShowFolderPicker] = useState(false);
+  // The names of folders dropped onto the page when that opened the picker (a browser can't say where they are)
+  const [droppedFolderNames, setDroppedFolderNames] = useState(null);
   const { theme, setTheme, uiTheme, setUiTheme } = useThemePreferences();
   const { toast, setToast } = useToast();
   const queue = useTaskQueue(API_BASE, setToast);
@@ -65,6 +67,10 @@ function App() {
     setSelectedVideoPath(group ? group.path : null);
   }, []);
   const closeFolderPicker = useCallback(() => setShowFolderPicker(false), []);
+  const openFolderPickerForDrop = useCallback((names) => {
+    setDroppedFolderNames(names);
+    setShowFolderPicker(true);
+  }, []);
   // Opens Settings, on a group when one is named (an id from settingsGroups.js); a click event or nothing opens it
   // on the group used last. Every call makes a new request object, so the window tells a new request even for the
   // same group.
@@ -116,6 +122,8 @@ function App() {
     imageResults,
     visibleImageResults,
     videoGroups,
+    visibleVideoGroups,
+    showMoreVideos,
     expandVideo,
     expandingVideoPath,
     canExpandVideos,
@@ -199,7 +207,8 @@ function App() {
     setToast,
     onFolders: queue.enqueueFolderIndexing,
     onImage: handleImageDrop,
-    readOnly
+    readOnly,
+    onBrowserFolders: openFolderPickerForDrop
   });
   const {
     indexedFolders,
@@ -255,7 +264,10 @@ function App() {
     // Folders are indexed on the computer the copy came from.
     if (readOnly) return;
     if (!window.electronAPI) {
-      if (mode === 'network' && isOwner) setShowFolderPicker(true);
+      if (mode === 'network' && isOwner) {
+        setDroppedFolderNames(null);
+        setShowFolderPicker(true);
+      }
       return;
     }
     const paths = await window.electronAPI.openDirectory();
@@ -367,7 +379,7 @@ function App() {
       />
 
       {showFolderPicker && !readOnly && (
-        <FolderPickerModal uiTheme={uiTheme} onClose={closeFolderPicker} onConfirm={queue.enqueueFolderIndexing} />
+        <FolderPickerModal uiTheme={uiTheme} onClose={closeFolderPicker} onConfirm={queue.enqueueFolderIndexing} droppedNames={droppedFolderNames} />
       )}
 
       {/* Folder Contents Modal */}
@@ -441,10 +453,10 @@ function App() {
         {models.active_model && !isSearching && query.length === 0 && results.length === 0 && !isSwitchingModel && !showNoMatches && <ReadyToSearch uiTheme={uiTheme} indexedFolders={indexedFolders} models={models} openSettings={openSettings} handleUnloadModel={handleUnloadModel} isUnloadingModel={isUnloadingModel} status={status} />}
 
         {/* In-page results grid for Modern theme */}
-        <SearchResultsGrid results={results} uiTheme={uiTheme} videoGroups={videoGroups} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelRef={sentinelRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
+        <SearchResultsGrid results={results} uiTheme={uiTheme} videoGroups={videoGroups} visibleVideoGroups={visibleVideoGroups} onShowMoreVideos={showMoreVideos} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelRef={sentinelRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
 
         {/* Terminal Modal Console for Terminal theme */}
-        <TerminalResultsModal showSearchResults={showSearchResults} results={results} uiTheme={uiTheme} handleCloseSearchResults={handleCloseSearchResults} imageSearchContext={imageSearchContext} query={query} videoGroups={videoGroups} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelTerminalRef={sentinelTerminalRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} filterChips={filterChips} onClearFilters={clearFilters} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
+        <TerminalResultsModal showSearchResults={showSearchResults} results={results} uiTheme={uiTheme} handleCloseSearchResults={handleCloseSearchResults} imageSearchContext={imageSearchContext} query={query} videoGroups={videoGroups} visibleVideoGroups={visibleVideoGroups} onShowMoreVideos={showMoreVideos} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelTerminalRef={sentinelTerminalRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} filterChips={filterChips} onClearFilters={clearFilters} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
       </main>
 
       {/* Background Task Queue Drawer (owner only: a viewer has no queue) */}

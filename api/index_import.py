@@ -33,6 +33,7 @@ import numpy as np
 import path_keys
 from index_export import collection_name_for
 from model_list import AVAILABLE_MODELS
+from onnx_model_list import ONNX_MODEL_PINS
 
 FORMAT = "vblis-index-export"
 FORMAT_VERSION = 1
@@ -304,8 +305,19 @@ def _write_atomic(path, data: bytes):
 
 
 def _model_present(models_dir, model_id):
-    folder = os.path.join(models_dir, "hub", "models--" + model_id.replace("/", "--"))
-    return os.path.isdir(os.path.join(folder, "snapshots"))
+    """True when the model is downloaded for the PyTorch engine (a snapshots folder in hub) or completely
+    for the DirectML engine (every pinned ONNX file in onnx-hub, with its size)."""
+    folder_name = "models--" + model_id.replace("/", "--")
+    if os.path.isdir(os.path.join(models_dir, "hub", folder_name, "snapshots")):
+        return True
+    pin = ONNX_MODEL_PINS.get(model_id)
+    if pin is None:
+        return False
+    snapshot = os.path.join(models_dir, "onnx-hub", folder_name, "snapshots", pin.revision)
+    try:
+        return all(os.path.getsize(os.path.join(snapshot, *f.path.split("/"))) == f.size for f in pin.files)
+    except OSError:
+        return False
 
 
 def read_replica(data_dir) -> Optional[dict]:

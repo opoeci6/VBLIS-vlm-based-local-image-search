@@ -1,8 +1,9 @@
 name: Release VBLIS
 
 on:
-  # Manual trigger via the GitHub web UI. With publish_release unchecked it's a build-only run:
-  # the checks, the backend smoke test and the size check still run, and no release is created.
+  # Manual trigger via the GitHub web UI. With publish_release unchecked it's a build-only run: the
+  # checks, the runtime packs (built or reused, validated, nothing uploaded), the installer build and the
+  # size check still run, and no release is created and nothing is uploaded to the runtime-packs release.
   workflow_dispatch:
     inputs:
       version_tag:
@@ -10,7 +11,7 @@ on:
         required: true
         type: string
       publish_release:
-        description: 'Create a draft GitHub release (uncheck to only build artifacts)'
+        description: 'Create a draft GitHub release and upload new runtime packs (uncheck to only build artifacts)'
         required: true
         type: boolean
         default: true
@@ -91,17 +92,34 @@ jobs:
     permissions:
       contents: read
 
-  build-and-release:
-    needs: [prepare, checks]
+  # The AI runtime packs: built, or reused when the runtime-packs release has them already, validated, and
+  # (when publishing) uploaded to that release. It does not wait for the checks: a pack is content-addressed
+  # and validated on its own. The ceiling for the called workflow; inside it only its publish job writes.
+  packs:
+    needs: prepare
+    uses: ./.github/workflows/runtime-packs.yml
+    with:
+      upload: ${{ needs.prepare.outputs.publish == 'true' }}
+    permissions:
+      contents: write
+
+  # The installer: no Python packages, no torch (they are the packs), so it stays far below 400 MiB
+  build:
+    needs: [prepare, checks, packs]
     runs-on: windows-latest
     permissions:
-      contents: write   # creates the draft release
+      contents: read
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      MANIFEST_SHA256: ${{ needs.packs.outputs.manifest-sha256 }}
+      # The manifest the app embeds (npm run build) and that the afterPack hook checks the package against
+      VBLIS_RUNTIME_MANIFEST: ${{ github.workspace }}\.cache\runtime-build\manifest.json
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Sync app/package.json Version
         run: |
@@ -109,16 +127,6 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           # v0.3.0 -> 0.3.0
           npm --prefix app version ($env:VERSION -replace '^v', '') --no-git-tag-version --allow-same-version
-
-      # The version the backend is developed and tested on
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-          cache: "pip"
-          cache-dependency-path: |
-            api/requirements.txt
-            api/constraints.txt
 
       # Latest 22.x, not the runner's cached one: Electron 45 needs >= 22.12
       - name: Set up Node.js 22
@@ -129,46 +137,45 @@ jobs:
           cache: "npm"
           cache-dependency-path: app/package-lock.json
 
-      # Every package is pinned by api/constraints.txt (pip freeze of the tested dev venv). The
-      # torch==2.14.1+cu130 pin takes the CUDA wheel from the cu130 index that requirements.txt adds.
-      - name: Install Python Dependencies (CUDA 13.0 PyTorch) & PyInstaller
-        working-directory: api
-        run: |
-          $ErrorActionPreference = "Stop"
-          # Otherwise a failing pip doesn't stop the script: the step only sees the last exit code
-          $PSNativeCommandUseErrorActionPreference = $true
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pyinstaller -c constraints.txt
+      # Only for the web zip and the check of the staged folder; the backend is not built here
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
 
-      # pip has no strict mode for constraints: a dependency missing from constraints.txt would
-      # install unpinned without a word
-      - name: Check That Every Installed Python Package Is Pinned
-        working-directory: api
+      - name: Download the Runtime Manifest
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-manifest
+          path: .cache/runtime-build
+
+      # The manifest of the packs workflow, byte for byte
+      - name: Check the Runtime Manifest
         run: |
           $ErrorActionPreference = "Stop"
-          $PSNativeCommandUseErrorActionPreference = $true
-          python -m pip check
-          # Normalize names (case, - _ .): pip versions print them differently
-          $normalize = { $n, $v = $_ -split '==', 2; ($n -replace '[-_.]+', '-').ToLowerInvariant() + "==$v" }
-          $pinned = Get-Content constraints.txt | Where-Object { $_ -match '==' -and $_ -notmatch '^\s*#' } | ForEach-Object $normalize
-          $unpinned = python -m pip freeze | ForEach-Object $normalize | Where-Object { $_ -notin $pinned }
-          if ($unpinned) {
-            Write-Output "::error::Installed without a pin in api/constraints.txt: $($unpinned -join ', ')"
+          if (-not $env:MANIFEST_SHA256) {
+            Write-Output "::error::The packs workflow gave no manifest hash"
             exit 1
           }
-          Write-Output "Every installed package is pinned"
+          $actual = (Get-FileHash -LiteralPath $env:VBLIS_RUNTIME_MANIFEST -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $env:MANIFEST_SHA256) {
+            Write-Output "::error::The downloaded manifest has SHA-256 $actual, the packs workflow reported $env:MANIFEST_SHA256"
+            exit 1
+          }
+          Write-Output "Manifest SHA-256 $actual"
 
-      - name: Build Python Backend with PyInstaller
-        working-directory: api
+      - name: Download the Staged Python and API
+        uses: actions/download-artifact@v8
+        with:
+          name: app-stage
+          path: .cache/app-stage
+
+      # Recounts the files and bytes of python/ and api/ against stage.json
+      - name: Check the Staged Python and API
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
-          python -m PyInstaller api.spec -y
-
-      # Before packaging: start api.exe like the app does and check that it answers (runs locally too)
-      - name: Smoke-Test the Frozen Backend
-        timeout-minutes: 10
-        run: ./.github/scripts/smoke-test-backend.ps1 -ExePath api/dist/api/api.exe
+          python -I tools/runtime/stage_app.py --check .cache/app-stage
 
       - name: Install Node Dependencies
         working-directory: app
@@ -177,6 +184,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           npm ci
 
+      # No token: nothing is published from this job
       - name: Build React Frontend & Package Electron App
         working-directory: app
         run: |
@@ -184,8 +192,6 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           npm run build
           npx electron-builder build --windows --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # The web interface on its own, for a server without Node (install-linux.sh --web-zip, Docker):
       # the contents of app/dist with index.html at the zip's root. Python's zipfile writes "/" in entry
@@ -210,25 +216,26 @@ jobs:
           print(f"{target}: {len(names)} files")
           '@ | python - dist "dist-built/VBLIS-web-$version.zip"
 
-      # GitHub release assets must be under 2 GiB each (v0.2.0: installer 1,852 MiB, 7z 1,554 MiB)
+      # The installer holds no torch (about 121 MiB in v0.8.0): above 400 MiB something was bundled by accident
       - name: Check Asset Sizes & Write SHA256SUMS.txt
         working-directory: app/dist-built
         run: |
           $ErrorActionPreference = "Stop"
-          $assets = @(Get-ChildItem -File | Where-Object Extension -in ".exe", ".7z", ".zip" | Sort-Object Name)
-          foreach ($ext in ".exe", ".7z", ".zip") {
-            $count = @($assets | Where-Object Extension -eq $ext).Count
-            if ($count -ne 1) { Write-Output "::error::Expected one $ext in app/dist-built, found $count"; exit 1 }
+          $PSNativeCommandUseErrorActionPreference = $true
+          Copy-Item -LiteralPath $env:VBLIS_RUNTIME_MANIFEST -Destination "runtime-manifest.json"
+          $assets = @(Get-ChildItem -File | Where-Object { ($_.Extension -in ".exe", ".7z", ".zip") -or ($_.Name -eq "runtime-manifest.json") } | Sort-Object Name)
+          foreach ($pattern in "*.exe", "*.7z", "*.zip", "runtime-manifest.json") {
+            $count = @($assets | Where-Object Name -like $pattern).Count
+            if ($count -ne 1) { Write-Output "::error::Expected one $pattern in app/dist-built, found $count"; exit 1 }
           }
+          $limit = 400MB
           $tooBig = $false
           foreach ($a in $assets) {
-            $size = "{0:N0} MiB" -f ($a.Length / 1MB)
-            Write-Output ("{0,-40} {1,10}" -f $a.Name, $size)
-            if ($a.Length -ge 2GB) {
-              Write-Output "::error::$($a.Name) is $size; GitHub release assets must be under 2 GiB (2,048 MiB)"
+            $size = "{0:N1} MiB" -f ($a.Length / 1MB)
+            Write-Output ("{0,-40} {1,12}" -f $a.Name, $size)
+            if ($a.Length -gt $limit) {
+              Write-Output "::error::$($a.Name) is $size, above 400 MiB. The Python packages must not be bundled: they come as runtime packs."
               $tooBig = $true
-            } elseif ($a.Length -gt 1.9GB) {
-              Write-Output "::warning::$($a.Name) is $size, close to GitHub's 2 GiB limit for release assets"
             }
           }
           if ($tooBig) { exit 1 }
@@ -267,8 +274,34 @@ jobs:
             app/dist-built/SHA256SUMS.txt
           retention-days: 30
 
+      - name: Upload Runtime Manifest
+        uses: actions/upload-artifact@v7
+        with:
+          name: VBLIS-RuntimeManifest-${{ env.VERSION }}
+          path: |
+            app/dist-built/runtime-manifest.json
+            app/dist-built/SHA256SUMS.txt
+          retention-days: 30
+
+  release:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write   # creates the draft release
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+
+    steps:
+      # The four release artifacts of the build job; SHA256SUMS.txt is in each one, with the same bytes
+      - name: Download the Release Files
+        uses: actions/download-artifact@v8
+        with:
+          pattern: VBLIS-*-${{ env.VERSION }}
+          path: release-files
+          merge-multiple: true
+
       - name: Create Draft GitHub Release
-        if: needs.prepare.outputs.publish == 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.VERSION }}
@@ -281,10 +314,15 @@ jobs:
           prerelease: ${{ inputs.prerelease == true }}
           generate_release_notes: true
           fail_on_unmatched_files: true
+          body: |
+            The app downloads its AI runtime on first start: about 1.9 GB for NVIDIA graphics cards (CUDA), about 0.15 GB for DirectML (AMD, Intel and older NVIDIA graphics), about 0.2 GB for the CPU only. The files come from the [runtime-packs release](${{ github.server_url }}/${{ github.repository }}/releases/tag/runtime-packs), whose files are never replaced or deleted.
+
+            For a PC without internet: on another PC, download the files that `runtime-manifest.json` (attached below) lists from the runtime-packs release, copy them over and pick them in the setup screen of the app.
           files: |
-            app/dist-built/*.exe
-            app/dist-built/*.7z
-            app/dist-built/*.zip
-            app/dist-built/SHA256SUMS.txt
+            release-files/*.exe
+            release-files/*.7z
+            release-files/*.zip
+            release-files/runtime-manifest.json
+            release-files/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

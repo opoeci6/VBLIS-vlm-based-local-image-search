@@ -1,0 +1,126 @@
+{
+  "loading": "Starting VBLIS…",
+  "setup": {
+    "title": "Set up the VBLIS AI engine",
+    "intro": "VBLIS needs to download its AI engine once. Your pictures stay on this computer.",
+    "choose": "Choose the engine for this computer",
+    "install": "Download and install",
+    "installing": "Starting…",
+    "detected": "Detected graphics: {{gpus}}"
+  },
+  "variants": {
+    "cuda": {
+      "name": "PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer)",
+      "desc": "The fastest choice on NVIDIA graphics cards with a recent driver."
+    },
+    "dml": {
+      "name": "DirectML (AMD, Intel, NVIDIA GTX 10 series or older)",
+      "desc": "Uses the graphics card through Windows. Works with most graphics cards and is slower than PyTorch CUDA."
+    },
+    "cpu": {
+      "name": "PyTorch (CPU only)",
+      "desc": "Works on every computer, but indexing is slow."
+    }
+  },
+  "card": {
+    "download": "Download {{size}}",
+    "disk": "{{size}} on disk",
+    "recommended": "Recommended",
+    "installed": "Installed"
+  },
+  "reasons": {
+    "nvidia_ok": "Your {{gpu}} and driver {{driver}} support CUDA.",
+    "nvidia_ok_generic": "Your NVIDIA graphics card and its driver support CUDA.",
+    "nvidia_old_driver": "Update the NVIDIA driver to 580 or newer to use the faster PyTorch CUDA engine. Until then, DirectML is the better choice.",
+    "nvidia_old_gpu": "This NVIDIA graphics card is too old for PyTorch CUDA. DirectML works with it.",
+    "nvidia_unknown_cc": "The NVIDIA driver supports PyTorch CUDA, but the graphics card could not be checked. If VBLIS then uses the processor instead of the graphics card, choose DirectML.",
+    "amd": "AMD graphics cards work with DirectML.",
+    "intel_xe": "Intel Iris Xe and Arc graphics work with DirectML.",
+    "intel_other": "Your graphics are probably slower than the processor, so the CPU engine is the better choice.",
+    "no_gpu": "No usable graphics card was found. The CPU engine works on every computer.",
+    "remote": "This looks like a remote desktop session, which has no graphics acceleration. The CPU engine works there.",
+    "old_windows": "This version of Windows is too old for DirectML. The CPU engine works on every computer."
+  },
+  "progress": {
+    "downloading": "Downloading the AI engine",
+    "extracting": "Installing the AI engine (unpacking files)",
+    "preparing": "Preparing…",
+    "amount": "{{done}} of {{total}}",
+    "speed": "{{speed}}/s",
+    "eta": "{{time}} left",
+    "cancel": "Cancel",
+    "label": "Progress"
+  },
+  "errors": {
+    "network": "The download stopped. Check your connection and try again.",
+    "disk_full": "There is not enough free disk space. About {{needed}} is needed.",
+    "disk_full_free": "There is not enough free disk space. About {{needed}} is needed, and {{free}} is free.",
+    "hash_mismatch": "A downloaded file was damaged and has been deleted. Try again.",
+    "corrupt_archive": "A downloaded file could not be unpacked and has been deleted. Try again.",
+    "unsafe_member": "A downloaded file has unexpected content and was rejected. Try again, or download VBLIS again from the release page.",
+    "too_large": "A downloaded file is larger than expected and was rejected. Try again.",
+    "path_too_long": "The folder path is too long. Move the portable folder closer to the drive root.",
+    "marker_mismatch": "The installed files do not match what VBLIS expects. Try again to install them anew.",
+    "io_error": "A file could not be written. Check that the folder is writable and that no antivirus program blocks it, then try again.",
+    "cancelled": "The download was cancelled.",
+    "no_manifest": "This build is incomplete. Download VBLIS again.",
+    "pack_invalid": "The installed AI engine is damaged. Repair it, or try again.",
+    "backend_exited": "The VBLIS engine stopped. Try again.",
+    "generic": "Something went wrong (error {{code}}).",
+    "retry": "Retry"
+  },
+  "offline": {
+    "title": "Offline or slow connection?",
+    "intro": "Download the files on another computer or with a download manager, then pick them here.",
+    "useFiles": "Use files I already have",
+    "copyLinks": "Copy download links",
+    "openPage": "Open the download page",
+    "linksCopied": "The download links were copied.",
+    "missing": "These files are still missing:",
+    "missingHint": "Download them, then choose \"Use files I already have\" again.",
+    "actionFailed": "That did not work. Try again."
+  },
+  "source": {
+    "title": "Download source",
+    "github": "GitHub (default)",
+    "custom": "Mirror address",
+    "url": "Address of the mirror",
+    "urlHint": "It must start with https://.",
+    "save": "Save",
+    "saved": "The download source was saved.",
+    "current": "Downloads come from {{url}}",
+    "invalidUrl": "This address is not valid. Enter an address that starts with https://.",
+    "failed": "The download source could not be saved. Try again."
+  },
+  "stopped": {
+    "title": "The VBLIS engine stopped unexpectedly",
+    "exitCode": "Exit code: {{code}}",
+    "logTitle": "Last lines of the log",
+    "noLog": "The log is empty.",
+    "restart": "Restart",
+    "repair": "Repair",
+    "openLogs": "Open log folder",
+    "repairHint": "The installed AI engine did not pass its check. Repair downloads it again.",
+    "actionFailed": "That did not work. Try again."
+  },
+  "section": {
+    "title": "AI engine",
+    "loading": "Reading the AI engine status…",
+    "installed": "Installed engine",
+    "none": "None",
+    "diskUsed": "Space used on disk",
+    "recommendedHint": "Recommended for this computer: {{name}}.",
+    "switchTo": "Switch to {{name}} ({{size}})",
+    "switchToNoDownload": "Switch to {{name}}",
+    "switchConfirm": "Switch to {{name}}? The AI engine restarts, and an indexing task in progress is interrupted. VBLIS downloads {{size}} first.",
+    "switchConfirmNoDownload": "Switch to {{name}}? The AI engine restarts, and an indexing task in progress is interrupted.",
+    "switchConfirmButton": "Switch and restart",
+    "switchDmlNote": "After switching to or from DirectML, the model files are downloaded again for the new engine. Your index is kept.",
+    "removeUnused": "Remove unused files",
+    "removeUnusedHint": "Deletes the engine files of the variants that are not in use.",
+    "repair": "Repair",
+    "repairHint": "Checks the installed files and downloads damaged ones again.",
+    "done": "Done.",
+    "failed": "That did not work. Try again."
+  }
+}

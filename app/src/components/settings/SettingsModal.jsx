@@ -5,6 +5,7 @@ import { ThemeStyleSection } from './ThemeStyleSection';
 import { LanguageSection } from './LanguageSection';
 import { PerformanceSection } from './PerformanceSection';
 import { ModelManagementSection } from './ModelManagementSection';
+import { RuntimeSection } from './RuntimeSection';
 import { SearchTuningSection } from './SearchTuningSection';
 import { IndexDangerZone } from './IndexDangerZone';
 import { ThumbnailCacheSection } from './ThumbnailCacheSection';
@@ -175,6 +176,8 @@ export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiThe
               handleUpdatePerformanceSettings={handleUpdatePerformanceSettings}
             />
           </SectionWrapper>,
+          // The AI engine of the packaged Windows app (nothing, and so an empty hidden wrapper, elsewhere)
+          <SectionWrapper key="runtime"><RuntimeSection /></SectionWrapper>,
           <SectionWrapper key="models">
             <ModelManagementSection
               models={models}

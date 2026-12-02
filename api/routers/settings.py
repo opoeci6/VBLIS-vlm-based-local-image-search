@@ -1,9 +1,10 @@
-from typing import Literal
+import os
+from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 import app_state
-import gpu_support
+import model_source
 import settings_store
 
 router = APIRouter()
@@ -13,20 +14,12 @@ class GPUSettingsRequest(BaseModel):
     batch_size: int = 0
     precision_mode: Literal["auto", "fp16", "fp32"] = "auto"
 
-def _gpu_problem(check):
-    """Why a present NVIDIA GPU isn't used (Settings explains it), or None."""
-    if check.code is None:
-        return None
-    return {"code": check.code, "gpu_name": check.gpu_name, "capability": check.capability}
-
 @router.get("/settings/gpu")
 def get_gpu_settings():
-    check = gpu_support.check_cuda()
     return {
         "use_gpu": app_state.model_manager.use_gpu,
-        # False also for a card or driver this PyTorch build can't run; gpu_problem then says why
-        "cuda_available": check.usable,
-        "gpu_problem": _gpu_problem(check),
+        # cuda_available, gpu_backend, gpu_family, gpu_problem: what the engine knows about the GPU
+        **app_state.model_manager.gpu_report(),
         "device": app_state.model_manager.device,
         "batch_size": app_state.model_manager.batch_size,
         "effective_batch_size": app_state.model_manager.get_effective_batch_size(),
@@ -41,12 +34,10 @@ def get_gpu_settings():
 @router.post("/settings/gpu")
 def set_gpu_settings(req: GPUSettingsRequest):
     print(f"Set GPU settings requested: GPU={req.use_gpu}, Batch={req.batch_size}, Precision={req.precision_mode}")
-    if req.use_gpu:
-        check = gpu_support.check_cuda(probe=True)
-        if not check.usable and check.code:
-            # Nothing changes: the GPU stays off and the settings are not saved
-            return JSONResponse({"detail": f"The GPU can't be used ({check.code}): {check.detail}",
-                                 "code": check.code}, status_code=409)
+    problem = app_state.model_manager.gpu_request_problem(req.use_gpu)
+    if problem:
+        # Nothing changes: the GPU stays off and the settings are not saved
+        return JSONResponse({"detail": problem["detail"], "code": problem["code"]}, status_code=409)
     # Set before set_device, so a device switch already reloads the model with the new precision
     app_state.model_manager.precision_mode = req.precision_mode.lower()
     result = app_state.model_manager.set_device(req.use_gpu)
@@ -67,3 +58,29 @@ def set_gpu_settings(req: GPUSettingsRequest):
     res_dict["status"] = "success"
     res_dict["message"] = result["message"]
     return res_dict
+
+class DownloadSourceRequest(BaseModel):
+    source: str
+    url: Optional[str] = None
+
+@router.get("/settings/download-source")
+def get_download_source():
+    return model_source.describe()
+
+@router.post("/settings/download-source")
+def set_download_source(req: DownloadSourceRequest):
+    if req.source == "custom":
+        value = req.url if req.url is not None else ""
+    elif req.source in model_source.PRESETS:
+        value = req.source
+    else:
+        value = None
+    try:
+        if value is None:
+            raise ValueError(f"Unknown download source: {req.source[:40]!r}")
+        value = model_source.validate(value)
+    except ValueError as e:
+        return JSONResponse({"detail": str(e), "code": "invalid_source"}, status_code=400)
+    os.environ[model_source.ENV_VAR] = value
+    settings_store.persist_model_source(value)
+    return model_source.describe()

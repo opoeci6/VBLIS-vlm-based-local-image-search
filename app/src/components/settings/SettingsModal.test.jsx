@@ -8,6 +8,7 @@ import { ReplicaContext } from '../../session/replicaContext';
 import { SessionContext } from '../../session/sessionContext';
 import { AccountsModal } from './AccountsModal';
 import { SettingsModal } from './SettingsModal';
+import { installRuntimeApi, makeRuntimeState } from '../../test/runtimeFixtures';
 
 const makeProps = (overrides = {}) => ({
   showSettings: true,
@@ -772,5 +773,34 @@ describe('SettingsModal', () => {
       expect(empty).toHaveLength(1);
       expect(empty[0].classList.contains('empty:hidden')).toBe(true);
     });
+  });
+});
+
+describe('SettingsModal, AI engine section', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    localStorage.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    delete window.electronAPI;
+    resetBackToCloseForTests();
+    resetEscapeKeyForTests();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the section in Models and GPU in the Windows app with the runtime flow', async () => {
+    installRuntimeApi(makeRuntimeState({ phase: 'running', variant: 'cpu', installedPacksBytes: 1288490188 }));
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
+    expect(await screen.findByText('Installed engine')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove unused files' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Repair' })).toBeTruthy();
+  });
+
+  it('has no such section without the runtime API', () => {
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
+    expect(screen.queryByText('Installed engine')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove unused files' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Models and GPU' })).toBeTruthy();
   });
 });

@@ -108,6 +108,7 @@
         "confirm_password": "请输入当前账户的密码以确认此更改。",
         "account_changed": "当前账户刚刚被更改。请刷新页面后重试。",
         "challenge_expired": "操作超时，请重试。",
+        "invalid_source": "无法使用此地址。请输入以 https:// 开头的地址，且不含用户名、密码、“?”或“#”。",
         "challenge_invalid": "服务器的回复无法处理。请重新加载页面后再试。",
         "password_hash_invalid": "无法读取新密码，请重新加载页面后再试。",
         "empty": "密码不能为空。",

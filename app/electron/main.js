@@ -1,10 +1,14 @@
 import { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net, session, clipboard } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { resolveRuntimeConfig } from './runtime/config.js';
+import { readEmbeddedManifest } from './runtime/manifest.js';
+import { createRuntimeManager } from './runtime/manager.js';
+import { registerRuntimeIpc } from './runtime/ipc.js';
+import { buildBackendEnv, createBackend, devLaunchSpec } from './runtime/backend.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -85,7 +89,8 @@ app.on('web-contents-created', (_event, contents) => {
 });
 
 let win;
-let pythonProcess;
+let runtime = null; // the runtime manager (packaged builds); dev uses devBackend
+let devBackend = null;
 
 // Shared secret between this app and its backend: the API is on localhost, so without it any
 // website or local process could call it (read files, delete folders). Dev may reuse
@@ -254,55 +259,40 @@ function onTrusted(channel, listener) {
   });
 }
 
-function startPythonBackend() {
-  const isProd = app.isPackaged;
-  // If packaged, the python exe is alongside the app or in Resources
-  // For dev, it's in d:\1\api\.venv\Scripts\python.exe
-  const pythonPath = isProd 
-    ? path.join(process.resourcesPath, 'api', 'api.exe')
-    : path.join(__dirname, '../../api/.venv/Scripts/python.exe');
-    
-  // Since FastAPI is going to be run by main.py
-  const scriptPath = isProd
-    ? '' // if compiled to exe it doesn't need script
-    : path.join(__dirname, '../../api/main.py');
+// How the backend starts is decided once. Dev spawns the repository's venv, as before. Packaged builds
+// (and dev with VBLIS_RUNTIME_MANIFEST_FILE, see runtime/config.js) go through the runtime manager:
+// bundled Python + packs downloaded on first start, supervised, with a setup screen in the window.
+const DEV_API_DIR = path.join(__dirname, '../../api');
+const runtimeConfig = resolveRuntimeConfig({
+  isPackaged: app.isPackaged,
+  env: process.env,
+  resourcesPath: process.resourcesPath,
+  devApiDir: DEV_API_DIR,
+  dataDir: resolveDataDir(),
+  embedded: readEmbeddedManifest(),
+});
+const useRuntime = runtimeConfig.mode === 'runtime';
 
-  const args = isProd ? [] : [scriptPath];
-  const cwd = path.dirname(pythonPath);
-  const dataDir = resolveDataDir();
-  // VBLIS_EXIT_WITH_PARENT: the backend exits when its stdin pipe closes, which happens even if
-  // this process crashes. Otherwise it would keep port 8000 with a token no new window knows.
-  const env = { ...process.env, VBLIS_API_TOKEN: apiToken, VBLIS_EXIT_WITH_PARENT: '1' };
-  if (dataDir) env.VBLIS_DATA_DIR = dataDir;
-  // The web interface the backend serves to other devices (network sharing) sits next to it in a packaged
-  // build, outside app.asar, which the backend cannot read.
-  if (isProd) {
-    const webDir = path.join(process.resourcesPath, 'web');
-    if (fs.existsSync(path.join(webDir, 'index.html'))) env.VBLIS_WEB_DIR = webDir;
-  }
+function startDevBackend() {
+  devBackend = createBackend({ logDir: null });
+  devBackend.start(devLaunchSpec({
+    apiDir: DEV_API_DIR,
+    env: buildBackendEnv({ token: apiToken, dataDir: resolveDataDir() }),
+  }));
+}
 
-  console.log('Starting Python backend...', pythonPath, args, 'cwd:', cwd, 'data:', dataDir || '(api folder)');
-  pythonProcess = spawn(pythonPath, args, {
-    cwd: cwd,
-    env: env,
-    stdio: ['pipe', 'pipe', 'pipe']
+// "Use files I already have" (runtime setup screen): the parts of a pack, picked in a file dialog
+async function pickRuntimeFiles() {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    defaultPath: app.getPath('downloads'),
+    properties: ['openFile', 'multiSelections'],
   });
-  
-  pythonProcess.stdout?.on('data', (data) => {
-    console.log(`[Python backend]: ${data}`);
-  });
+  return canceled || filePaths.length === 0 ? null : filePaths;
+}
 
-  pythonProcess.stderr?.on('data', (data) => {
-    console.error(`[Python backend error]: ${data}`);
-  });
-
-  pythonProcess.on('error', (err) => {
-    console.error('Failed to start python process:', err);
-  });
-
-  pythonProcess.on('exit', (code, signal) => {
-    console.log(`Python process exited with code ${code}, signal ${signal}`);
-  });
+function stopBackends() {
+  runtime?.shutdown();
+  devBackend?.killNow();
 }
 
 function createWindow() {
@@ -318,7 +308,7 @@ function createWindow() {
       // Electron's defaults, set explicitly
       sandbox: true,
       webSecurity: true,
-      additionalArguments: [`--vblis-api-token=${apiToken}`],
+      additionalArguments: [`--vblis-api-token=${apiToken}`, ...(useRuntime ? ['--vblis-runtime=1'] : [])],
     },
   });
 
@@ -334,14 +324,14 @@ function createWindow() {
 }
 
 app.on('window-all-closed', () => {
-  if (pythonProcess) {
-    pythonProcess.kill();
-  }
+  stopBackends();
   if (process.platform !== 'darwin') {
     app.quit();
     win = null;
   }
 });
+
+app.on('before-quit', stopBackends);
 
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) {
@@ -366,8 +356,22 @@ app.whenReady().then(async () => {
 
   registerAppProtocol();
   denyAllPermissions();
-  startPythonBackend();
+  if (useRuntime) {
+    runtime = createRuntimeManager({
+      config: runtimeConfig,
+      apiToken,
+      settingsFile: path.join(app.getPath('userData'), 'runtime-settings.json'),
+      fetch: (url, init) => net.fetch(url, init),
+      pickFiles: pickRuntimeFiles,
+      getGPUInfo: () => app.getGPUInfo('complete'),
+      waitPortFree: () => waitForPortFree(API_PORT, API_HOST),
+    });
+    registerRuntimeIpc({ handleTrusted, manager: runtime, getWindow: () => win, shell, clipboard });
+  } else {
+    startDevBackend();
+  }
   createWindow();
+  runtime?.start().catch((error) => console.error('[Runtime] Could not start the runtime manager:', error));
   
   // IPC handlers: only our own page may call them (handleTrusted/onTrusted)
   // Since Electron 43 dialogs open in Downloads unless told otherwise: start where the last pick

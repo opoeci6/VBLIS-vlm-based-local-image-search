@@ -1,0 +1,434 @@
+name: Runtime packs
+
+# Builds, validates and (with upload) publishes the runtime packs of the Windows app: the Python packages
+# of the AI engine, which the app downloads on first start from the long-lived "runtime-packs" release.
+# See tools/runtime/README.md, "CI and publishing". release.yml calls this workflow; it can also be run on
+# its own (Actions -> Runtime packs). With upload unchecked it is a build-only run: nothing is published
+# and the release is only read.
+#
+#   plan      locks match the pins; which of the packs the release already holds (an anonymous GET of
+#             <kind>-<id>.pack.json: 404 = not published, anything else that is not 200 fails the job)
+#   build     one job per pack that is not published (matrix), uploaded as the artifact pack-<kind>
+#   validate  the new packs (artifacts) and the published ones (downloaded like the app does) together:
+#             manifest, the app's own manifest check, the staged Python and api, and for each variant
+#             extract + imports + pip check + the backend smoke test. Outputs the manifest.
+#   publish   only with upload: uploads what is missing to the release, then checks the release
+#
+# Only publish has write access. A pack id is a hash of everything that decides the pack's content, so a
+# published file is never replaced or deleted (and this workflow never uses --clobber).
+on:
+  workflow_call:
+    inputs:
+      upload:
+        description: 'Upload the packs that are not published yet to the runtime-packs release'
+        required: false
+        type: boolean
+        default: false
+    outputs:
+      manifest-sha256:
+        description: 'SHA-256 of the runtime manifest (artifact runtime-manifest)'
+        value: ${{ jobs.validate.outputs.manifest-sha256 }}
+      ids:
+        description: 'JSON: pack kind -> id of the packs this run is about'
+        value: ${{ jobs.plan.outputs.ids }}
+      built:
+        description: 'JSON array: the kinds built in this run'
+        value: ${{ jobs.plan.outputs.build }}
+      reused:
+        description: 'JSON array: the kinds that were already published'
+        value: ${{ jobs.plan.outputs.reuse }}
+
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: 'Upload the packs that are not published yet to the runtime-packs release (uncheck to only build)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # The variants that CI builds, validates and ships; the packs are base + the engine pack of each.
+  # cuda and cpu run the PyTorch engine, dml the ONNX Runtime + DirectML engine (pack kind ort-dml)
+  VARIANTS: "cuda,cpu,dml"
+  RELEASE_TAG: runtime-packs
+  # Where the app downloads from; a fork points at its own release
+  BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/runtime-packs/
+  RELEASE_PAGE: ${{ github.server_url }}/${{ github.repository }}/releases/tag/runtime-packs
+
+jobs:
+  plan:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    outputs:
+      ids: ${{ steps.status.outputs.ids }}
+      build: ${{ steps.status.outputs.build }}
+      reuse: ${{ steps.status.outputs.reuse }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      # api/requirements.txt, api/constraints.txt or runtime/engine-pins.txt changed without new locks
+      - name: Check That the Locks Match the Pins
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -I tools/runtime/make_locks.py --check-pins
+
+      # Anonymous on purpose: this is what the app sees. 404 = not published; every other failure
+      # (after retries) fails the job, so a GitHub outage never turns into "build it"
+      - name: Find Out Which Packs Are Published
+        id: status
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ids = Join-Path $env:RUNNER_TEMP "pack-ids.json"
+          python -I tools/runtime/pack_id.py --all | Set-Content -LiteralPath $ids -Encoding utf8
+          python -I tools/runtime/published_packs.py status --ids $ids --variants $env:VARIANTS --base-url $env:BASE_URL --github-output $env:GITHUB_OUTPUT
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build != '[]'
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      # One failed pack ends the run: there is nothing to publish without it
+      fail-fast: true
+      matrix:
+        kind: ${{ fromJSON(needs.plan.outputs.build) }}
+    env:
+      KIND: ${{ matrix.kind }}
+      PACK_ID: ${{ fromJSON(needs.plan.outputs.ids)[matrix.kind] }}
+      MIN_FREE_GB: "15"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_NO_INPUT: "1"
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Any 3.11.4+ bootstraps; the tools run under the build Python that get_python.py makes
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Make the Build Python
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -I tools/runtime/get_python.py
+
+      # The torch-cuda pack needs about 3 GB of files, a 2 GB wheel and a 1.7 GB archive at the same time
+      - name: Check the Free Disk Space
+        run: |
+          $ErrorActionPreference = "Stop"
+          $workspaceRoot = [IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE)
+          foreach ($root in @("C:\", $workspaceRoot) | Select-Object -Unique) {
+            $drive = [IO.DriveInfo]::new($root)
+            Write-Output ("{0} {1:N1} GB free of {2:N1} GB" -f $root, ($drive.AvailableFreeSpace / 1GB), ($drive.TotalSize / 1GB))
+          }
+          $free = [IO.DriveInfo]::new($workspaceRoot).AvailableFreeSpace / 1GB
+          if ($free -lt [double]$env:MIN_FREE_GB) {
+            Write-Output ("::error::The workspace drive {0} has {1:N1} GB free, the build needs about {2} GB" -f $workspaceRoot, $free, $env:MIN_FREE_GB)
+            exit 1
+          }
+
+      # C: is small on the runners: temporary files and pip's cache go to the runner's temp folder
+      - name: Move Temporary Files off C
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tmp = Join-Path $env:RUNNER_TEMP "build-tmp"
+          $pip = Join-Path $env:RUNNER_TEMP "pip-cache"
+          New-Item -ItemType Directory -Force -Path $tmp, $pip | Out-Null
+          "TEMP=$tmp" >> $env:GITHUB_ENV
+          "TMP=$tmp" >> $env:GITHUB_ENV
+          "PIP_CACHE_DIR=$pip" >> $env:GITHUB_ENV
+
+      - name: Build the Pack
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $buildPython = Join-Path $PWD ".cache/runtime-build/python/python/python.exe"
+          & $buildPython -I tools/runtime/build_pack.py --kind $env:KIND
+
+      - name: Check the Built Pack Is the Planned One
+        run: |
+          $ErrorActionPreference = "Stop"
+          $folders = @(Get-ChildItem .cache/runtime-build/packs -Directory)
+          $expected = "$($env:KIND)-$($env:PACK_ID)"
+          if ($folders.Count -ne 1 -or $folders[0].Name -ne $expected) {
+            Write-Output "::error::Expected exactly the pack folder $expected, found: $($folders.Name -join ', ')"
+            exit 1
+          }
+          $info = Get-Content -Raw -LiteralPath (Join-Path $folders[0].FullName "pack.json") | ConvertFrom-Json
+          if ($info.kind -ne $env:KIND -or $info.id -ne $env:PACK_ID) {
+            Write-Output "::error::pack.json says $($info.kind)-$($info.id), the plan says $expected"
+            exit 1
+          }
+          foreach ($file in Get-ChildItem $folders[0].FullName -File) {
+            Write-Output ("{0,-60} {1,16:N0} bytes" -f $file.Name, $file.Length)
+          }
+
+      # The archives are xz already. The artifact holds <kind>-<id>/{parts, pack.json}
+      - name: Upload the Pack
+        uses: actions/upload-artifact@v7
+        with:
+          name: pack-${{ matrix.kind }}
+          path: .cache/runtime-build/packs
+          compression-level: 0
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: error
+
+  validate:
+    needs: [plan, build]
+    # build is skipped when every pack is published already. Not a bare always(): a failed plan or build,
+    # and a cancelled run, must not get here
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    outputs:
+      manifest-sha256: ${{ steps.manifest.outputs.sha256 }}
+    env:
+      IDS: ${{ needs.plan.outputs.ids }}
+      PACKS_DIR: .cache/runtime-build/packs
+      MANIFEST: .cache/runtime-build/manifest.json
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      # Latest 22.x, as in ci.yml: the manifest check runs the app's own validator
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          check-latest: true
+
+      - name: Make the Build Python
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -I tools/runtime/get_python.py
+
+      - name: Download the Packs Built in This Run
+        if: needs.plan.outputs.build != '[]'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: pack-*
+          path: .cache/runtime-build/packs
+          merge-multiple: true
+
+      # Downloaded like the app does it: anonymously, size and SHA-256 of every part checked
+      - name: Fetch the Published Packs
+        if: needs.plan.outputs.reuse != '[]'
+        env:
+          REUSE_KINDS: ${{ join(fromJSON(needs.plan.outputs.reuse), ',') }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ids = Join-Path $env:RUNNER_TEMP "pack-ids.json"
+          Set-Content -LiteralPath $ids -Value $env:IDS -Encoding utf8
+          $buildPython = Join-Path $PWD ".cache/runtime-build/python/python/python.exe"
+          & $buildPython -I tools/runtime/published_packs.py fetch --ids $ids --kinds $env:REUSE_KINDS --base-url $env:BASE_URL --out $env:PACKS_DIR
+
+      # Every planned pack is here with the planned kind, id and python id, and every part has its size
+      - name: Check the Packs
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ids = Join-Path $env:RUNNER_TEMP "pack-ids.json"
+          Set-Content -LiteralPath $ids -Value $env:IDS -Encoding utf8
+          $buildPython = Join-Path $PWD ".cache/runtime-build/python/python/python.exe"
+          & $buildPython -I tools/runtime/published_packs.py check-local --ids $ids --packs-dir $env:PACKS_DIR
+
+      - name: Write and Check the Manifest
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $buildPython = Join-Path $PWD ".cache/runtime-build/python/python/python.exe"
+          $ids = $env:IDS | ConvertFrom-Json
+          $packArgs = foreach ($entry in $ids.PSObject.Properties) { "--pack"; "$($env:PACKS_DIR)/$($entry.Name)-$($entry.Value)" }
+          & $buildPython -I tools/runtime/make_manifest.py @packArgs --base-url $env:BASE_URL --release-page $env:RELEASE_PAGE --out $env:MANIFEST
+          node tools/runtime/check_manifest.mjs $env:MANIFEST
+
+      # The same bundled Python and api folder that the installer gets
+      - name: Stage the Bundled Python and the API
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $buildPython = Join-Path $PWD ".cache/runtime-build/python/python/python.exe"
+          & $buildPython -I tools/runtime/stage_app.py
+
+      # Extract, import tests, pip check and the backend smoke test (CPU only) with the staged Python
+      - name: Validate the Variants
+        timeout-minutes: 90
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $buildPython = Join-Path $PWD ".cache/runtime-build/python/python/python.exe"
+          foreach ($variant in $env:VARIANTS.Split(",")) {
+            & $buildPython -I tools/runtime/validate_pack.py --manifest $env:MANIFEST --variant $variant
+          }
+
+      - name: Hash the Manifest
+        id: manifest
+        run: |
+          $ErrorActionPreference = "Stop"
+          $hash = (Get-FileHash -LiteralPath $env:MANIFEST -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Output "Manifest SHA-256: $hash"
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+
+      - name: Upload the Manifest
+        uses: actions/upload-artifact@v7
+        with:
+          name: runtime-manifest
+          path: .cache/runtime-build/manifest.json
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload the Staged App Files
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-stage
+          path: .cache/app-stage
+          include-hidden-files: true
+          retention-days: 30
+          if-no-files-found: error
+
+  # The only job with write access. It runs no npm and no pip: it only uploads files that validate checked.
+  # A third run that waits here cancels the second one that is already queued (GitHub keeps one running and
+  # one pending job per group): re-run a cancelled publish by hand.
+  #
+  # If the repository ever turns on GitHub's "immutable releases", assets can no longer be added to a
+  # published release, and this design needs one release per pack set. A release holds at most 1000 assets.
+  publish:
+    needs: [plan, build, validate]
+    if: ${{ !cancelled() && inputs.upload && needs.validate.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 240
+    permissions:
+      contents: write
+    concurrency:
+      group: runtime-packs-publish
+      cancel-in-progress: false
+    env:
+      IDS: ${{ needs.plan.outputs.ids }}
+      PACKS_DIR: .cache/runtime-build/packs
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Only for the helper scripts
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      # Nothing to download when every pack was published already: the job then only confirms
+      - name: Download the Packs Built in This Run
+        if: needs.plan.outputs.build != '[]'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: pack-*
+          path: .cache/runtime-build/packs
+          merge-multiple: true
+
+      - name: Make Sure the Release Exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Lists drafts too (the token can push)
+          $releases = @(gh release list --limit 1000 --json tagName,isDraft,isPrerelease | ConvertFrom-Json)
+          $existing = @($releases | Where-Object { $_.tagName -ceq $env:RELEASE_TAG })
+          if ($existing.Count -gt 0) {
+            if ($existing[0].isDraft -or -not $existing[0].isPrerelease) {
+              Write-Output "::error::The release $env:RELEASE_TAG must be a published pre-release (it is a draft or a full release now). Fix that by hand; the app and the manifests point at it."
+              exit 1
+            }
+            Write-Output "The release $env:RELEASE_TAG exists"
+            exit 0
+          }
+          $notes = @(
+            "The AI runtime of the VBLIS Windows app: Python packages that the app downloads on first start.",
+            "",
+            "- ``<kind>-<id>.tar.xz`` (or ``.tar.xz.001``, ``.002``, ... above 2 GB) is one pack, ``<kind>-<id>.pack.json`` describes it (sizes and SHA-256 of the parts). The id is a hash of the pack's content.",
+            "- Files here are never replaced or deleted: every VBLIS version finds the packs it needs. Do not edit or delete this release; it is a pre-release on purpose.",
+            "- Offline PC: the ``runtime-manifest.json`` of a VBLIS release lists the files it needs. Download them here and pick them in the setup screen of the app."
+          ) -join "`n"
+          $notesFile = Join-Path $env:RUNNER_TEMP "runtime-packs-notes.md"
+          [IO.File]::WriteAllText($notesFile, $notes + "`n")
+          gh release create $env:RELEASE_TAG --prerelease --latest=false --target $env:GITHUB_SHA --title "Runtime packs" --notes-file $notesFile
+
+      - name: Read the Assets of the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $release = gh api "repos/$env:GH_REPO/releases/tags/$env:RELEASE_TAG" | ConvertFrom-Json
+          gh api --paginate --slurp "repos/$env:GH_REPO/releases/$($release.id)/assets?per_page=100" | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP "assets-before.json") -Encoding utf8
+
+      # Absent: upload. Same size and SHA-256 (the digest GitHub gives, else a download): skip. Anything else
+      # fails: the job never replaces or deletes an asset
+      - name: Plan the Upload
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ids = Join-Path $env:RUNNER_TEMP "pack-ids.json"
+          Set-Content -LiteralPath $ids -Value $env:IDS -Encoding utf8
+          python -I tools/runtime/published_packs.py upload-plan --ids $ids --assets (Join-Path $env:RUNNER_TEMP "assets-before.json") --packs-dir $env:PACKS_DIR --stage (Join-Path $env:RUNNER_TEMP "marker-files") --out (Join-Path $env:RUNNER_TEMP "upload-plan.json") --base-url $env:BASE_URL
+
+      # The plan lists all parts first and the <kind>-<id>.pack.json files last: a pack.json is the
+      # "this pack is complete" marker that the plan job looks for. No --clobber
+      - name: Upload the Files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $plan = Get-Content -Raw -LiteralPath (Join-Path $env:RUNNER_TEMP "upload-plan.json") | ConvertFrom-Json
+          $todo = @($plan.files | Where-Object { $_.action -eq "upload" })
+          Write-Output "$($todo.Count) file(s) to upload, $(@($plan.files).Count - $todo.Count) already there"
+          foreach ($file in $todo) {
+            Write-Output "Uploading $($file.name) ($($file.size) bytes)"
+            gh release upload $env:RELEASE_TAG $file.path
+          }
+
+      - name: Read the Assets Again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $release = gh api "repos/$env:GH_REPO/releases/tags/$env:RELEASE_TAG" | ConvertFrom-Json
+          gh api --paginate --slurp "repos/$env:GH_REPO/releases/$($release.id)/assets?per_page=100" | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP "assets-after.json") -Encoding utf8
+
+      # Name, size and digest of every file of the plan, and every pack.json fetched anonymously
+      - name: Check the Release
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -I tools/runtime/published_packs.py verify --plan (Join-Path $env:RUNNER_TEMP "upload-plan.json") --assets (Join-Path $env:RUNNER_TEMP "assets-after.json") --base-url $env:BASE_URL

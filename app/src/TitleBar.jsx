@@ -1,7 +1,8 @@
-import { Minus, Square, X, Moon, Sun, Radio, TriangleAlert } from 'lucide-react';
+import { Moon, Sun, Radio, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSession } from './session/sessionContext';
 import { ThemeStyleMenu } from './components/layout/ThemeStyle';
+import { WindowControls } from './components/layout/WindowControls';
 
 // The bar of the Windows app (and the dev page). A browser has none: its theme, account and Sign out controls
 // are in the header menu (components/layout/HeaderMenu.jsx).
@@ -14,18 +15,6 @@ const TitleBar = ({ theme, setTheme, uiTheme = 'modern', setUiTheme, sharingRunn
   const showSharingPill = mode === 'desktop' && (sharingRunning || Boolean(sharingProblem));
   // The window buttons and the drag region belong to the Electron window.
   const hasWindowControls = Boolean(window.electronAPI);
-
-  const handleMinimize = () => {
-    window.electronAPI?.minimize();
-  };
-
-  const handleMaximize = () => {
-    window.electronAPI?.maximize();
-  };
-
-  const handleClose = () => {
-    window.electronAPI?.close();
-  };
 
   const toggleTheme = () => {
     setTheme(theme === 'dark' ? 'light' : 'dark');
@@ -69,27 +58,7 @@ const TitleBar = ({ theme, setTheme, uiTheme = 'modern', setUiTheme, sharingRunn
         {hasWindowControls && (
           <>
             <div className="w-[1px] h-4 bg-gray-200 dark:bg-neutral-800 mx-1" />
-            <button
-              onClick={handleMinimize}
-              className="h-full px-4 flex items-center justify-center text-neutral-500 hover:bg-gray-100 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white transition-colors"
-              title={t('titleBar.minimize')}
-            >
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={handleMaximize}
-              className="h-full px-4 flex items-center justify-center text-neutral-500 hover:bg-gray-100 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white transition-colors"
-              title={t('titleBar.maximize')}
-            >
-              <Square className="w-3 h-3" />
-            </button>
-            <button
-              onClick={handleClose}
-              className="h-full px-4 flex items-center justify-center text-neutral-500 hover:bg-rose-600 hover:text-white dark:text-neutral-400 dark:hover:bg-rose-600 dark:hover:text-white transition-colors"
-              title={t('common:close')}
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <WindowControls />
           </>
         )}
       </div>

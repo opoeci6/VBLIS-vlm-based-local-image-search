@@ -12,7 +12,7 @@ import app_state
 import index_export
 from account_admin import error
 from auth_context import local_owner
-from model_manager import AVAILABLE_MODELS
+from model_list import AVAILABLE_MODELS
 from task_queue import TaskType
 
 router = APIRouter(dependencies=[Depends(local_owner)])

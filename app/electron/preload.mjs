@@ -3,9 +3,38 @@ import { ipcRenderer, contextBridge, webUtils } from 'electron';
 // Passed by main.js through webPreferences.additionalArguments
 const TOKEN_ARG = '--vblis-api-token=';
 const apiToken = process.argv.find((arg) => arg.startsWith(TOKEN_ARG))?.slice(TOKEN_ARG.length) ?? '';
+// Present only when the runtime manager is active (packaged builds, or dev with VBLIS_RUNTIME_MANIFEST_FILE)
+const hasRuntime = process.argv.includes('--vblis-runtime=1');
+
+// The setup screen's side of the runtime manager (app/electron/runtime/ipc.js). onState never hands
+// the IPC event to the page; it returns the function that stops listening.
+const runtime = {
+  getState: () => ipcRenderer.invoke('runtime:getState'),
+  install: (variant) => ipcRenderer.invoke('runtime:install', variant),
+  cancel: () => ipcRenderer.invoke('runtime:cancel'),
+  retry: () => ipcRenderer.invoke('runtime:retry'),
+  useLocalFiles: (variant) => ipcRenderer.invoke('runtime:useLocalFiles', variant),
+  repair: () => ipcRenderer.invoke('runtime:repair'),
+  switchVariant: (variant) => ipcRenderer.invoke('runtime:switchVariant', variant),
+  removeUnused: () => ipcRenderer.invoke('runtime:removeUnused'),
+  restartBackend: () => ipcRenderer.invoke('runtime:restartBackend'),
+  openLogFolder: () => ipcRenderer.invoke('runtime:openLogFolder'),
+  openDownloadPage: () => ipcRenderer.invoke('runtime:openDownloadPage'),
+  copyLinks: (variant) => ipcRenderer.invoke('runtime:copyLinks', variant),
+  getDownloadSource: () => ipcRenderer.invoke('runtime:getDownloadSource'),
+  setDownloadSource: (choice) => ipcRenderer.invoke('runtime:setDownloadSource', choice),
+  onState: (callback) => {
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('runtime:state', listener);
+    return () => {
+      ipcRenderer.removeListener('runtime:state', listener);
+    };
+  },
+};
 
 contextBridge.exposeInMainWorld('electronAPI', {
   apiToken,
+  ...(hasRuntime ? { runtime } : {}),
   openDirectory: () => ipcRenderer.invoke('dialog:openDirectory'),
   openFile: (kind) => ipcRenderer.invoke('dialog:openFile', kind),
   saveFile: (kind) => ipcRenderer.invoke('dialog:saveFile', kind),

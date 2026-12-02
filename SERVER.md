@@ -24,7 +24,7 @@ In **Manage accounts**, a change that gives someone access (adding an account, a
 
 Original files keep the location data the camera wrote. So a viewer with **Originals** on can still read where a photo was taken from a downloaded file, even with **Places** off.
 
-A browser can only index folders inside the **library folders** you list in the server settings, so nobody can reach other folders through the browser.
+A browser can only index folders inside the **library folders** you list in the server settings, so nobody can reach other folders through the browser. When the server listens only on this computer (`set host 127.0.0.1`) and you open it there as `localhost`, the owner's **Add folders** shows the home folder, connected drives and the whole disk, and can add any folder; through a proxy, another address or another device, only the library folders apply. Plainly: an owner session used on this computer (an SSH tunnel counts) can index any folder the server can read.
 
 ## Share from the Windows app
 
@@ -67,6 +67,40 @@ vblis serve                                    # or: systemctl --user enable --n
 Open `https://<the server's address>:8080` in a browser, sign in with the owner account, download a model in **Settings**, and add folders with **Add Folders**. The connection uses HTTPS with a certificate the server made itself, so the browser shows a warning on the first visit; see [HTTPS](#https) for how to continue. **Settings → Manage accounts** adds more accounts and sets each viewer's permissions.
 
 To keep the service running after you log out: `sudo loginctl enable-linger $USER`.
+
+## macOS (Apple Silicon, from source)
+
+Requirements: a Mac with Apple Silicon and macOS 14 or newer. No admin rights, no Xcode and no Homebrew are needed.
+
+In Terminal:
+
+1. Download the source archive and unzip it. Replace `<branch>` with the branch name, for example `main`. GitHub names the unzipped folder after the branch, turning each `/` into `-`.
+
+   ```bash
+   curl -L -o vblis.zip https://github.com/opoeci6/VBLIS-vlm-based-local-image-search/archive/refs/heads/<branch>.zip
+   unzip -q vblis.zip
+   cd VBLIS-vlm-based-local-image-search-*/
+   ```
+
+2. Download `VBLIS-web-<version>.zip` from the latest release.
+3. Install into a private Python environment (downloads a standalone Python 3.11 into `~/.local/share/vblis/python`):
+
+   ```bash
+   bash scripts/install-linux.sh --fetch-python --web-zip /path/to/VBLIS-web-<version>.zip
+   ```
+
+4. Add an owner account, choose where the server listens, and start it (`serve`), as in [Install on Linux](#install-on-linux). For a Mac you use yourself, run `vblis set host 127.0.0.1` instead of `add-library-folder`: it keeps the server on this Mac and lets **Add folders** reach your folders and drives directly. To open it from other devices on your network, skip `set host` and allow folders with `add-library-folder`.
+5. Open the address it prints. On the Mac itself, open `https://localhost:8080`.
+
+Good to know on macOS:
+- macOS asks before Terminal may read Desktop, Documents, Downloads or a USB drive; click **Allow**, or allow Terminal in **System Settings → Privacy & Security → Files and Folders**.
+- A harmless `objc[...] Class AVFFrameReceiver is implemented in both ...` warning appears at start (PyAV and OpenCV each bundle FFmpeg's device library; VBLIS doesn't use it).
+- The Apple GPU (Metal / MPS) is used automatically.
+- **Auto** precision runs in fp32 on the Apple GPU (an explicit fp16 choice is still honoured).
+- The macOS firewall may ask whether to allow incoming connections; only other devices on your network need that.
+- Video decoding runs on the CPU.
+- On a shared Mac, start the install command with `PIP_NO_CACHE_DIR=1`, so pip leaves no download cache in `~/Library/Caches/pip`.
+- macOS disks usually ignore upper and lower case in file and folder names, while VBLIS on macOS compares paths exactly.
 
 ## Docker
 
@@ -118,6 +152,15 @@ Stopping usually takes a second or two; while indexing it can take longer, becau
 The image was tested on ARM64 (Ubuntu 26.04 with Docker 29) with PyTorch 2.6.0; PyTorch 2.14.1 is not tested in Docker yet. The image is about 1.9 GB, the server uses about 280 MB of memory before a model is loaded and about 470 MB with the CLIP base model. It should work on x86-64 but that is untested. A GPU (CUDA) is not tested: `docker compose build --build-arg TORCH=cuda` is x86-64 only and also needs the NVIDIA container toolkit.
 
 ## On Windows, without the desktop app
+
+**With the installed app** (no source checkout or Python needed), its own Python runs the server with the AI engine the app downloaded. In PowerShell, for an installation in the default folder:
+
+```powershell
+$vblis = "$env:LOCALAPPDATA\Programs\VBLIS\resources"
+& "$vblis\python\python.exe" -I -B "$vblis\api\runtime_boot.py" --data-dir "$env:LOCALAPPDATA\VBLIS" serve
+```
+
+For the portable version, use the `resources` folder next to its `VBLIS.exe` and its `VBLIS-data` folder. Every command of this guide works the same way (`add-account`, `export-index`, `import-index`, ...). The engine is found in the data folder's `runtime` folder; with another `--data-dir`, add `--vblis-runtime "$env:LOCALAPPDATA\VBLIS\runtime"`. Close the desktop app first: only one VBLIS backend can use a data folder at a time.
 
 From a source checkout with the web interface built (`cd app && npm ci && npm run build`): `api\.venv\Scripts\python.exe api\main.py --data-dir D:\VBLIS-server serve`, and the same `add-account` and other commands as above. `VBLIS_WEB_DIR` can point at another copy of the built interface.
 
@@ -179,6 +222,8 @@ The settings live in `data/server.json` inside the data folder. Change them with
 An owner can do the same in the browser, under **Settings → Manage accounts**. Everything that gives access asks for that owner's own password again: adding an account, renaming, changing a role or a password, deleting, turning an owner on or off, turning any account back on, and switching a viewer's permission on. A browser left signed in then can't be used to make a lasting way in or to widen anyone's access. Switching a permission off, turning a viewer off and signing an account out happen at once.
 
 A permission that isn't `true` or `false` in a hand-edited `server.json` counts as off.
+
+**Where models download from.** By default from Hugging Face. Where that is slow or blocked, an owner can choose the hf-mirror.com mirror or another https address in the browser under **Settings → Models and GPU → Download models from**, or set `MODEL_SOURCE` in the data folder's `.env` (`huggingface`, `hf-mirror`, or an address such as `https://models.example.org`; in Docker also as an environment variable). Every model file is downloaded at a fixed revision and checked against its SHA-256, so a mirror can only deliver the same files.
 
 For Docker or systemd, these environment variables override the file: `VBLIS_SERVER_HOST`, `VBLIS_SERVER_PORT`, `VBLIS_SERVER_TLS`, `VBLIS_SERVER_CERT_FILE`, `VBLIS_SERVER_KEY_FILE`, `VBLIS_SERVER_LIBRARY_ROOTS` (separated by `:` on Linux, `;` on Windows), `VBLIS_SERVER_ALLOWED_HOSTS`, `VBLIS_SERVER_TRUSTED_PROXIES` and `VBLIS_SERVER_LOCAL_NETWORKS` (comma-separated), and `VBLIS_SERVER_PUBLIC_ACCESS`.
 

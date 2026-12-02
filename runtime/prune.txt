@@ -1,0 +1,45 @@
+# What is removed from the runtime packs and from the bundled Python before they are compiled and archived.
+# Read by tools/runtime/prune_rules.py (format and modes are described there). One rule per line:
+#   <id> | <scope: packs|python> | <mode: path|dirname|ext|glob|nocompile> | <pattern> | <except-under path or -> | <reason>
+# Scope "packs": paths are relative to the pack root. Scope "python": relative to the folder with python.exe.
+# Edits to a "packs" rule change the pack ids (rules are part of the id); comments and reasons do not.
+# nocompile: the one .py file per pack that cannot be compiled (a syntax error in the upstream file itself);
+# the build fails on any other file that does not compile.
+#
+# Packs (Stage 0 measured savings: base -2.5%, torch-cuda -3.4%, torch-cpu -19.7%, ort-dml -10.3%)
+P1  | packs  | dirname | __pycache__ | - | stray bytecode from the wheels; replaced by our own deterministic .pyc
+P2  | packs  | path    | bin | - | console-script launchers written by pip --target (hard-coded interpreter paths, never used)
+P3  | packs  | dirname | tests | torch | upstream test suites (numpy, sympy, networkx, mpmath, jsonschema, ...); torch/ is left alone
+P4  | packs  | path    | chromadb/test | - | chromadb test helpers; not imported by chromadb itself
+P5  | packs  | ext     | .lib | - | MSVC import/static libraries for building extensions (torch/lib, numpy); never loaded at run time
+P6  | packs  | path    | torch/include | - | C++ headers for building extensions; only torch.utils.cpp_extension / inductor C++ codegen use them
+P7  | packs  | path    | torch/bin | - | protoc.exe, a build tool
+P8  | packs  | path    | torch/share | - | CMake package files for building extensions
+P9  | packs  | path    | numpy/_core/include | - | numpy C headers for building extensions
+P10 | packs  | glob    | numpy/_core/_*_tests.*.pyd | - | numpy test-only extension modules (the SIMD _simd module is kept)
+N1  | packs  | nocompile | torch/testing/_internal/py312_intrinsics.py | - | torch test file written in Python 3.12 syntax (def f[T](...)): it is a SyntaxError under 3.11 and nothing imports it
+# Kept on purpose (not rules): *.pyi stubs, dist-info (importlib.metadata needs it), torchgen, torch/testing, numpy/testing, sympy/testing, share/ (sympy man page), isympy.py, onnxruntime/tools, nvrtc*.alt.dll
+#
+# Bundled Python (python-build-standalone install_only_stripped; Stage 0: 71.8 -> 29.9 MB without .pyc)
+B1  | python | path    | Lib/site-packages | - | pip, setuptools, _distutils_hack and distutils-precedence.pth; the app never runs pip (packs are extracted archives) and the torch packs bring their own setuptools
+B2  | python | path    | tcl | - | Tcl/Tk runtime for tkinter; the backend has no GUI
+B3  | python | glob    | DLLs/tcl86t.dll | - | Tcl runtime DLL (tkinter)
+B4  | python | glob    | DLLs/tk86t.dll | - | Tk runtime DLL (tkinter)
+B5  | python | glob    | DLLs/_tkinter.pyd | - | tkinter extension
+B6  | python | path    | Lib/tkinter | - | tkinter package
+B7  | python | path    | Lib/idlelib | - | IDLE
+B8  | python | path    | Lib/ensurepip | - | bundled pip wheels; pip is not shipped
+B9  | python | path    | Lib/turtledemo | - | demo scripts
+B10 | python | path    | Lib/turtle.py | - | needs tkinter
+B11 | python | path    | Lib/lib2to3 | - | 2to3 tool
+B12 | python | path    | Lib/pydoc_data | - | pydoc topics text
+B13 | python | path    | Lib/venv | - | venv module; nothing creates virtual environments
+B14 | python | path    | Lib/msilib | - | MSI authoring
+B15 | python | glob    | DLLs/_msi.pyd | - | MSI authoring extension
+B16 | python | glob    | DLLs/_test*.pyd | - | CPython's own test extension modules (_testcapi, _testbuffer, ...)
+B17 | python | glob    | DLLs/_ctypes_test.pyd | - | CPython's own test extension module
+B18 | python | path    | include | - | C headers for building extensions
+B19 | python | path    | libs | - | MSVC import libraries for building extensions
+B20 | python | path    | Scripts | - | empty folder
+B21 | python | dirname | __pycache__ | - | the 830 .pyc files PBS ships are timestamp-checked and embed the build machine path; replaced by our own
+# Kept on purpose (not rules): LICENSE.txt, python3.dll, pythonw.exe

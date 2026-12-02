@@ -1,0 +1,126 @@
+{
+  "loading": "正在启动 VBLIS…",
+  "setup": {
+    "title": "设置 VBLIS 的 AI 引擎",
+    "intro": "VBLIS 需要先下载一次 AI 引擎。图片始终保存在本机，不会上传。",
+    "choose": "选择适合这台电脑的引擎",
+    "install": "下载并安装",
+    "installing": "正在开始…",
+    "detected": "检测到的显卡：{{gpus}}"
+  },
+  "variants": {
+    "cuda": {
+      "name": "PyTorch CUDA（GTX 16 / RTX 20 系列及更新的 NVIDIA 显卡）",
+      "desc": "在驱动较新的 NVIDIA 显卡上速度最快。"
+    },
+    "dml": {
+      "name": "DirectML（AMD、Intel、GTX 10 系列及更早的 NVIDIA 显卡）",
+      "desc": "通过 Windows 使用显卡。适用于大多数显卡，速度比 PyTorch CUDA 慢。"
+    },
+    "cpu": {
+      "name": "PyTorch（仅 CPU）",
+      "desc": "适用于所有电脑，但建立索引较慢。"
+    }
+  },
+  "card": {
+    "download": "下载 {{size}}",
+    "disk": "占用磁盘 {{size}}",
+    "recommended": "推荐",
+    "installed": "已安装"
+  },
+  "reasons": {
+    "nvidia_ok": "{{gpu}} 及驱动 {{driver}} 支持 CUDA。",
+    "nvidia_ok_generic": "NVIDIA 显卡及其驱动支持 CUDA。",
+    "nvidia_old_driver": "将 NVIDIA 驱动更新到 580 或更高版本，即可使用更快的 PyTorch CUDA 引擎。在此之前，DirectML 是更好的选择。",
+    "nvidia_old_gpu": "这块 NVIDIA 显卡太旧，无法使用 PyTorch CUDA，但可以使用 DirectML。",
+    "nvidia_unknown_cc": "NVIDIA 驱动支持 PyTorch CUDA，但无法检查这块显卡。如果之后 VBLIS 使用的是处理器而不是显卡，请改选 DirectML。",
+    "amd": "AMD 显卡可使用 DirectML。",
+    "intel_xe": "Intel Iris Xe 和 Arc 显卡可使用 DirectML。",
+    "intel_other": "这块显卡很可能比处理器还慢，因此 CPU 引擎是更好的选择。",
+    "no_gpu": "未找到可用的显卡。CPU 引擎适用于所有电脑。",
+    "remote": "当前似乎是远程桌面会话，没有显卡加速。CPU 引擎可在其中使用。",
+    "old_windows": "此版本的 Windows 太旧，无法使用 DirectML。CPU 引擎适用于所有电脑。"
+  },
+  "progress": {
+    "downloading": "正在下载 AI 引擎",
+    "extracting": "正在安装 AI 引擎（解压文件）",
+    "preparing": "正在准备…",
+    "amount": "{{done}} / {{total}}",
+    "speed": "{{speed}}/s",
+    "eta": "剩余 {{time}}",
+    "cancel": "取消",
+    "label": "进度"
+  },
+  "errors": {
+    "network": "下载已中断。请检查网络连接后重试。",
+    "disk_full": "磁盘可用空间不足，约需 {{needed}}。",
+    "disk_full_free": "磁盘可用空间不足，约需 {{needed}}，当前可用 {{free}}。",
+    "hash_mismatch": "有文件在下载中损坏，已被删除。请重试。",
+    "corrupt_archive": "有下载的文件无法解压，已被删除。请重试。",
+    "unsafe_member": "有下载的文件包含意外内容，已被拒绝。请重试，或从发布页面重新下载 VBLIS。",
+    "too_large": "有下载的文件比预期的大，已被拒绝。请重试。",
+    "path_too_long": "文件夹路径太长。请将便携版文件夹移到更靠近盘符根目录的位置。",
+    "marker_mismatch": "已安装的文件与 VBLIS 的预期不符。请重试以重新安装。",
+    "io_error": "无法写入文件。请确认文件夹可写入，且没有被杀毒软件拦截，然后重试。",
+    "cancelled": "下载已取消。",
+    "no_manifest": "此版本不完整。请重新下载 VBLIS。",
+    "pack_invalid": "已安装的 AI 引擎已损坏。请修复，或重试。",
+    "backend_exited": "VBLIS 引擎已停止。请重试。",
+    "generic": "出了点问题（错误 {{code}}）。",
+    "retry": "重试"
+  },
+  "offline": {
+    "title": "离线或网速较慢？",
+    "intro": "可在另一台电脑上或用下载工具下载文件，再在此处选择。",
+    "useFiles": "使用已有的文件",
+    "copyLinks": "复制下载链接",
+    "openPage": "打开下载页面",
+    "linksCopied": "下载链接已复制。",
+    "missing": "仍缺少以下文件：",
+    "missingHint": "下载这些文件后，请再次选择“使用已有的文件”。",
+    "actionFailed": "操作未成功。请重试。"
+  },
+  "source": {
+    "title": "下载来源",
+    "github": "GitHub（默认）",
+    "custom": "镜像地址",
+    "url": "镜像的地址",
+    "urlHint": "必须以 https:// 开头。",
+    "save": "保存",
+    "saved": "下载来源已保存。",
+    "current": "当前下载来源：{{url}}",
+    "invalidUrl": "地址无效。请输入以 https:// 开头的地址。",
+    "failed": "无法保存下载来源。请重试。"
+  },
+  "stopped": {
+    "title": "VBLIS 引擎意外停止",
+    "exitCode": "退出代码：{{code}}",
+    "logTitle": "日志的最后几行",
+    "noLog": "日志为空。",
+    "restart": "重新启动",
+    "repair": "修复",
+    "openLogs": "打开日志文件夹",
+    "repairHint": "已安装的 AI 引擎未通过检查。修复会重新下载它。",
+    "actionFailed": "操作未成功。请重试。"
+  },
+  "section": {
+    "title": "AI 引擎",
+    "loading": "正在读取 AI 引擎状态…",
+    "installed": "已安装的引擎",
+    "none": "无",
+    "diskUsed": "占用的磁盘空间",
+    "recommendedHint": "推荐用于这台电脑：{{name}}。",
+    "switchTo": "切换到 {{name}}（{{size}}）",
+    "switchToNoDownload": "切换到 {{name}}",
+    "switchConfirm": "切换到 {{name}}？AI 引擎将重新启动，正在进行的索引任务会被中断。VBLIS 会先下载 {{size}}。",
+    "switchConfirmNoDownload": "切换到 {{name}}？AI 引擎将重新启动，正在进行的索引任务会被中断。",
+    "switchConfirmButton": "切换并重启",
+    "switchDmlNote": "切换到 DirectML 或从 DirectML 切换走后，模型文件需要为新的引擎重新下载。索引会保留。",
+    "removeUnused": "删除未使用的文件",
+    "removeUnusedHint": "删除未在使用的引擎变体的文件。",
+    "repair": "修复",
+    "repairHint": "检查已安装的文件，并重新下载已损坏的文件。",
+    "done": "已完成。",
+    "failed": "操作未成功。请重试。"
+  }
+}

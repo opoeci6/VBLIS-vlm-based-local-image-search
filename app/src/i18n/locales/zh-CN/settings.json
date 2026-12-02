@@ -104,7 +104,19 @@
   },
   "modelManagement": {
     "title": "模型管理",
-    "description": "每个模型都有各自的索引。切换模型可能需要重新索引。"
+    "description": "每个模型都有各自的索引。切换模型可能需要重新索引。",
+    "source": {
+      "title": "模型下载来源",
+      "huggingface": "Hugging Face（默认）",
+      "hfMirror": "hf-mirror.com（中国大陆可访问的镜像）",
+      "custom": "自定义地址",
+      "url": "地址",
+      "urlHint": "必须以 https:// 开头。",
+      "current": "模型从 {{url}} 下载",
+      "note": "无论来源是什么，每个文件都会按其指纹（SHA-256）校验，因此镜像只能提供相同的文件。",
+      "save": "保存",
+      "saved": "已保存"
+    }
   },
   "modelCard": {
     "readyToUse": "已就绪",
@@ -139,11 +151,44 @@
       "unsupportedGpu": "此版本的 VBLIS 不支持 {{name}}（{{capability}}），因此使用 CPU 运行。GPU 加速需要 GeForce GTX 16 或 RTX 20 系列及更新的显卡。",
       "unsupportedGpuUnnamed": "此版本的 VBLIS 不支持这块 NVIDIA GPU，因此使用 CPU 运行。GPU 加速需要 GeForce GTX 16 或 RTX 20 系列及更新的显卡。",
       "driverTooOld": "请将 NVIDIA 驱动程序更新到 580 或更高版本以使用 GPU。在此之前，VBLIS 使用 CPU 运行。",
-      "cudaFailed": "无法启动 NVIDIA GPU，因此 VBLIS 使用 CPU 运行。更新 NVIDIA 驱动程序可能会有帮助。"
+      "cudaFailed": "无法启动 NVIDIA GPU，因此 VBLIS 使用 CPU 运行。更新 NVIDIA 驱动程序可能会有帮助。",
+      "mpsFailed": "无法启动 Apple GPU，因此 VBLIS 使用 CPU 运行。",
+      "noDirectmlAdapter": "未找到 DirectML 可以使用的显卡，因此 VBLIS 使用 CPU 运行。",
+      "directmlFailed": "DirectML 在 {{name}} 上停止工作，因此 VBLIS 暂时使用 CPU 运行。重启 VBLIS 后可再次尝试使用显卡。",
+      "directmlFailedUnnamed": "DirectML 在显卡上停止工作，因此 VBLIS 暂时使用 CPU 运行。重启 VBLIS 后可再次尝试使用显卡。",
+      "cpuRuntime": "此 AI 引擎只使用 CPU 运行。若要使用显卡，请在下方的“AI 引擎”部分选择其他引擎。"
     },
     "gpuDisable": "停用 NVIDIA GPU 支持",
     "gpuEnable": "启用 NVIDIA GPU 支持",
     "cudaRequired": "GPU 加速需要支持 CUDA 的 GPU。",
+    "apple": {
+      "gpuSupport": "Apple GPU（Metal）",
+      "gpuUsing": "正在使用 Apple GPU",
+      "gpuNotDetected": "未找到可用的 Apple GPU",
+      "gpuUnusableUnnamed": "无法使用 Apple GPU",
+      "gpuEnable": "启用 Apple GPU 加速",
+      "gpuDisable": "停用 Apple GPU 加速",
+      "required": "在 Mac 上使用 GPU 加速需要 Apple 芯片（M1 或更新）。",
+      "precisionAuto": "在 Apple GPU 上，自动模式使用 FP32"
+    },
+    "directml": {
+      "gpuSupport": "GPU 加速（DirectML）",
+      "gpuUsing": "正在使用 {{name}}（DirectML）",
+      "gpuUsingUnnamed": "正在使用显卡（DirectML）",
+      "gpuNotDetected": "未找到可用的显卡",
+      "gpuUnusableUnnamed": "无法使用显卡",
+      "gpuEnable": "启用 GPU 加速（DirectML）",
+      "gpuDisable": "停用 GPU 加速（DirectML）",
+      "precisionValue": "FP32",
+      "precisionHint": "DirectML 始终以全精度（FP32）运行",
+      "batchMemory": "在集成显卡上，批大小超过 8 可能导致内存不足，之后显卡会一直停用，直到重启 VBLIS。8（自动）是安全的选择。"
+    },
+    "cpuRuntime": {
+      "gpuSupport": "GPU 加速",
+      "gpuStatus": "此 AI 引擎不支持",
+      "gpuEnable": "启用 GPU 加速",
+      "gpuDisable": "停用 GPU 加速"
+    },
     "batchSize": {
       "title": "批大小",
       "auto": "自动",
