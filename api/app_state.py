@@ -1,4 +1,4 @@
-# bootstrap first: it fixes up stdio, loads .env and sets HF_HOME, all before model_manager imports transformers
+# bootstrap first: it fixes up stdio, loads .env and sets HF_HOME, all before the engine imports transformers
 import bootstrap
 import os
 import paths
@@ -6,7 +6,7 @@ import replica
 import security
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
-from model_manager import ModelManager
+from engine import create_model_manager
 from indexer import Indexer
 from task_queue import TaskQueueManager
 from warmup import CacheWarmer
@@ -16,7 +16,7 @@ from server_config import ServerConfigStore
 server_config = ServerConfigStore()
 # The desktop app's network listener (network_listener.NetworkListener); main.py sets it
 network_listener = None
-model_manager = ModelManager()
+model_manager = create_model_manager()
 indexer = Indexer(model_manager)
 indexer.warmer = CacheWarmer(indexer)
 task_queue = TaskQueueManager(indexer, persistence_path=str(paths.DATA_DIR / "task_queue.json"))

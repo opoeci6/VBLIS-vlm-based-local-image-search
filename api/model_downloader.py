@@ -2,33 +2,37 @@ import os
 import json
 import time
 import socket
+import hashlib
 import requests
 from collections import deque
 from pathlib import Path
-from huggingface_hub import HfApi, hf_hub_url
 
-# Essential file extensions / names for Vision-Language Models
-ESSENTIAL_EXACT_FILES = {
-    "config.json",
-    "preprocessor_config.json",
-    "tokenizer_config.json",
-    "tokenizer.json",
-    "vocab.json",
-    "vocab.txt",
-    "merges.txt",
-    "special_tokens_map.json",
-    "spiece.model",
-    "tokenizer.model"
-}
+import model_source
 
 WEIGHT_EXTENSIONS = {".safetensors", ".bin"}
 
+# Bytes read at a time when a file is hashed
+HASH_CHUNK = 4 * 1024 * 1024
+
+# Seconds to wait after a failed attempt, times the number of failures so far
+RETRY_DELAY_S = 1.0
+
+
 class ModelDownloader:
-    def __init__(self, hub_path: Path):
+    """Downloads a model's pinned files (model_pins.ModelPin: repository, revision, size and SHA-256 of every
+    file) from the configured source (model_source) into a Hugging Face style cache folder.
+
+    legacy_status=True (the PyTorch engine): a model also counts as downloaded when any snapshot holds a
+    config and weights, as every download made before the pins did. False (the ONNX engine): only a
+    complete pinned download counts."""
+
+    def __init__(self, hub_path: Path, pins: dict | None = None, legacy_status: bool = True):
         self.hub_path = hub_path
+        self.pins = dict(pins) if pins else {}
+        self.legacy_status = legacy_status
         self.is_downloading = False
         self.cancel_requested = False
-        
+
         # Download metrics
         self.download_total_bytes = 0.0
         self.download_current_bytes = 0.0
@@ -39,7 +43,7 @@ class ModelDownloader:
         self._speed_window = deque()
         self.download_error = None
         self.current_download_model = None
-        
+
         # Per-file byte tracking
         self._file_bytes = {}
 
@@ -66,7 +70,7 @@ class ModelDownloader:
         model_path = self.get_model_path(model_id)
         model_path.mkdir(parents=True, exist_ok=True)
         state_file = self.get_state_file_path(model_id)
-        
+
         state_data = {
             "model_id": model_id,
             "status": status,  # "downloading", "interrupted", "completed", "error"
@@ -76,12 +80,24 @@ class ModelDownloader:
             "error": error,
             "updated_at": time.time()
         }
-        
+
         try:
             with open(state_file, "w", encoding="utf-8") as f:
                 json.dump(state_data, f, indent=2)
         except Exception as e:
             print(f"Warning: Failed to write download state file: {e}")
+
+    def pinned_files_present(self, model_id: str) -> bool:
+        """True when every pinned file of the model is in snapshots/<revision> with its exact size.
+        Sizes only: the hash was checked when the file was downloaded."""
+        pin = self.pins.get(model_id)
+        if pin is None:
+            return False
+        snapshot = self.get_model_path(model_id) / "snapshots" / pin.revision
+        try:
+            return all((snapshot / f.path).stat().st_size == f.size for f in pin.files)
+        except OSError:
+            return False
 
     def inspect_model_status(self, model_id: str) -> dict:
         """
@@ -104,26 +120,32 @@ class ModelDownloader:
 
         state = self.read_download_state(model_id)
         snapshots_dir = model_path / "snapshots"
-        
+        pin = self.pins.get(model_id)
+
         # Check if snapshots contain valid model files
         has_config = False
         has_weights = False
         snapshot_files_size = 0.0
 
-        if snapshots_dir.exists():
-            for snapshot in snapshots_dir.iterdir():
-                if snapshot.is_dir():
-                    if (snapshot / "config.json").exists():
-                        has_config = True
-                    for file in snapshot.rglob("*"):
-                        if file.is_file():
-                            snapshot_files_size += file.stat().st_size
-                            if file.name in ("model.safetensors", "pytorch_model.bin") or file.suffix in WEIGHT_EXTENSIONS:
-                                has_weights = True
+        if self.legacy_status:
+            scanned = [s for s in snapshots_dir.iterdir() if s.is_dir()] if snapshots_dir.exists() else []
+        else:
+            pinned_dir = snapshots_dir / pin.revision if pin is not None else None
+            scanned = [pinned_dir] if pinned_dir is not None and pinned_dir.is_dir() else []
+
+        for snapshot in scanned:
+            if (snapshot / "config.json").exists():
+                has_config = True
+            for file in snapshot.rglob("*"):
+                if file.is_file():
+                    snapshot_files_size += file.stat().st_size
+                    if file.name in ("model.safetensors", "pytorch_model.bin") or file.suffix in WEIGHT_EXTENSIONS:
+                        has_weights = True
 
         is_completed_in_state = state and state.get("status") == "completed"
-        
-        if has_config and has_weights and (is_completed_in_state or not state):
+        looks_complete = (self.legacy_status and has_config and has_weights) or self.pinned_files_present(model_id)
+
+        if looks_complete and (is_completed_in_state or not state):
             return {
                 "downloaded": True,
                 "incomplete": False,
@@ -142,62 +164,123 @@ class ModelDownloader:
             "download_current_bytes": current_bytes
         }
 
-    def _select_required_files(self, siblings: list) -> list:
-        """Select only necessary model files from repo sibling list."""
-        required = []
-        has_safetensors = any(s.rfilename == "model.safetensors" or s.rfilename.endswith(".safetensors") for s in siblings)
-        
-        for s in siblings:
-            fname = s.rfilename
-            # Skip hidden files, git files, README, onnx, msgpack, flax unless needed
-            if fname.startswith(".") or fname.lower().startswith("readme"):
-                continue
-            if "onnx" in fname.lower() or "flax" in fname.lower() or "tf_" in fname.lower() or "open_clip" in fname.lower():
-                continue
-            
-            # If safetensors is available, prefer safetensors over pytorch_model.bin to avoid downloading duplicate weights
-            if has_safetensors and (fname == "pytorch_model.bin" or fname.endswith(".bin")):
-                continue
-                
-            basename = os.path.basename(fname)
-            ext = os.path.splitext(basename)[1].lower()
-            
-            if basename in ESSENTIAL_EXACT_FILES or ext in WEIGHT_EXTENSIONS or fname.endswith(".json") or fname.endswith(".txt"):
-                required.append(s)
+    def _check_cancelled(self):
+        if self.cancel_requested:
+            raise RuntimeError("Download cancelled by user")
 
-        # If no files matched our filter (rare edge case), fall back to all non-hidden files
-        if not required:
-            required = [s for s in siblings if not s.rfilename.startswith(".")]
+    def _file_is_valid(self, path: Path, pinned) -> bool:
+        """True when the file has the pinned size and SHA-256 (the whole file is hashed)."""
+        try:
+            if path.stat().st_size != pinned.size:
+                return False
+            digest = hashlib.sha256()
+            with open(path, "rb") as f:
+                while True:
+                    self._check_cancelled()
+                    chunk = f.read(HASH_CHUNK)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+        except OSError:
+            return False
+        return digest.hexdigest() == pinned.sha256.lower()
 
-        return required
+    def _fetch_file(self, session, url: str, target: Path, pinned, chunk_size: int):
+        """Download (or resume) one file until it has the pinned size. Retries network errors."""
+        rfilename = pinned.path
+        expected_size = pinned.size
+        max_retries = 5
+        retry_count = 0
+
+        while True:
+            self._check_cancelled()
+
+            current_offset = target.stat().st_size if target.exists() else 0
+            if current_offset > expected_size:
+                # More than the file can be: start again
+                target.unlink()
+                current_offset = 0
+            if current_offset == expected_size:
+                target.touch()  # a pinned file of 0 bytes
+                self._file_bytes[rfilename] = float(expected_size)
+                self._update_progress_metrics()
+                return
+
+            headers = {}
+            if current_offset > 0:
+                headers["Range"] = f"bytes={current_offset}-"
+
+            print(f"[ModelDownloader] Downloading {rfilename} (Offset: {current_offset}/{expected_size})...")
+
+            try:
+                # stream=True opens a single HTTP connection. Reading iter_content() streams over this single connection.
+                # timeout=(5.0, 10.0) ensures connect timeout is 5s, read timeout is 10s.
+                with session.get(url, headers=headers, stream=True, allow_redirects=True, timeout=(5.0, 10.0)) as response:
+                    if response.status_code in (200, 206):
+                        mode = "ab" if (response.status_code == 206 and current_offset > 0) else "wb"
+                        if mode == "wb":
+                            current_offset = 0
+
+                        with open(target, mode) as f:
+                            for chunk in response.iter_content(chunk_size=chunk_size):
+                                self._check_cancelled()
+                                if chunk:
+                                    f.write(chunk)
+                                    current_offset += len(chunk)
+                                    self._file_bytes[rfilename] = float(current_offset)
+                                    self._update_progress_metrics()
+                                    if current_offset > expected_size:
+                                        # Longer than the pin: a wrong file. Stop here (the SHA-256 check then
+                                        # rejects it) instead of letting a source fill the disk
+                                        break
+                    elif response.status_code == 416:  # Range Not Satisfiable: the file on disk can't be resumed
+                        target.unlink(missing_ok=True)
+                        self._file_bytes[rfilename] = 0.0
+                        raise requests.exceptions.RequestException("the server refused the resume range (416)")
+                    else:
+                        response.raise_for_status()
+
+                if current_offset >= expected_size:
+                    return
+                # The connection ended early without an error: resume from what is there
+                raise requests.exceptions.RequestException(f"the connection closed after {current_offset} of {expected_size} bytes")
+
+            except (requests.exceptions.RequestException, socket.timeout) as err:
+                retry_count += 1
+                print(f"[ModelDownloader] Network glitch on {rfilename} (Attempt {retry_count}/{max_retries}): {err}")
+                self._check_cancelled()
+                if retry_count >= max_retries:
+                    raise RuntimeError(f"Failed downloading {rfilename} after {max_retries} retries: {err}")
+                time.sleep(RETRY_DELAY_S * retry_count)
 
     def download_model(self, model_id: str):
         """
-        Download model files using HTTP chunk-by-chunk streaming.
+        Download the model's pinned files using HTTP chunk-by-chunk streaming.
         Supports resume via Range headers, cancellation check after every chunk,
-        and automatic retries for socket timeouts.
+        automatic retries for socket timeouts, and a size + SHA-256 check of every file.
         """
+        pin = self.pins.get(model_id)
+        if pin is None:
+            raise RuntimeError(f"No pinned download is defined for model {model_id}.")
+
         self.is_downloading = True
         self.cancel_requested = False
         self.download_error = None
         self.current_download_model = model_id
         self._file_bytes = {}
-        
+
         model_path = self.get_model_path(model_id)
-        
+
         try:
-            print(f"[ModelDownloader] Fetching metadata for {model_id}...")
-            api = HfApi()
-            model_info = api.model_info(model_id, files_metadata=True)
-            commit_sha = getattr(model_info, "sha", None) or "main"
-            
-            if self.cancel_requested:
-                raise RuntimeError("Download cancelled by user")
+            endpoint = model_source.endpoint()
+            print(f"[ModelDownloader] Downloading {model_id} (revision {pin.revision[:12]}) from {endpoint}...")
+            self._check_cancelled()
 
             # Standard HF hub cache directory layout: snapshots/<commit_sha> & refs/main
+            commit_sha = pin.revision
             snapshot_dir = model_path / "snapshots" / commit_sha
             snapshot_dir.mkdir(parents=True, exist_ok=True)
-            
+
             refs_dir = model_path / "refs"
             refs_dir.mkdir(parents=True, exist_ok=True)
             try:
@@ -226,27 +309,22 @@ class ModelDownloader:
                 except Exception as migrate_err:
                     print(f"[ModelDownloader] Legacy migration warning: {migrate_err}")
 
-            required_siblings = self._select_required_files(model_info.siblings)
-            
-            total_expected_bytes = float(sum(s.size or 0 for s in required_siblings))
+            pinned_files = pin.files
+
+            total_expected_bytes = float(pin.total_bytes)
             self.download_total_bytes = total_expected_bytes
             self.download_start_time = time.time()
-            
-            files_info = {s.rfilename: s.size or 0 for s in required_siblings}
+
+            files_info = {f.path: f.size for f in pinned_files}
             self.write_download_state(model_id, "downloading", total_bytes=total_expected_bytes, current_bytes=0, files_info=files_info)
 
             # Pre-populate already downloaded byte counts
-            for s in required_siblings:
-                rfilename = s.rfilename
-                target_file = snapshot_dir / rfilename
+            for f in pinned_files:
+                target_file = snapshot_dir / f.path
                 if target_file.exists():
-                    existing_size = target_file.stat().st_size
-                    if existing_size >= (s.size or 0) and (s.size or 0) > 0:
-                        self._file_bytes[rfilename] = float(s.size)
-                    else:
-                        self._file_bytes[rfilename] = float(existing_size)
+                    self._file_bytes[f.path] = float(min(target_file.stat().st_size, f.size))
                 else:
-                    self._file_bytes[rfilename] = 0.0
+                    self._file_bytes[f.path] = 0.0
 
             self._session_start_bytes = sum(self._file_bytes.values())
             self._speed_window = deque()
@@ -258,76 +336,39 @@ class ModelDownloader:
             })
 
             chunk_size = 128 * 1024  # 128 KB chunks
-            
-            for s in required_siblings:
-                rfilename = s.rfilename
-                expected_size = s.size or 0
+
+            for f in pinned_files:
+                rfilename = f.path
                 target_file = snapshot_dir / rfilename
                 target_file.parent.mkdir(parents=True, exist_ok=True)
 
-                if target_file.exists():
-                    existing_size = target_file.stat().st_size
-                    if expected_size > 0 and existing_size >= expected_size:
-                        print(f"[ModelDownloader] {rfilename} already complete ({existing_size} bytes). Skipping.")
-                        self._file_bytes[rfilename] = float(expected_size)
+                if target_file.exists() and target_file.stat().st_size == f.size:
+                    if self._file_is_valid(target_file, f):
+                        print(f"[ModelDownloader] {rfilename} already complete ({f.size} bytes). Skipping.")
+                        self._file_bytes[rfilename] = float(f.size)
                         self._update_progress_metrics()
                         continue
+                    print(f"[ModelDownloader] {rfilename} has the right size but the wrong content. Downloading it again.")
+                    target_file.unlink()
+                    self._file_bytes[rfilename] = 0.0
+                    self._update_progress_metrics()
+
+                file_url = model_source.file_url(endpoint, pin.repo, pin.revision, rfilename)
+
+                # The first copy may be damaged on the way: check it, and fetch it once more from zero if so
+                for attempt in (1, 2):
+                    self._fetch_file(session, file_url, target_file, f, chunk_size)
+                    if self._file_is_valid(target_file, f):
+                        break
+                    print(f"[ModelDownloader] {rfilename} failed the SHA-256 check (attempt {attempt}/2). Deleting it.")
+                    target_file.unlink(missing_ok=True)
+                    self._file_bytes[rfilename] = 0.0
+                    self._update_progress_metrics()
                 else:
-                    existing_size = 0
-
-                file_url = hf_hub_url(repo_id=model_id, filename=rfilename)
-                
-                # Retry loop per file
-                max_retries = 5
-                retry_count = 0
-                file_downloaded_successfully = False
-
-                while retry_count < max_retries and not file_downloaded_successfully:
-                    if self.cancel_requested:
-                        raise RuntimeError("Download cancelled by user")
-
-                    current_offset = target_file.stat().st_size if target_file.exists() else 0
-                    headers = {}
-                    if current_offset > 0:
-                        headers["Range"] = f"bytes={current_offset}-"
-
-                    print(f"[ModelDownloader] Downloading {rfilename} (Offset: {current_offset}/{expected_size})...")
-                    
-                    try:
-                        # stream=True opens a single HTTP connection. Reading iter_content() streams over this single connection.
-                        # timeout=(5.0, 10.0) ensures connect timeout is 5s, read timeout is 10s.
-                        with session.get(file_url, headers=headers, stream=True, allow_redirects=True, timeout=(5.0, 10.0)) as response:
-                            if response.status_code in (200, 206):
-                                mode = "ab" if (response.status_code == 206 and current_offset > 0) else "wb"
-                                if mode == "wb":
-                                    current_offset = 0
-
-                                with open(target_file, mode) as f:
-                                    for chunk in response.iter_content(chunk_size=chunk_size):
-                                        if self.cancel_requested:
-                                            raise RuntimeError("Download cancelled by user")
-                                        if chunk:
-                                            f.write(chunk)
-                                            current_offset += len(chunk)
-                                            self._file_bytes[rfilename] = float(current_offset)
-                                            self._update_progress_metrics()
-                                            
-                                file_downloaded_successfully = True
-                            elif response.status_code == 416: # Range Not Satisfiable (file full)
-                                self._file_bytes[rfilename] = float(expected_size)
-                                self._update_progress_metrics()
-                                file_downloaded_successfully = True
-                            else:
-                                response.raise_for_status()
-
-                    except (requests.exceptions.RequestException, socket.timeout) as err:
-                        retry_count += 1
-                        print(f"[ModelDownloader] Network glitch on {rfilename} (Attempt {retry_count}/{max_retries}): {err}")
-                        if self.cancel_requested:
-                            raise RuntimeError("Download cancelled by user")
-                        if retry_count >= max_retries:
-                            raise RuntimeError(f"Failed downloading {rfilename} after {max_retries} retries: {err}")
-                        time.sleep(1.0 * retry_count)
+                    raise RuntimeError(
+                        f"{rfilename} downloaded from {endpoint} does not match the expected checksum, "
+                        f"even after downloading it twice. The download source may be serving a different file."
+                    )
 
             # All required files completed
             self.clean_incomplete_files(model_id)

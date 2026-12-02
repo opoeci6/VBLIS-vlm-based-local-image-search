@@ -17,6 +17,7 @@ DATA_ROOT = Path(_data_dir_env).resolve() if _data_dir_env else API_DIR
 
 MODELS_DIR = DATA_ROOT / "models"  # used as HF_HOME
 HUB_DIR = MODELS_DIR / "hub"
+ONNX_HUB_DIR = MODELS_DIR / "onnx-hub"  # the ONNX exports of the DirectML engine, in the same layout as HUB_DIR
 CACHE_DIR = DATA_ROOT / "cache"
 IMAGE_CACHE_DIR = CACHE_DIR / "images"
 VIDEO_CACHE_DIR = CACHE_DIR / "videos"

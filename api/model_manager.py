@@ -1,6 +1,7 @@
 import os
+import sys
 from pathlib import Path
-from typing import Optional, List, Dict, Any, NamedTuple
+from typing import Optional, List
 
 import paths
 
@@ -17,7 +18,9 @@ import time
 import threading
 import gpu_support
 from index_export import collection_name_for
+from engine_types import PreparedImage, TextQuery, ImageQuery  # noqa: F401 (re-exported)
 from model_downloader import ModelDownloader
+from model_pins import TORCH_MODEL_PINS
 from search_scoring import ScoreParams, read_score_params
 
 try:
@@ -34,23 +37,24 @@ _OOM_TYPES = tuple(
 )
 
 
-class PreparedImage(NamedTuple):
-    """CPU-side processor output for one image, tagged with the model it was prepared for."""
-    model_id: Optional[str]
-    inputs: Dict[str, Any]
+def _cpu_runtime() -> bool:
+    """True in the runtime pack's torch-CPU variant (VBLIS_RUNTIME_VARIANT=cpu), except on a Mac."""
+    return os.environ.get("VBLIS_RUNTIME_VARIANT", "").strip().lower() == "cpu" and sys.platform != "darwin"
 
 
-class TextQuery(NamedTuple):
-    """A text query embedding with the calibration of the model that produced it."""
-    embedding: list
-    score_params: Optional[ScoreParams]
-    model_id: Optional[str]
+def _gpu_problem(check):
+    """Why a present GPU isn't used (Settings explains it), or None."""
+    if check.code is None:
+        return None
+    return {"code": check.code, "gpu_name": check.gpu_name, "capability": getattr(check, "capability", None)}
 
 
-class ImageQuery(NamedTuple):
-    """A query-by-image embedding with the id of the model that produced it."""
-    embedding: list
-    model_id: Optional[str]
+def _gpu_backend(cuda_check, mps_check):
+    if cuda_check.usable:
+        return "cuda"
+    if mps_check.usable:
+        return "mps"
+    return None
 
 
 class ModelManager:
@@ -76,13 +80,51 @@ class ModelManager:
         
         if hub_path is None:
             hub_path = paths.HUB_DIR
-        self.downloader = ModelDownloader(hub_path)
+        self.downloader = ModelDownloader(hub_path, pins=TORCH_MODEL_PINS)
         
         print(f"ModelManager initialized on {self.device} (Request GPU: {env_use_gpu}, Configured Batch: {self.batch_size}, Precision Mode: {self.precision_mode})")
         self.is_loading_model = False
         self.oom_triggered = False
         self.oom_triggered_count = 0
         self._lock = threading.Lock()
+
+    def gpu_report(self) -> dict:
+        """What the Settings screen shows about the GPU this engine could use (GET /settings/gpu)."""
+        if _cpu_runtime():
+            # The runtime pack without CUDA: a GPU in the PC isn't the question, this engine never uses it
+            return {"cuda_available": False, "gpu_backend": None, "gpu_family": "nvidia",
+                    "gpu_problem": {"code": "cpu_runtime", "gpu_name": None, "capability": None}}
+        cuda_check = gpu_support.check_cuda()
+        mps_check = gpu_support.check_mps()
+        backend = _gpu_backend(cuda_check, mps_check)
+        is_apple = sys.platform == "darwin"
+        return {
+            # True when any GPU backend (CUDA or MPS) is usable so the Settings switch works on Macs too;
+            # False also for an NVIDIA card or driver this PyTorch build can't run (gpu_problem then says why)
+            "cuda_available": backend is not None,
+            "gpu_backend": backend,
+            "gpu_family": "apple" if is_apple else "nvidia",
+            "gpu_problem": _gpu_problem(mps_check if is_apple else cuda_check),
+        }
+
+    def gpu_request_problem(self, use_gpu: bool) -> Optional[dict]:
+        """Why turning the GPU on can't work ({"code", "detail"}, the 409 of POST /settings/gpu), or None."""
+        if not use_gpu:
+            return None
+        if _cpu_runtime():
+            return {"code": "cpu_runtime",
+                    "detail": "This AI engine runs on the processor. The NVIDIA engine can be chosen in "
+                              "Settings -> AI engine."}
+        if gpu_support.pick_device(True, probe=True) == "cpu":
+            cuda_check = gpu_support.check_cuda(probe=True)
+            if cuda_check.code:
+                return {"code": cuda_check.code,
+                        "detail": f"The GPU can't be used ({cuda_check.code}): {cuda_check.detail}"}
+            mps_check = gpu_support.check_mps(probe=True)
+            if mps_check.code:
+                return {"code": mps_check.code,
+                        "detail": f"The GPU can't be used ({mps_check.code}): {mps_check.detail}"}
+        return None
 
     @property
     def active_model(self) -> Optional[str]:
