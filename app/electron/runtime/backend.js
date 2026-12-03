@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn as nodeSpawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
+import { describeStartFailure, windowsStartReason } from './appControl.js';
 
 export const LOG_FILE = 'backend.log';
 export const LOG_MAX_BYTES = 5 * 1024 * 1024;
@@ -12,6 +13,8 @@ export const LOG_TAIL_LINES = 200;
 export const STOP_TIMEOUT_MS = 5000;
 // runtime_boot.py exits with this code when a pack is missing or doesn't match: offer Repair
 export const EXIT_PACK_INVALID = 3;
+// ... and with this code when Windows (Smart App Control, an application control policy) blocked a file of a pack
+export const EXIT_APP_CONTROL = 4;
 
 // ---- launch specs -----------------------------------------------------------------------------
 
@@ -139,7 +142,9 @@ export function cleanLogLine(line) {
   return parts.length ? parts[parts.length - 1] : '';
 }
 
-export function createBackend({ spawn = nodeSpawn, logDir = null, console: out = console, onExit, tailLines = LOG_TAIL_LINES, stopTimeoutMs = STOP_TIMEOUT_MS, flushMs } = {}) {
+// A process that could not even be started reports errorCode (python_missing, python_blocked) and, on Windows,
+// the reason cmd.exe gives (startReason, replaced by tests).
+export function createBackend({ spawn = nodeSpawn, logDir = null, console: out = console, onExit, tailLines = LOG_TAIL_LINES, stopTimeoutMs = STOP_TIMEOUT_MS, flushMs, startReason = windowsStartReason } = {}) {
   const log = logDir ? new RotatingLog({ dir: logDir, flushMs }) : null;
   let child = null;
   let stopping = false;
@@ -192,9 +197,10 @@ export function createBackend({ spawn = nodeSpawn, logDir = null, console: out =
         proc = spawn(spec.command, spec.args, { cwd: spec.cwd, env: spec.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
       } catch (error) {
         child = null;
-        const detail = `Could not start ${spec.command}: ${error.message}`;
-        record('stderr', `${detail}\n`);
-        queueMicrotask(() => onExit?.({ code: null, signal: null, error: detail, logTail: backend.logTail() }));
+        describeStartFailure({ python: spec.command, error, probe: (options) => startReason(options) }).then(({ code, detail }) => {
+          record('stderr', `${detail}\n`);
+          onExit?.({ code: null, signal: null, error: detail, errorCode: code, logTail: backend.logTail() });
+        });
         return;
       }
       child = proc;
@@ -215,8 +221,10 @@ export function createBackend({ spawn = nodeSpawn, logDir = null, console: out =
       proc.stderr?.on('data', (chunk) => record('stderr', chunk));
       proc.on('error', (error) => {
         out.error?.('Failed to start python process:', error);
-        record('stderr', `${error.message}\n`);
-        report({ code: null, signal: null, error: error.message });
+        describeStartFailure({ python: spec.command, error, probe: (options) => startReason(options) }).then(({ code, detail }) => {
+          record('stderr', `${detail}\n`);
+          report({ code: null, signal: null, error: detail, errorCode: code });
+        });
       });
       proc.on('exit', (code, signal) => {
         out.log?.(`Python process exited with code ${code}, signal ${signal}`);

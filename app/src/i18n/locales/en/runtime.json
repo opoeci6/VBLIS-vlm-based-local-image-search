@@ -66,6 +66,10 @@
     "no_manifest": "This build is incomplete. Download VBLIS again.",
     "pack_invalid": "The installed AI engine is damaged. Repair it, or try again.",
     "backend_exited": "The VBLIS engine stopped. Try again.",
+    "python_missing": "VBLIS's Python is missing from its folder. An antivirus program may have removed it: restore it from the quarantine, or reinstall VBLIS.",
+    "python_blocked": "Windows would not start VBLIS's Python. Security software or an application control policy may be blocking it. Allow the VBLIS folder in your antivirus, then try again.",
+    "app_control_blocked": "Windows blocked a file of VBLIS's AI engine (an application control policy). Restart and Repair can't fix this.",
+    "smart_app_control_on": "Smart App Control is on. It blocks programs that aren't code-signed and has no exception for single apps, so VBLIS can only run with it turned off: Windows Security → App & browser control → Smart App Control. On some Windows 11 versions it can only be turned back on by resetting Windows.",
     "generic": "Something went wrong (error {{code}}).",
     "retry": "Retry"
   },

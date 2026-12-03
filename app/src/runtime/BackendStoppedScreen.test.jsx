@@ -31,6 +31,48 @@ describe('BackendStoppedScreen', () => {
     expect(log.className).toContain('font-mono');
   });
 
+  it.each([
+    ['app_control_blocked', "Windows blocked a file of VBLIS's AI engine (an application control policy). Restart and Repair can't fix this."],
+    ['python_blocked', "Windows would not start VBLIS's Python."],
+    ['python_missing', "VBLIS's Python is missing from its folder."],
+  ])('explains %s above the log, and keeps the three buttons', (code, text) => {
+    renderScreen({ error: { code, detail: 'x' } });
+    const note = screen.getByTestId('runtime-blocked');
+    expect(note.textContent).toContain(text);
+    expect(note.textContent).not.toContain('Smart App Control');
+    // above the log box
+    expect(note.compareDocumentPosition(screen.getByTestId('runtime-log')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Restart' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Repair' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open log folder' })).toBeTruthy();
+  });
+
+  it('adds the Smart App Control sentence when it is on, but not in evaluation mode', () => {
+    renderScreen({ error: { code: 'app_control_blocked', detail: '', smartAppControl: 'on' } });
+    expect(screen.getByTestId('runtime-blocked').textContent).toContain('Smart App Control is on.');
+    expect(screen.getByTestId('runtime-blocked').textContent).toContain('Windows Security \u2192 App & browser control \u2192 Smart App Control');
+    cleanup();
+    renderScreen({ error: { code: 'app_control_blocked', detail: '', smartAppControl: 'evaluation' } });
+    expect(screen.getByTestId('runtime-blocked').textContent).not.toContain('Smart App Control');
+  });
+
+  it('says it in Chinese too', async () => {
+    await i18n.changeLanguage('zh-CN');
+    try {
+      renderScreen({ error: { code: 'app_control_blocked', detail: '', smartAppControl: 'on' } });
+      const text = screen.getByTestId('runtime-blocked').textContent;
+      expect(text).toContain('拦截了 VBLIS AI 引擎的一个文件');
+      expect(text).toContain('智能应用控制已开启');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it('shows no explanation for an ordinary exit', () => {
+    renderScreen({ error: { code: 'backend_exited', detail: '' } });
+    expect(screen.queryByTestId('runtime-blocked')).toBeNull();
+  });
+
   it('shows a Windows crash code or a forced stop in hex, small codes in decimal', () => {
     renderScreen({ exit: { code: 4294967295, logTail: [] } });
     expect(screen.getByText('Exit code: 0xFFFFFFFF')).toBeTruthy();

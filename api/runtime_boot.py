@@ -46,6 +46,9 @@ Exit codes:
     2  bad arguments or environment (also a bad VBLIS_PACKS), or no data folder could be chosen
     3  the runtime is missing or does not match (not downloaded, folder gone, wrong id or kind,
        damaged marker): the desktop app offers "Repair". One line "[Runtime] ..." goes to stderr.
+    4  Windows refused to load a file of the backend (Smart App Control or another application control
+       policy, error 4551: the packs hold unsigned DLLs). Repair cannot help; one line "[Runtime] ..."
+       and the original message go to stderr.
     (any other code comes from the backend)
 
 current.json (schema 1; the desktop app writes it last, after every pack was extracted):
@@ -79,6 +82,10 @@ from pathlib import Path
 
 EXIT_BAD_ARGS = 2
 EXIT_RUNTIME = 3
+EXIT_APP_CONTROL = 4
+
+# Windows error 4551 (ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION): an application control policy blocked a file
+ERROR_APP_CONTROL = 4551
 
 PRODUCT_NAME = "VBLIS"
 MARKER_NAME = ".vblis-pack.json"
@@ -97,6 +104,22 @@ def _say(message):
 def _fail(code, message):
     _say(message)
     raise SystemExit(code)
+
+
+def _is_app_control_block(error):
+    """True when `error` is Windows refusing to load a file because of an application control policy
+    (Smart App Control, WDAC: error 4551). The DLL loader puts Windows' own text for the error, in the
+    user's language, into the message, and that text is what is looked for."""
+    if os.name != "nt":
+        return False
+    if getattr(error, "winerror", None) == ERROR_APP_CONTROL:
+        return True
+    try:
+        import ctypes
+        known = " ".join(ctypes.FormatError(ERROR_APP_CONTROL).split()).rstrip(".。").strip()
+    except Exception:  # noqa: BLE001 - no ctypes, or no text: the error is re-raised unchanged
+        return False
+    return bool(known) and known in " ".join(str(error).split())
 
 
 def _is_pack_id(value):
@@ -305,7 +328,13 @@ def main(argv):
 
     main_py = str(api_dir / "main.py")
     sys.argv = [main_py, *rest]
-    runpy.run_path(main_py, run_name="__main__")
+    try:
+        runpy.run_path(main_py, run_name="__main__")
+    except (ImportError, OSError) as e:
+        if _is_app_control_block(e):
+            _fail(EXIT_APP_CONTROL, "Windows blocked a file of the AI engine (an application control policy such "
+                                    f"as Smart App Control). Repair cannot fix this. Original message: {e}")
+        raise
 
 
 if __name__ == "__main__":

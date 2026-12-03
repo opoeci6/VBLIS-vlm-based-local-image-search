@@ -66,6 +66,10 @@
     "no_manifest": "此版本不完整。请重新下载 VBLIS。",
     "pack_invalid": "已安装的 AI 引擎已损坏。请修复，或重试。",
     "backend_exited": "VBLIS 引擎已停止。请重试。",
+    "python_missing": "VBLIS 自带的 Python 已不在其文件夹中，可能被杀毒软件移除。请从隔离区恢复，或重新安装 VBLIS。",
+    "python_blocked": "Windows 不允许启动 VBLIS 自带的 Python，可能是安全软件或应用控制策略将其拦截。请在杀毒软件中允许 VBLIS 文件夹，然后重试。",
+    "app_control_blocked": "Windows（应用控制策略）拦截了 VBLIS AI 引擎的一个文件。重启和修复都无法解决此问题。",
+    "smart_app_control_on": "智能应用控制已开启。它会拦截没有代码签名的程序，且不能为单个应用设置例外，因此只有将其关闭，VBLIS 才能运行：Windows 安全中心 → 应用和浏览器控制 → 智能应用控制。在部分 Windows 11 版本中，关闭后只能通过重置 Windows 重新开启。",
     "generic": "出了点问题（错误 {{code}}）。",
     "retry": "重试"
   },

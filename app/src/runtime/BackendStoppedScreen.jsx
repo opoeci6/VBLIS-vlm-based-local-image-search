@@ -2,8 +2,10 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { RuntimeShell } from './RuntimeShell';
-import { formatExitCode } from './runtimeText';
+import { errorText, formatExitCode } from './runtimeText';
 import { errorClass, primaryButton, secondaryButton } from '../components/settings/serverUi';
+
+const APP_CONTROL_CODES = ['python_missing', 'python_blocked', 'app_control_blocked'];
 
 // Shown for the phase backend-exited: the engine process ended on its own. `state.exit` holds the exit code
 // and the last lines of the log. Repair is the emphasised button when the packs did not pass their check
@@ -12,6 +14,8 @@ export function BackendStoppedScreen({ state, api }) {
   const { t } = useTranslation('runtime');
   const [failed, setFailed] = useState(false);
   const packInvalid = state.error?.code === 'pack_invalid';
+  // Windows refused to start or load a file: Restart and Repair cannot help, so say what can
+  const blocked = APP_CONTROL_CODES.includes(state.error?.code);
   const exit = state.exit;
   const lines = Array.isArray(exit?.logTail) ? exit.logTail : [];
   const logRef = useRef(null);
@@ -42,6 +46,7 @@ export function BackendStoppedScreen({ state, api }) {
               <p className="text-sm text-neutral-600 dark:text-neutral-300">{t('stopped.exitCode', { code: formatExitCode(exit.code) })}</p>
             )}
             {packInvalid && <p className="text-sm text-amber-700 dark:text-amber-300">{t('stopped.repairHint')}</p>}
+            {blocked && <p className="text-sm text-amber-700 dark:text-amber-300" data-testid="runtime-blocked">{errorText(t, state.error, state)}</p>}
           </div>
         </div>
 

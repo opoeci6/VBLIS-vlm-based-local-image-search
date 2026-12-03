@@ -9,6 +9,7 @@ import { hashFile, removeTree, renameWithRetry, writeFileAtomic } from './fsutil
 import { PACK_DIR_PATTERN, PACK_MARKER, currentFile, packDirName, tempDirName, trashDirName } from './paths.js';
 import { variantPacks } from './manifest.js';
 import { isSafeRelativePosixPath } from './names.js';
+import { describeStartFailure, windowsStartReason } from './appControl.js';
 
 // ---- running the Python helper ------------------------------------------------------------
 
@@ -33,14 +34,20 @@ export function mapExtractFailure(errorLine, exitCode, stderrTail = '') {
 
 // Runs the helper, calls onLine(object) for every JSON line it prints. Resolves with the exit code,
 // the last error line and the end of stderr. Aborting kills the process and throws cancelled.
-export function runHelper({ spawn = nodeSpawn, python, args, cwd, signal, onLine }) {
+// A helper that cannot be started is python_missing (no such file) or python_blocked (Windows or security
+// software refused it); `startReason` asks Windows why (appControl.js), tests pass a fake.
+export function runHelper({ spawn = nodeSpawn, python, args, cwd, signal, onLine, startReason = windowsStartReason }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(cancelledError());
+    const startFailure = async (error) => {
+      const { code, detail } = await describeStartFailure({ python, error, probe: (options) => startReason(options) });
+      return new RuntimeError(code, detail);
+    };
     let child;
     try {
       child = spawn(python, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (error) {
-      return reject(new RuntimeError('io_error', `Could not start ${python}: ${error.message}`));
+      return startFailure(error).then(reject);
     }
     let buffer = '';
     let errorLine = null;
@@ -48,6 +55,7 @@ export function runHelper({ spawn = nodeSpawn, python, args, cwd, signal, onLine
     let settled = false;
     let aborted = false;
     let killTimer = null;
+    let startFailed = false;
     const finish = (fn, value) => {
       if (settled) return;
       settled = true;
@@ -90,8 +98,12 @@ export function runHelper({ spawn = nodeSpawn, python, args, cwd, signal, onLine
     child.stderr?.on('data', (chunk) => {
       stderrTail = (stderrTail + chunk).slice(-2000);
     });
-    child.on('error', (error) => finish(reject, new RuntimeError('io_error', `Could not start ${python}: ${error.message}`)));
+    child.on('error', (error) => {
+      startFailed = true; // 'close' follows the error; the answer is the failure, not an exit code
+      startFailure(error).then((problem) => finish(reject, problem));
+    });
     child.on('close', (code) => {
+      if (startFailed) return;
       if (buffer) handleLine(buffer);
       if (aborted) return finish(reject, cancelledError());
       finish(resolve, { code, errorLine, stderrTail });
@@ -106,7 +118,7 @@ export function runHelper({ spawn = nodeSpawn, python, args, cwd, signal, onLine
  * <kind>-<id>. An older folder of that name (damaged, being repaired) is moved to .trash first.
  * onProgress({bytes, files}). Throws RuntimeError.
  */
-export async function extractPack({ spawn, python, script, runtimeDir, pack, partPaths, signal, onProgress, sleep }) {
+export async function extractPack({ spawn, python, script, runtimeDir, pack, partPaths, signal, onProgress, sleep, startReason }) {
   const temp = path.join(runtimeDir, tempDirName(pack.id));
   const final = path.join(runtimeDir, packDirName(pack.kind, pack.id));
   try {
@@ -134,6 +146,7 @@ export async function extractPack({ spawn, python, script, runtimeDir, pack, par
       args,
       cwd: path.dirname(script),
       signal,
+      startReason,
       onLine: (line) => {
         if (line.phase === 'done') done = true;
         if (line.phase === 'extract' || line.phase === 'done') onProgress?.({ bytes: line.bytes ?? 0, files: line.files ?? 0 });
@@ -169,7 +182,7 @@ async function replaceDir(from, to, runtimeDir, sleep) {
 // ---- verification (Repair) --------------------------------------------------------------------
 
 // Runs `verify` on an installed pack. Resolves {ok, problem, missing, changed, extra}.
-export async function verifyPack({ spawn, python, script, packDir, pack, signal, onProgress }) {
+export async function verifyPack({ spawn, python, script, packDir, pack, signal, onProgress, startReason }) {
   let report = null;
   const result = await runHelper({
     spawn,
@@ -177,6 +190,7 @@ export async function verifyPack({ spawn, python, script, packDir, pack, signal,
     args: ['-I', '-B', '-u', script, 'verify', '--dir', packDir, '--expect-id', pack.id, '--expect-kind', pack.kind],
     cwd: path.dirname(script),
     signal,
+    startReason,
     onLine: (line) => {
       if (line.phase === 'verify') report = line;
       else if (line.phase === 'verifying') onProgress?.({ bytes: line.bytes ?? 0, files: line.files ?? 0 });
