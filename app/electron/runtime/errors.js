@@ -13,6 +13,9 @@ export const ERROR_CODES = [
   'no_manifest',
   'pack_invalid',
   'backend_exited',
+  'python_missing',
+  'python_blocked',
+  'app_control_blocked',
 ];
 
 export class RuntimeError extends Error {

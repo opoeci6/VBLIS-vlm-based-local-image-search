@@ -34,7 +34,8 @@ import {
   verifyPack,
   writeCurrent,
 } from './install.js';
-import { EXIT_PACK_INVALID, buildBackendEnv, createBackend, runtimeLaunchSpec } from './backend.js';
+import { EXIT_APP_CONTROL, EXIT_PACK_INVALID, buildBackendEnv, createBackend, runtimeLaunchSpec } from './backend.js';
+import { smartAppControlState, windowsStartReason } from './appControl.js';
 import { effectiveBaseUrl, parseSourceChoice, readRuntimeSettings, writeRuntimeSettings } from './source.js';
 import { directorySize, freeBytes, pathExists } from './fsutil.js';
 
@@ -76,6 +77,8 @@ export function createRuntimeManager(options) {
     backoffMs,
     progressIntervalMs,
     sleep,
+    startReason = windowsStartReason, // why Windows refused to start the bundled Python (tests replace it)
+    getSmartAppControl = () => smartAppControlState({ execFile }), // 'on' | 'off' | 'evaluation' | null
     console: logger = console,
   } = options;
 
@@ -173,8 +176,22 @@ export function createRuntimeManager(options) {
     emit({ throttle });
   }
 
+  // Errors that Smart App Control can cause: the screen says more when it is on (it cannot be allowed per app)
+  const APP_CONTROL_CODES = new Set(['python_blocked', 'app_control_blocked']);
+
   const setError = (code, detail) => {
-    s.error = { code, detail: detail ?? '' };
+    const error = { code, detail: detail ?? '' };
+    s.error = error;
+    if (APP_CONTROL_CODES.has(code)) {
+      Promise.resolve()
+        .then(getSmartAppControl)
+        .then((state) => {
+          if (!state || shuttingDown || s.error !== error) return;
+          s.error = { ...error, smartAppControl: state };
+          emit();
+        })
+        .catch(() => {});
+    }
   };
 
   async function refreshInstalled() {
@@ -207,6 +224,7 @@ export function createRuntimeManager(options) {
     logDir: dataDir ? logsDir(dataDir) : null,
     console: logger,
     onExit: handleBackendExit,
+    startReason,
   });
 
   function handleBackendExit(info) {
@@ -227,7 +245,11 @@ export function createRuntimeManager(options) {
     const info = s.exitDetail ?? { code: s.exit?.code ?? null };
     s.phase = 'backend-exited';
     s.progress = null;
-    if (info.code === EXIT_PACK_INVALID) {
+    if (info.code === EXIT_APP_CONTROL) {
+      setError('app_control_blocked', 'Windows blocked a file of the AI engine (an application control policy).');
+    } else if (info.errorCode) {
+      setError(info.errorCode, info.error);
+    } else if (info.code === EXIT_PACK_INVALID) {
       setError('pack_invalid', 'A runtime pack is missing or does not match. Repair can fetch it again.');
     } else {
       setError('backend_exited', info.error ?? `The backend exited with code ${info.code}${info.signal ? ` (${info.signal})` : ''}.`);
@@ -456,6 +478,7 @@ export function createRuntimeManager(options) {
             partPaths: pack.parts.map((part) => sources.get(part.name)),
             signal,
             sleep,
+            startReason,
             onProgress: ({ bytes }) => {
               const done = finishedBytes + Math.min(bytes, pack.unpackedBytes);
               meter.sample(done);
@@ -564,7 +587,8 @@ export function createRuntimeManager(options) {
         setProgress({ bytesDone: finishedBytes, bytesTotal: total, speedBps: 0, etaSeconds: null, step: 'extract', packKind: pack.kind }, { throttle: false });
         const packDir = path.join(runtimeDir, packDirName(pack.kind, pack.id));
         // A pack that is not there is damaged. A check that could not run says nothing about the pack:
-        // verifyPack throws io_error then, and the job fails instead of downloading gigabytes again.
+        // verifyPack throws then (io_error, or python_blocked / python_missing when Python can't start), and the
+        // job fails instead of downloading gigabytes again.
         let ok = false;
         if (await pathExists(packDir)) {
           const report = await verifyPack({
@@ -574,6 +598,7 @@ export function createRuntimeManager(options) {
             packDir,
             pack,
             signal,
+            startReason,
             onProgress: ({ bytes }) => setProgress({ bytesDone: finishedBytes + Math.min(bytes, pack.unpackedBytes) }),
           });
           ok = report.ok;
@@ -620,7 +645,7 @@ export function createRuntimeManager(options) {
         return;
       }
       if (!fs.existsSync(config.pythonPath)) {
-        setError('io_error', `The bundled Python is missing: ${config.pythonPath}`);
+        setError('python_missing', `The bundled Python is missing: ${config.pythonPath}`);
         s.phase = 'error';
         emit();
         return;

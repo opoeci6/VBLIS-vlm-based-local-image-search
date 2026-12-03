@@ -179,6 +179,9 @@ describe('RuntimeSetupScreen', () => {
       ['cancelled', 'The download was cancelled.'],
       ['pack_invalid', 'The installed AI engine is damaged.'],
       ['backend_exited', 'The VBLIS engine stopped.'],
+      ['python_missing', "VBLIS's Python is missing from its folder."],
+      ['python_blocked', "Windows would not start VBLIS's Python."],
+      ['app_control_blocked', "Windows blocked a file of VBLIS's AI engine"],
       ['something_new', 'Something went wrong (error something_new).'],
     ];
 
@@ -189,6 +192,20 @@ describe('RuntimeSetupScreen', () => {
       expect(api.retry).toHaveBeenCalledTimes(1);
       // The cards stay, so another variant can be chosen.
       expect(variantCards()).toHaveLength(3);
+    });
+
+    it('adds the Smart App Control sentence to python_blocked when it is on, and nothing otherwise', () => {
+      renderScreen({ phase: 'error', target: 'cpu', error: { code: 'python_blocked', detail: 'Could not start python.exe: spawn UNKNOWN', smartAppControl: 'on' } });
+      const text = screen.getByTestId('runtime-error').textContent;
+      expect(text).toContain("Windows would not start VBLIS's Python.");
+      expect(text).toContain('Smart App Control is on.');
+      expect(text).toContain('Could not start python.exe: spawn UNKNOWN');
+      cleanup();
+      for (const smartAppControl of ['evaluation', 'off', undefined]) {
+        renderScreen({ phase: 'error', target: 'cpu', error: { code: 'python_blocked', detail: '', smartAppControl } });
+        expect(screen.getByTestId('runtime-error').textContent).not.toContain('Smart App Control');
+        cleanup();
+      }
     });
 
     it('shows the space needed, and the free space, for a full disk', () => {
