@@ -1,6 +1,7 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import path from 'node:path';
+import { EventEmitter } from 'node:events';
 import { spawn as nodeSpawn } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -131,12 +132,13 @@ describe('extractPack', () => {
     expect(fs.readdirSync(runtime)).toEqual([]);
   });
 
-  it('reports a Python that can not start as io_error', async () => {
+  it('reports a Python that can not start as python_blocked, and a missing one as python_missing (not io_error)', async () => {
     const spawn = () => {
       throw new Error('boom');
     };
-    await expect(extract(cpuBase, { spawn })).rejects.toMatchObject({ code: 'io_error' });
-    await expect(extract(cpuBase, { python: path.join(root, 'no-such-python.exe'), spawn: (...args) => nodeSpawn(...args) })).rejects.toMatchObject({ code: 'io_error' });
+    const startReason = async () => null;
+    await expect(extract(cpuBase, { spawn, startReason })).rejects.toMatchObject({ code: 'python_blocked' });
+    await expect(extract(cpuBase, { python: path.join(root, 'no-such-python.exe'), spawn: (...args) => nodeSpawn(...args), startReason })).rejects.toMatchObject({ code: 'python_missing' });
     expect(fs.readdirSync(runtime)).toEqual([]);
   });
 
@@ -200,6 +202,42 @@ describe('runHelper', () => {
     expect(lines).toEqual([{ phase: 'a', n: 1 }, { error: 'x', detail: 'd' }]);
     expect(ok).toMatchObject({ code: 0, errorLine: { error: 'x' } });
   });
+
+  const failingSpawn = (code, { sync = false } = {}) => () => {
+    const error = Object.assign(new Error(`spawn ${code}`), { code });
+    if (sync) throw error;
+    const child = new EventEmitter();
+    queueMicrotask(() => {
+      child.emit('error', error);
+      child.emit('close', -4094); // node closes the child after the error as well
+    });
+    return Object.assign(child, { stdout: null, stderr: null });
+  };
+
+  it('reports a missing helper Python as python_missing, without asking Windows', async () => {
+    const startReason = vi.fn(async () => 'never');
+    await expect(runHelper({ spawn: failingSpawn('ENOENT'), python: 'D:\\py\\python.exe', args: [], startReason })).rejects.toMatchObject({
+      code: 'python_missing',
+      detail: 'Could not start D:\\py\\python.exe: spawn ENOENT',
+    });
+    expect(startReason).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('reports a Python that Windows refuses to start as python_blocked, with the reason (spawn throws: %s)', async (sync) => {
+    const startReason = vi.fn(async () => 'An Application Control policy has blocked this file.');
+    await expect(runHelper({ spawn: failingSpawn('UNKNOWN', { sync }), python: 'D:\\py\\python.exe', args: [], startReason })).rejects.toMatchObject({
+      code: 'python_blocked',
+      detail: 'Could not start D:\\py\\python.exe: spawn UNKNOWN Windows said: An Application Control policy has blocked this file.',
+    });
+    expect(startReason).toHaveBeenCalledWith({ python: 'D:\\py\\python.exe' });
+  });
+
+  it('gives python_blocked without a reason when Windows has none', async () => {
+    await expect(runHelper({ spawn: failingSpawn('EACCES'), python: 'p.exe', args: [], startReason: async () => null })).rejects.toMatchObject({
+      code: 'python_blocked',
+      detail: 'Could not start p.exe: spawn EACCES',
+    });
+  });
 });
 
 describe('verifyPack', () => {
@@ -223,8 +261,9 @@ describe('verifyPack', () => {
     const noStart = () => {
       throw new Error('boom');
     };
-    await expect(verifyPack({ spawn: noStart, python: 'p', script, packDir, pack: cpuBase })).rejects.toMatchObject({ code: 'io_error' });
-    await expect(verifyPack({ spawn: nodeSpawn, python: path.join(root, 'no-such.exe'), script, packDir, pack: cpuBase })).rejects.toMatchObject({ code: 'io_error' });
+    const startReason = async () => null;
+    await expect(verifyPack({ spawn: noStart, python: 'p', script, packDir, pack: cpuBase, startReason })).rejects.toMatchObject({ code: 'python_blocked' });
+    await expect(verifyPack({ spawn: nodeSpawn, python: path.join(root, 'no-such.exe'), script, packDir, pack: cpuBase, startReason })).rejects.toMatchObject({ code: 'python_missing' });
   });
 });
 

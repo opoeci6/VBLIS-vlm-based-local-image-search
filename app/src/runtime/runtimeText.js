@@ -61,6 +61,9 @@ export const reasonText = (t, recommended) => {
   }
 };
 
+// Smart App Control has no exception for a single app: when the main process found it on, the message says so
+const withSmartAppControl = (t, error, text) => (error?.smartAppControl === 'on' ? `${text} ${t('runtime:errors.smart_app_control_on')}` : text);
+
 // The plain-language message of an error code. `state` supplies the numbers for a full disk: what the target
 // variant needs while it downloads and unpacks, and what is free.
 export const errorText = (t, error, state) => {
@@ -84,6 +87,9 @@ export const errorText = (t, error, state) => {
     case 'no_manifest': return t('runtime:errors.no_manifest');
     case 'pack_invalid': return t('runtime:errors.pack_invalid');
     case 'backend_exited': return t('runtime:errors.backend_exited');
+    case 'python_missing': return t('runtime:errors.python_missing');
+    case 'python_blocked': return withSmartAppControl(t, error, t('runtime:errors.python_blocked'));
+    case 'app_control_blocked': return withSmartAppControl(t, error, t('runtime:errors.app_control_blocked'));
     default: return t('runtime:errors.generic', { code: error?.code ?? '' });
   }
 };

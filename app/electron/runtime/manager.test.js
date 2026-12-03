@@ -77,6 +77,8 @@ async function create({ server, config = {}, ...extra } = {}) {
     sleep: noSleep,
     console: quiet,
     pickFiles: async () => null,
+    startReason: async () => null,
+    getSmartAppControl: async () => null,
     ...extra,
   });
   managers.push(manager);
@@ -192,7 +194,7 @@ describe('start', () => {
   it('refuses a bundled Python that is not there', async () => {
     const { manager } = await create({ config: { pythonPath: path.join(root, 'no-python.exe') } });
     await manager.start();
-    expect(manager.getState()).toMatchObject({ phase: 'error', error: { code: 'io_error' } });
+    expect(manager.getState()).toMatchObject({ phase: 'error', error: { code: 'python_missing' } });
   });
 
   it('removes .tmp and .trash leftovers at start', async () => {
@@ -461,6 +463,58 @@ describe('the backend exits', () => {
     expect(manager.getState()).toMatchObject({ phase: 'running', error: null, exit: null, backendRunning: true });
   });
 
+  it('reports exit code 4 as app_control_blocked: Windows blocked a file of the engine', async () => {
+    fake.backendMode = 'exit:4';
+    const { manager } = await installCpu();
+    await waitFor(() => manager.getState().phase === 'backend-exited');
+    expect(manager.getState()).toMatchObject({ error: { code: 'app_control_blocked' }, exit: { code: 4 }, backendRunning: false });
+    expect(manager.getState().error.smartAppControl).toBeUndefined();
+  });
+
+  it('adds what Smart App Control says to the error, and tells the window again when it arrives', async () => {
+    fake.backendMode = 'exit:4';
+    let answer;
+    const getSmartAppControl = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    const { manager, states } = await installCpu({ getSmartAppControl });
+    await waitFor(() => manager.getState().phase === 'backend-exited');
+    expect(getSmartAppControl).toHaveBeenCalledTimes(1);
+    expect(manager.getState().error).toEqual({ code: 'app_control_blocked', detail: expect.any(String) });
+    const before = states.length;
+    answer('on');
+    await waitFor(() => manager.getState().error?.smartAppControl === 'on');
+    expect(states.length).toBeGreaterThan(before);
+    expect(manager.getState()).toMatchObject({ phase: 'backend-exited', error: { code: 'app_control_blocked', smartAppControl: 'on' } });
+  });
+
+  it('does not ask about Smart App Control for other exit codes', async () => {
+    fake.backendMode = 'exit:1';
+    const getSmartAppControl = vi.fn(async () => 'on');
+    const { manager } = await installCpu({ getSmartAppControl });
+    await waitFor(() => manager.getState().phase === 'backend-exited');
+    expect(getSmartAppControl).not.toHaveBeenCalled();
+    expect(manager.getState().error).toEqual({ code: 'backend_exited', detail: expect.any(String) });
+  });
+
+  it('reports a backend that could not be started with the code of the failure', async () => {
+    const { manager } = await installCpu();
+    await waitFor(() => fs.existsSync(path.join(dataDir, 'backend-env.json')));
+    manager.shutdown();
+    await waitFor(() => !manager.isBackendRunning());
+    // the packs are installed: a second manager starts the backend at once, and Windows refuses it
+    const blocked = await create({
+      getSmartAppControl: async () => 'on',
+      startReason: async () => 'An Application Control policy has blocked this file.',
+      spawn: () => {
+        throw Object.assign(new Error('spawn UNKNOWN'), { code: 'UNKNOWN' });
+      },
+    });
+    await blocked.manager.start();
+    await waitFor(() => blocked.manager.getState().error?.smartAppControl === 'on');
+    const state = blocked.manager.getState();
+    expect(state).toMatchObject({ phase: 'backend-exited', backendRunning: false, error: { code: 'python_blocked', smartAppControl: 'on' } });
+    expect(state.error.detail).toContain('spawn UNKNOWN Windows said: An Application Control policy has blocked this file.');
+  });
+
   it('does not call a stop or a quit a crash', async () => {
     const { manager, states } = await installCpu();
     await manager.restartBackend();
@@ -468,6 +522,33 @@ describe('the backend exits', () => {
     manager.shutdown();
     await waitFor(() => !manager.isBackendRunning());
     expect(phases(states)).not.toContain('backend-exited');
+  });
+});
+
+describe('the helper Python cannot be started during the install', () => {
+  it('shows python_blocked (not io_error) with the Smart App Control state, and Retry installs again', async () => {
+    const server = await withServer();
+    let refuse = true;
+    const { manager } = await create({
+      server,
+      getSmartAppControl: async () => 'on',
+      startReason: async () => 'An Application Control policy has blocked this file.',
+      spawn: (command, args, options) => {
+        if (refuse) throw Object.assign(new Error('spawn UNKNOWN'), { code: 'UNKNOWN' });
+        return fake.spawn(command, args, options);
+      },
+    });
+    await manager.start();
+    await manager.install('cpu');
+    await idle(manager);
+    await waitFor(() => manager.getState().error?.smartAppControl === 'on');
+    expect(manager.getState()).toMatchObject({ phase: 'error', error: { code: 'python_blocked', smartAppControl: 'on' } });
+    expect(manager.getState().error.detail).toContain('Could not start');
+    expect(manager.getState().error.detail).toContain('Windows said: An Application Control policy has blocked this file.');
+    refuse = false;
+    await manager.retry();
+    await idle(manager);
+    expect(manager.getState()).toMatchObject({ phase: 'running', error: null });
   });
 });
 

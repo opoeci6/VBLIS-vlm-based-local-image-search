@@ -139,6 +139,48 @@ describe('createBackend', () => {
     return proc;
   }
 
+  it.each([
+    ['an error event', false],
+    ['a spawn that throws', true],
+  ])('reports a Python that Windows refuses to start with an errorCode and the reason (%s)', async (_name, sync) => {
+    const error = Object.assign(new Error('spawn UNKNOWN'), { code: 'UNKNOWN' });
+    const proc = scriptedProcess();
+    const exits = [];
+    const startReason = vi.fn(async () => 'An Application Control policy has blocked this file.');
+    const backend = createBackend({
+      console: quiet,
+      startReason,
+      spawn: () => {
+        if (sync) throw error;
+        queueMicrotask(() => proc.emit('error', error));
+        return proc;
+      },
+      onExit: (info) => exits.push(info),
+    });
+    backend.start({ command: 'D:\\py\\python.exe', args: [], cwd: dir, env: {} });
+    await waitFor(() => exits.length > 0);
+    const detail = 'Could not start D:\\py\\python.exe: spawn UNKNOWN Windows said: An Application Control policy has blocked this file.';
+    expect(exits).toEqual([{ code: null, signal: null, error: detail, errorCode: 'python_blocked', logTail: [detail] }]);
+    expect(startReason).toHaveBeenCalledWith({ python: 'D:\\py\\python.exe' });
+  });
+
+  it('reports a missing Python as python_missing', async () => {
+    const proc = scriptedProcess();
+    const exits = [];
+    const backend = createBackend({
+      console: quiet,
+      startReason: async () => 'never asked',
+      spawn: () => {
+        queueMicrotask(() => proc.emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' })));
+        return proc;
+      },
+      onExit: (info) => exits.push(info),
+    });
+    backend.start({ command: 'p.exe', args: [], cwd: dir, env: {} });
+    await waitFor(() => exits.length > 0);
+    expect(exits[0]).toMatchObject({ errorCode: 'python_missing', error: 'Could not start p.exe: spawn ENOENT' });
+  });
+
   it('keeps a character that arrives in two chunks whole, in the tail and in the log file', async () => {
     const proc = scriptedProcess();
     const logDir = path.join(dir, 'logs');
