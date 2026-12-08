@@ -297,6 +297,7 @@ def run_index_command(args) -> int:
 
     import index_export
     import paths
+    from character_store import CharacterStore
     from folder_registry import FolderRegistry
     from media_registry import MediaRegistry
     from model_list import AVAILABLE_MODELS
@@ -314,14 +315,19 @@ def run_index_command(args) -> int:
             raise index_export.ExportError(f"There is no index in {paths.DATA_ROOT} yet.", "no_index")
         client = chromadb.PersistentClient(path=str(paths.CHROMA_DIR))
         registry = MediaRegistry(paths.DATA_DIR / "media_registry.sqlite3")
+        # What the user made for the character search goes along (the store is opened only when its file exists)
+        user_store = CharacterStore(paths.DATA_DIR / index_export.CHARACTER_STORE_FILE)
         try:
             result = index_export.export_index(
                 client, index_export.collection_name_for(model_id), model_id, registry,
                 FolderRegistry(paths.DATA_DIR, paths.CACHE_DIR), paths.IMAGE_CACHE_DIR, paths.VIDEO_CACHE_DIR,
                 out_path, thumbnails=args.thumbnails, rotation_for=index_export.registry_rotation_for(registry),
                 progress=lambda done, total, label: print(f"{label}: {done:,} / {total:,}", flush=True),
+                characters=index_export.character_sources(user_store, paths.CACHE_DIR,
+                                                          index_export.character_switch_on()),
             )
         finally:
+            user_store.close()
             registry.close()
     except index_export.ExportError as e:
         print(str(e), file=sys.stderr)
@@ -335,6 +341,9 @@ def run_index_command(args) -> int:
     print(f"{index_export.summary(result)} in {result.seconds:g} s.")
     print(f"  {result.images:,} images, {result.video_frames:,} video frames, {result.registry_rows:,} media "
           f"details, {result.image_thumbnails:,} image and {result.video_thumbnails:,} video thumbnails.")
+    if result.character_rows or result.character_features:
+        print(f"  Characters: {result.character_rows:,} of your own settings and corrections, "
+              f"{result.character_features:,} descriptions.")
     return 0
 
 
@@ -375,6 +384,9 @@ def _run_import(args) -> int:
             print(f"    {example}")
     print(f"  Media details: {result.registry_rows:,} files. Thumbnails: {result.image_thumbnails:,} "
           f"pictures, {result.video_thumbnails:,} video frames.")
+    if result.character_rows or result.character_features:
+        print(f"  Characters: {result.character_rows:,} of your settings and corrections added, "
+              f"{result.character_features:,} descriptions.")
     if not result.model_present:
         print(f"  The model {result.model_id} isn't downloaded here yet: start the server, sign in as an owner "
               "and download it in Settings.")

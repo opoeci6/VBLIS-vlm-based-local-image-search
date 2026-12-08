@@ -38,6 +38,9 @@ import { HttpWarningBanner } from './components/status/HttpWarningBanner';
 import { apiFetch } from './utils/api';
 import { useSession } from './session/sessionContext';
 import { ReplicaContext, useReplicaInfo } from './session/replicaContext';
+import { CharactersReadyContext } from './session/charactersContext';
+import { toCharacterEntry } from './utils/characterNames';
+import { charactersKey } from './utils/searchFilters';
 import { isReadOnlyRefusal, readOnlyMessage, readRefusalBody } from './utils/replica';
 
 function App() {
@@ -62,6 +65,8 @@ function App() {
   // derived once here, handed to the hooks below and, through the context, to the components that hide actions.
   const replicaInfo = useReplicaInfo(status);
   const { readOnly, replica } = replicaInfo;
+  // Finding anime characters is on and ready: the search box, the filters and the full-size view only show it then.
+  const charactersReady = status.characters_ready === true;
   // Stable so the memoized results modal does not re-render on unrelated App commits.
   const setSelectedVideoGroup = useCallback((group) => {
     setSelectedVideoPath(group ? group.path : null);
@@ -91,13 +96,18 @@ function App() {
     setToast,
     activeTaskId: queue.activeTask?.id ?? null,
     scanActive: mediaInfoScanActive,
-    readOnly
+    readOnly,
+    charactersReady
   });
   const {
     chips: filterChips,
     clearAll: clearFilters,
     requestFilters,
     activeCount: activeFilterCount,
+    characters,
+    addCharacter,
+    removeCharacter,
+    clearCharacters,
     detailsFilterActive,
     missingDetails,
     readDetailsNow
@@ -127,6 +137,7 @@ function App() {
     expandVideo,
     expandingVideoPath,
     canExpandVideos,
+    setResultCharacters,
     browseSort,
     setBrowseSort,
     isBrowsing,
@@ -136,6 +147,7 @@ function App() {
     sentinelRef,
     sentinelTerminalRef,
     handleSearch,
+    searchWith,
     handleImageDrop,
     handleCloseSearchResults,
     handleClearImageSearch,
@@ -148,6 +160,66 @@ function App() {
     onClose: handleSearchResultsClosed,
     filters: requestFilters
   });
+  // The characters of the search box. Each of these starts its search with the filters the change leads to, because the
+  // state that holds them has not rendered yet (useMediaSearch.searchWith); the filters change that follows is not
+  // answered by a second request.
+  // After Enter took an exact name for a character: { character, text, key }, the line under the box that offers the
+  // words search instead. It is shown only while the chips are those of that moment, and goes with the next search.
+  const [exactNotice, setExactNotice] = useState(null);
+  const latestSearch = useRef(null);
+  latestSearch.current = { query, isBrowsing, exactNotice };
+  const pickCharacter = useCallback((character) => {
+    setExactNotice(null);
+    const { filters, status: pickStatus } = addCharacter(character);
+    if (pickStatus !== 'full') searchWith('', filters);
+  }, [addCharacter, searchWith]);
+  const pickExactCharacter = useCallback((character, text) => {
+    const { filters, key, status: pickStatus } = addCharacter(character);
+    if (pickStatus === 'full') {
+      // No room for another chip: the words search, within the characters already there.
+      setExactNotice(null);
+      searchWith(text, filters);
+      return;
+    }
+    searchWith('', filters);
+    setExactNotice({ character: toCharacterEntry(character), text, key });
+  }, [addCharacter, searchWith]);
+  const searchAsWords = useCallback(() => {
+    const notice = latestSearch.current.exactNotice;
+    if (!notice) return;
+    setExactNotice(null);
+    searchWith(notice.text, removeCharacter(notice.character.id).filters);
+  }, [removeCharacter, searchWith]);
+  // The last chip of a library shown only for it goes back to the start page; any other removal re-runs the search.
+  const removeCharacterChip = useCallback((id) => {
+    const { filters, changed } = removeCharacter(id);
+    const { query: typed, isBrowsing: browsing } = latestSearch.current;
+    if (changed && filters === null && browsing && !typed.trim()) handleCloseSearchResults();
+  }, [removeCharacter, handleCloseSearchResults]);
+  // The x of the search box: text, chips and results; the other filters stay.
+  const clearSearchBox = useCallback(() => {
+    setExactNotice(null);
+    clearCharacters();
+    handleCloseSearchResults();
+  }, [clearCharacters, handleCloseSearchResults]);
+  // From the full-size view: the library with that character only.
+  const showCharacter = useCallback((character) => {
+    setSelectedImage(null);
+    setSelectedVideoPath(null);
+    setExactNotice(null);
+    clearCharacters();
+    searchWith('', addCharacter(character).filters);
+  }, [clearCharacters, addCharacter, searchWith]);
+  const handleSearchSubmit = (event) => {
+    setExactNotice(null);
+    return handleSearch(event);
+  };
+  const handleImageSearch = (file) => {
+    setExactNotice(null);
+    return handleImageDrop(file);
+  };
+  const characterNotice = exactNotice && hasSearched && exactNotice.key === charactersKey(characters) ? exactNotice : null;
+
   // The media details scan just finished: files that date, orientation and resolution filters used
   // to skip may match now, so show the new results without the user touching the filters.
   const wasScanActive = useRef(mediaInfoScanActive);
@@ -206,7 +278,7 @@ function App() {
     enabled: Boolean(models.active_model),
     setToast,
     onFolders: queue.enqueueFolderIndexing,
-    onImage: handleImageDrop,
+    onImage: handleImageSearch,
     readOnly,
     onBrowserFolders: openFolderPickerForDrop
   });
@@ -386,7 +458,7 @@ function App() {
       <FolderContentsModal showFolderContents={showFolderContents} browsingFolder={browsingFolder} folderContents={folderContents} isFetchingFolderContents={isFetchingFolderContents} isCleaningGhostRecords={isCleaningGhostRecords} setIsCleaningGhostRecords={setIsCleaningGhostRecords} folderVisibleLimit={folderVisibleLimit} setFolderVisibleLimit={setFolderVisibleLimit} handleCloseFolderContents={handleCloseFolderContents} handleReindexFolder={handleReindexFolder} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} />
 
       {/* Header */}
-      <AppHeader models={models} openSettings={openSettings} queue={queue} uiTheme={uiTheme} handleSearch={handleSearch} isSearching={isSearching} searchInputRef={searchInputRef} query={query} setQuery={setQuery} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} hasSearchResults={results.length > 0 || hasSearched} onClearSearch={handleCloseSearchResults} onPickImage={handleImageDrop} theme={theme} setTheme={setTheme} setUiTheme={setUiTheme} />
+      <AppHeader models={models} openSettings={openSettings} queue={queue} uiTheme={uiTheme} handleSearch={handleSearchSubmit} isSearching={isSearching} searchInputRef={searchInputRef} query={query} setQuery={setQuery} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} hasSearchResults={results.length > 0 || hasSearched} onClearSearch={clearSearchBox} onPickImage={handleImageSearch} characters={characters} onPickCharacter={pickCharacter} onExactCharacter={pickExactCharacter} onRemoveCharacter={removeCharacterChip} characterNotice={characterNotice} onSearchAsWords={searchAsWords} theme={theme} setTheme={setTheme} setUiTheme={setUiTheme} />
 
       {/* A browser on plain HTTP: its password and pictures are readable on the network */}
       <HttpWarningBanner />
@@ -408,7 +480,7 @@ function App() {
       <VideoGroupModal selectedVideoGroup={selectedVideoGroup} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} onFindMoreFrames={expandVideo} isFindingMoreFrames={Boolean(selectedVideoPath) && expandingVideoPath === selectedVideoPath} canFindMoreFrames={canExpandVideos} />
 
       {/* Lightbox Modal */}
-      <MediaLightbox selectedImage={selectedImage} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} navItems={lightboxItems} />
+      <MediaLightbox selectedImage={selectedImage} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} navItems={lightboxItems} onShowCharacter={showCharacter} onCharactersChanged={setResultCharacters} />
 
       {/* Global toast notification system */}
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
@@ -456,7 +528,7 @@ function App() {
         <SearchResultsGrid results={results} uiTheme={uiTheme} videoGroups={videoGroups} visibleVideoGroups={visibleVideoGroups} onShowMoreVideos={showMoreVideos} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelRef={sentinelRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
 
         {/* Terminal Modal Console for Terminal theme */}
-        <TerminalResultsModal showSearchResults={showSearchResults} results={results} uiTheme={uiTheme} handleCloseSearchResults={handleCloseSearchResults} imageSearchContext={imageSearchContext} query={query} videoGroups={videoGroups} visibleVideoGroups={visibleVideoGroups} onShowMoreVideos={showMoreVideos} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelTerminalRef={sentinelTerminalRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} filterChips={filterChips} onClearFilters={clearFilters} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
+        <TerminalResultsModal showSearchResults={showSearchResults} results={results} uiTheme={uiTheme} handleCloseSearchResults={handleCloseSearchResults} imageSearchContext={imageSearchContext} query={query} videoGroups={videoGroups} visibleVideoGroups={visibleVideoGroups} onShowMoreVideos={showMoreVideos} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelTerminalRef={sentinelTerminalRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} filterChips={filterChips} characters={characters} onRemoveCharacter={removeCharacterChip} characterNotice={characterNotice} onSearchAsWords={searchAsWords} onClearFilters={clearFilters} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
       </main>
 
       {/* Background Task Queue Drawer (owner only: a viewer has no queue) */}
@@ -497,8 +569,13 @@ function App() {
     </div>
   );
 
-  // The components below read whether the library is a read-only copy from here (useReplica)
-  return <ReplicaContext.Provider value={replicaInfo}>{content}</ReplicaContext.Provider>;
+  // The components below read whether the library is a read-only copy from here (useReplica), and whether finding
+  // anime characters is ready (useCharactersReady)
+  return (
+    <ReplicaContext.Provider value={replicaInfo}>
+      <CharactersReadyContext.Provider value={charactersReady}>{content}</CharactersReadyContext.Provider>
+    </ReplicaContext.Provider>
+  );
 }
 
 export default App;

@@ -13,9 +13,9 @@ import ratelimit
 import replica
 import security
 from network_gate import OWNER_ROUTE, PUBLIC, VIEWER_ROUTE, NetworkGate
-from routers import auth, fs, indexing, media, models, original, queue, search, server_settings, settings
+from routers import auth, characters, fs, indexing, media, models, original, queue, search, server_settings, settings
 
-SHARED_ROUTERS = (settings, search, indexing, queue, models, media)
+SHARED_ROUTERS = (settings, search, indexing, queue, models, media, characters)
 NETWORK_ROUTERS = (auth, fs, original, server_settings)
 
 _VIEWER_IMAGE_SEARCH = VIEWER_ROUTE + ":image_search"
@@ -78,6 +78,19 @@ ROUTE_TABLE = {
     ("GET", "/image/cache/stats"): OWNER_ROUTE,
     ("POST", "/image/cache/clear"): OWNER_ROUTE,
     ("POST", "/video/thumbnails/regenerate"): OWNER_ROUTE,
+    # The owner: anime characters (the suggestions under the search box are for viewers too)
+    ("GET", "/characters/status"): OWNER_ROUTE,
+    ("POST", "/characters/enabled"): OWNER_ROUTE,
+    ("POST", "/characters/download"): OWNER_ROUTE,
+    ("POST", "/characters/download/cancel"): OWNER_ROUTE,
+    ("POST", "/characters/remove"): OWNER_ROUTE,
+    ("POST", "/characters/tag"): OWNER_ROUTE,
+    ("GET", "/characters/suggest"): VIEWER_ROUTE,
+    ("POST", "/characters/fix"): OWNER_ROUTE,
+    ("POST", "/characters/own"): OWNER_ROUTE,
+    ("PATCH", "/characters/own/{character_id}"): OWNER_ROUTE,
+    ("POST", "/characters/own/{character_id}/delete"): OWNER_ROUTE,
+    ("POST", "/characters/{character_id}/names"): OWNER_ROUTE,
     # The owner: server settings and accounts
     ("GET", "/server/settings"): OWNER_ROUTE,
     ("GET", "/server/accounts"): OWNER_ROUTE,

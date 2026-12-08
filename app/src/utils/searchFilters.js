@@ -191,8 +191,13 @@ export function buildRequestFilters(state) {
   if (state.minMegapixels) filters.min_megapixels = state.minMegapixels;
   if (state.duplicates?.length > 0) filters.duplicates = inCanonicalOrder(state.duplicates, DUPLICATE_KINDS);
   if (state.places?.length > 0) filters.places = state.places.map(entry => entry.id).sort();
+  if (state.characters?.length > 0) filters.characters = state.characters.map(entry => entry.id).sort();
   return Object.keys(filters).length > 0 ? filters : null;
 }
+
+// What the selected characters amount to, whatever order they were picked in. Two lists with the same key give
+// the same request.
+export const charactersKey = (characters) => (characters ?? []).map(entry => entry.id).sort().join(',');
 
 // Number of active filter kinds (a folder list or a date range counts once).
 export function countActiveFilters(state) {
@@ -205,6 +210,7 @@ export function countActiveFilters(state) {
     Boolean(state.minMegapixels),
     state.duplicates?.length > 0,
     state.places?.length > 0,
+    state.characters?.length > 0,
   ].filter(Boolean).length;
 }
 

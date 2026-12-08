@@ -1,0 +1,651 @@
+import { useCallback, useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import i18n from '../../i18n';
+import { resetEscapeKeyForTests } from '../../hooks/useEscapeKey';
+import { CharactersReadyContext } from '../../session/charactersContext';
+import { NO_REPLICA, ReplicaContext } from '../../session/replicaContext';
+import { DESKTOP_SESSION, SessionContext } from '../../session/sessionContext';
+import { readOnlyMessage } from '../../utils/replica';
+import { MediaLightbox } from './MediaLightbox';
+
+// jsdom has no PointerEvent; a MouseEvent with the pointer fields is enough for React's pointer handlers.
+if (typeof window.PointerEvent === 'undefined') {
+  window.PointerEvent = class PointerEvent extends MouseEvent {
+    constructor(type, init = {}) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 1;
+      this.pointerType = init.pointerType ?? 'mouse';
+    }
+  };
+}
+
+const MIDORI = { id: 'd:1', en: 'Midori', zh: '才羽绿', name: null, own: false, source: 'auto' };
+const MOMOI = { id: 'd:2', en: 'Momoi', zh: '才羽桃井', name: null, own: false, source: 'auto' };
+const MINE = { id: 's:ab12', en: null, zh: null, name: 'Mine', own: true, source: 'you' };
+
+const image = (id, path, characters) => ({ id, path, media_type: 'image', score: 0.8, characters });
+const A = image(11, '/pics/a.jpg', [MIDORI, MINE]);
+const B = image(12, '/pics/b.jpg', [MOMOI]);
+const C = image(13, '/pics/c.jpg', undefined);
+const FRAME_1 = { id: 21, path: '/v/clip.mp4', media_type: 'video', timestamp_seconds: 5, score: 0.5, characters: [MIDORI] };
+const FRAME_2 = { id: 22, path: '/v/clip.mp4', media_type: 'video', timestamp_seconds: 9, score: 0.4, characters: [MIDORI] };
+
+const reply = (status, body) => ({ ok: status < 400, status, json: async () => body });
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+};
+
+let routes;
+let setToast;
+let onShowCharacter;
+let controls;
+
+beforeEach(() => {
+  routes = {
+    '/characters/suggest': () => reply(200, { suggestions: [] }),
+    '/characters/fix': () => reply(200, { characters: [], own: null }),
+    '/characters/own': () => reply(200, { character: null, characters: [], own: null }),
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+    const { pathname } = new URL(url);
+    const handler = routes[pathname];
+    if (!handler) throw new Error(`unexpected request to ${pathname}`);
+    return handler(options?.body ? JSON.parse(options.body) : null);
+  }));
+  setToast = vi.fn();
+  onShowCharacter = vi.fn();
+  controls = {};
+});
+
+afterEach(() => {
+  cleanup();
+  resetEscapeKeyForTests();
+  vi.unstubAllGlobals();
+});
+
+const posts = () => fetch.mock.calls
+  .filter(([, options]) => options?.method === 'POST')
+  .map(([url, options]) => [new URL(url).pathname, JSON.parse(options.body)]);
+
+// A lightbox that really moves between the items, like the app does.
+const Harness = ({ items, start = 0, ready = true, owner = true, readOnly = false, uiTheme = 'modern', showHandler = true }) => {
+  const [selected, setSelected] = useState(items[start]);
+  controls.select = setSelected;
+  // The results the view was opened from: the app keeps the corrected list there (onCharactersChanged).
+  const [results, setResults] = useState(items);
+  controls.results = results;
+  const onCharactersChanged = useCallback((path, characters) => {
+    setResults(previous => previous.map(item => (item.path === path ? { ...item, characters } : item)));
+  }, []);
+  const session = { ...DESKTOP_SESSION, isOwner: owner, role: owner ? 'owner' : 'viewer' };
+  return (
+    <SessionContext.Provider value={session}>
+      <ReplicaContext.Provider value={readOnly ? { readOnly: true, replica: null } : NO_REPLICA}>
+        <CharactersReadyContext.Provider value={ready}>
+          <MediaLightbox
+            selectedImage={selected}
+            setSelectedImage={setSelected}
+            setToast={setToast}
+            uiTheme={uiTheme}
+            navItems={results}
+            onShowCharacter={showHandler ? onShowCharacter : undefined}
+            onCharactersChanged={onCharactersChanged}
+          />
+        </CharactersReadyContext.Provider>
+      </ReplicaContext.Provider>
+    </SessionContext.Provider>
+  );
+};
+
+const open = (props = {}) => render(<Harness items={[A, B, C]} {...props} />);
+// The group has a label in the interface language: find it by role only (one group is on screen).
+const names = () => within(screen.getByRole('group'))
+  .queryAllByRole('button')
+  .map(button => button.textContent)
+  .filter(Boolean);
+const group = () => screen.queryByRole('group', { name: 'Characters in this picture' });
+const position = () => screen.getByText(/^\d+ \/ \d+$/).textContent;
+const removeButton = (name) => screen.getByRole('button', { name: `Not this character: ${name}` });
+const isOpen = () => screen.queryByAltText('Full size result') !== null;
+
+const addViaPicker = async (typed, expectedRow) => {
+  fireEvent.click(screen.getByRole('button', { name: 'Add character' }));
+  const input = screen.getByRole('combobox');
+  fireEvent.change(input, { target: { value: typed } });
+  const row = await screen.findByRole('option', { name: expectedRow });
+  fireEvent.click(row);
+};
+
+describe('the character line: who sees what', () => {
+  it('shows nothing and asks nothing while finding characters is off', () => {
+    open({ ready: false });
+    expect(group()).toBeNull();
+    expect(screen.queryByText('Midori')).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('shows the characters and the owner’s buttons, asking nothing until the picker is used', () => {
+    open();
+    expect(names()).toEqual(['Midori', 'Mine', 'Add character']);
+    expect(removeButton('Midori')).toBeTruthy();
+    expect(removeButton('Mine')).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('shows just "Add character" to the owner when the picture has none', () => {
+    open({ start: 2 });
+    expect(names()).toEqual(['Add character']);
+  });
+
+  it('shows a viewer the characters but no buttons to change them', () => {
+    open({ owner: false });
+    expect(names()).toEqual(['Midori', 'Mine']);
+    expect(screen.queryByRole('button', { name: /Not this character/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add character' })).toBeNull();
+  });
+
+  it('shows a viewer nothing at all for a picture without characters', () => {
+    open({ owner: false, start: 2 });
+    expect(group()).toBeNull();
+  });
+
+  it('shows the owner on a read-only replica the characters but no buttons to change them', () => {
+    open({ readOnly: true });
+    expect(names()).toEqual(['Midori', 'Mine']);
+    expect(screen.queryByRole('button', { name: /Not this character/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add character' })).toBeNull();
+  });
+
+  it('shows nothing for an item from the folder window or without an id', () => {
+    const { unmount } = render(<Harness items={[{ ...A, isBrowsing: true }]} />);
+    expect(group()).toBeNull();
+    unmount();
+    render(<Harness items={[{ ...A, id: undefined }]} />);
+    expect(group()).toBeNull();
+  });
+
+  it('shows it for a video frame, and for an item whose id is 0', () => {
+    const { unmount } = render(<Harness items={[FRAME_1]} />);
+    expect(names()).toEqual(['Midori', 'Add character']);
+    unmount();
+    render(<Harness items={[{ ...A, id: 0 }]} />);
+    expect(names()).toContain('Add character');
+  });
+
+  it('sits in the text under the picture, below the place line', () => {
+    const place = { id: 'JP', country: { en: 'Japan', zh: '日本' }, region: null, city: null };
+    render(<Harness items={[{ ...A, place }]} />);
+    const place$ = screen.getByText('Japan');
+    expect(place$.compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(group().compareDocumentPosition(screen.getByText('/pics/a.jpg')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each(['modern', 'terminal'])('renders in the %s look with 40 px tap targets on a phone', (uiTheme) => {
+    open({ uiTheme });
+    expect(removeButton('Midori').className).toContain('min-h-10');
+    expect(removeButton('Midori').className).toContain('min-w-10');
+    expect(screen.getByRole('button', { name: 'Add character' }).className).toContain('min-h-10');
+    expect(screen.getByRole('button', { name: 'Midori' }).className).toContain('min-h-10');
+  });
+
+  it('wraps a long list of characters instead of pushing the picture away', () => {
+    const many = Array.from({ length: 12 }, (_, index) => ({ ...MIDORI, id: `d:${100 + index}`, en: `Girl ${index}` }));
+    render(<Harness items={[image(30, '/pics/many.jpg', many)]} />);
+    expect(group().className).toContain('flex-wrap');
+    expect(screen.getAllByRole('button', { name: /^Not this character/ })).toHaveLength(12);
+  });
+});
+
+describe('names', () => {
+  it('shows the name in the interface language, the other name and "added by you" in the tooltip', async () => {
+    open();
+    expect(screen.getByRole('button', { name: 'Midori' }).getAttribute('title')).toBe('才羽绿');
+    expect(screen.getByRole('button', { name: 'Mine' }).getAttribute('title')).toBe('Added by you');
+    await act(async () => { await i18n.changeLanguage('zh-CN'); });
+    expect(names()).toEqual(['才羽绿', 'Mine', '添加角色']);
+    expect(screen.getByRole('button', { name: '才羽绿' }).getAttribute('title')).toBe('Midori');
+    expect(screen.getByRole('button', { name: 'Mine' }).getAttribute('title')).toBe('你添加的');
+    expect(screen.getByRole('button', { name: '不是这个角色：才羽绿' })).toBeTruthy();
+  });
+
+  it('shows the name the user gave to a character', () => {
+    render(<Harness items={[image(40, '/pics/n.jpg', [{ ...MIDORI, name: '小绿' }])]} />);
+    expect(names()).toContain('小绿');
+    expect(screen.getByRole('button', { name: '小绿' }).getAttribute('title')).toBe('Midori');
+  });
+});
+
+describe('clicking a character', () => {
+  it('calls onShowCharacter with it, without closing the view or moving', () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Midori' }));
+    expect(onShowCharacter).toHaveBeenCalledWith(MIDORI);
+    expect(isOpen()).toBe(true);
+    expect(position()).toBe('1 / 3');
+  });
+
+  it('is not a button without onShowCharacter', () => {
+    open({ showHandler: false });
+    expect(screen.queryByRole('button', { name: 'Midori' })).toBeNull();
+    expect(screen.getByText('Midori')).toBeTruthy();
+    expect(removeButton('Midori')).toBeTruthy();
+  });
+
+  it('works for a viewer', () => {
+    open({ owner: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Mine' }));
+    expect(onShowCharacter).toHaveBeenCalledWith(MINE);
+  });
+});
+
+describe('adding a character', () => {
+  it('opens the picker in place, asks for characters without pictures too, and hides the ones shown', async () => {
+    routes['/characters/suggest'] = () => reply(200, { suggestions: [{ ...MIDORI, series: [], count: 2, exact: false }, { ...MOMOI, series: [], count: 0, exact: false }] });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Add character' }));
+    expect(screen.queryByRole('button', { name: 'Add character' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('combobox'));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'mi' } });
+    await screen.findAllByRole('option');
+    const params = new URL(fetch.mock.calls.at(-1)[0]).searchParams;
+    expect(params.get('all')).toBe('1');
+    // Midori is on the picture already; Create is offered too, as the last row.
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual([
+      'Momoi (才羽桃井)',
+      'Create “mi”',
+    ]);
+  });
+
+  it('adds the picked character: verdict 1 for this file, then shows it and says so', async () => {
+    routes['/characters/suggest'] = () => reply(200, { suggestions: [{ ...MOMOI, series: [], count: 0, exact: true }] });
+    routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE, MOMOI], own: null });
+    open();
+    await addViaPicker('momoi', /Momoi/);
+    expect(posts()).toEqual([['/characters/fix', { record_id: 11, path: '/pics/a.jpg', character_id: 'd:2', verdict: 1 }]]);
+    await waitFor(() => expect(names()).toEqual(['Midori', 'Mine', 'Momoi', 'Add character']));
+    expect(setToast).toHaveBeenCalledWith({ message: 'Momoi added', type: 'success' });
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  it('adds another example of one of the user’s characters and tells how many are missing', async () => {
+    routes['/characters/suggest'] = () => reply(200, { suggestions: [{ ...MINE, series: [], count: 3, exact: false }] });
+    routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE], own: { id: 's:ab12', name: 'Mine', examples: 3, needed: 5 } });
+    render(<Harness items={[image(50, '/pics/x.jpg', [MIDORI])]} />);
+    await addViaPicker('mi', /Mine/);
+    await waitFor(() => expect(setToast).toHaveBeenCalledWith({
+      message: '3 of 5 examples. Add 2 more so VBLIS can find others.',
+      type: 'info',
+    }));
+  });
+
+  it('says that VBLIS looks for more pictures once the examples are enough', async () => {
+    routes['/characters/suggest'] = () => reply(200, { suggestions: [{ ...MINE, series: [], count: 3, exact: false }] });
+    routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE], own: { id: 's:ab12', name: 'Mine', examples: 5, needed: 5 } });
+    render(<Harness items={[image(50, '/pics/x.jpg', [MIDORI])]} />);
+    await addViaPicker('mi', /Mine/);
+    await waitFor(() => expect(setToast).toHaveBeenCalledWith({
+      message: 'VBLIS now looks for more pictures of Mine.',
+      type: 'success',
+    }));
+  });
+
+  it('says plain "added" for an example beyond the needed ones', async () => {
+    routes['/characters/suggest'] = () => reply(200, { suggestions: [{ ...MINE, series: [], count: 9, exact: false }] });
+    routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE], own: { id: 's:ab12', name: 'Mine', examples: 6, needed: 5 } });
+    render(<Harness items={[image(50, '/pics/x.jpg', [MIDORI])]} />);
+    await addViaPicker('mi', /Mine/);
+    await waitFor(() => expect(setToast).toHaveBeenCalledWith({ message: 'Mine added', type: 'success' }));
+  });
+
+  it('toasts in Chinese when the interface is Chinese', async () => {
+    await i18n.changeLanguage('zh-CN');
+    routes['/characters/suggest'] = () => reply(200, { suggestions: [{ ...MOMOI, series: [], count: 0, exact: true }] });
+    routes['/characters/fix'] = () => reply(200, { characters: [MOMOI], own: null });
+    render(<Harness items={[C]} />);
+    fireEvent.click(screen.getByRole('button', { name: '添加角色' }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'momoi' } });
+    fireEvent.click(await screen.findByRole('option', { name: /才羽桃井/ }));
+    await waitFor(() => expect(setToast).toHaveBeenCalledWith({ message: '已添加 才羽桃井', type: 'success' }));
+  });
+
+  it('closes the picker with its Cancel button and with Esc, and Esc does not close the view', () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Add character' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('combobox')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add character' }));
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' });
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(isOpen()).toBe(true);
+    // The next Esc is the view's own.
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(isOpen()).toBe(false);
+  });
+
+  it('closes the picker when the view moves to another picture', () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Add character' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next picture' }));
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add character' })).toBeTruthy();
+  });
+});
+
+describe('creating a character', () => {
+  const CAYA = { id: 's:cc01', en: null, zh: null, name: 'Kaya', own: true };
+
+  it('creates one for this file with Create "name", shows it, and counts the examples', async () => {
+    routes['/characters/own'] = () => reply(200, {
+      character: CAYA,
+      characters: [MIDORI, MINE, { ...CAYA, source: 'you' }],
+      own: { id: 's:cc01', name: 'Kaya', examples: 1, needed: 5 },
+    });
+    open();
+    await addViaPicker('Kaya', /Create/);
+    expect(posts()).toEqual([['/characters/own', { name: 'Kaya', record_id: 11, path: '/pics/a.jpg' }]]);
+    await waitFor(() => expect(names()).toEqual(['Midori', 'Mine', 'Kaya', 'Add character']));
+    expect(setToast).toHaveBeenCalledWith({
+      message: '1 of 5 examples. Add 4 more so VBLIS can find others.',
+      type: 'info',
+    });
+  });
+
+  it('says so when the new character already has enough examples', async () => {
+    routes['/characters/own'] = () => reply(200, {
+      character: CAYA, characters: [{ ...CAYA, source: 'you' }], own: { id: 's:cc01', name: 'Kaya', examples: 5, needed: 5 },
+    });
+    open({ start: 2 });
+    await addViaPicker('Kaya', /Create/);
+    await waitFor(() => expect(setToast).toHaveBeenCalledWith({ message: 'VBLIS now looks for more pictures of Kaya.', type: 'success' }));
+  });
+
+  it('says "added" when the answer has no example count', async () => {
+    routes['/characters/own'] = () => reply(200, { character: CAYA, characters: [{ ...CAYA, source: 'you' }], own: null });
+    open({ start: 2 });
+    await addViaPicker('Kaya', /Create/);
+    await waitFor(() => expect(setToast).toHaveBeenCalledWith({ message: 'Kaya added', type: 'success' }));
+  });
+});
+
+describe('removing a character', () => {
+  it('marks a recognised one as wrong (verdict -1)', async () => {
+    routes['/characters/fix'] = () => reply(200, { characters: [MINE], own: null });
+    open();
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(posts()).toEqual([['/characters/fix', { record_id: 11, path: '/pics/a.jpg', character_id: 'd:1', verdict: -1 }]]));
+    await waitFor(() => expect(names()).toEqual(['Mine', 'Add character']));
+    expect(setToast).toHaveBeenCalledWith({ message: 'Not marked as Midori any more', type: 'success' });
+  });
+
+  it('forgets one the user added (verdict 0)', async () => {
+    routes['/characters/fix'] = () => reply(200, { characters: [MIDORI], own: null });
+    open();
+    fireEvent.click(removeButton('Mine'));
+    await waitFor(() => expect(posts()).toEqual([['/characters/fix', { record_id: 11, path: '/pics/a.jpg', character_id: 's:ab12', verdict: 0 }]]));
+    await waitFor(() => expect(names()).toEqual(['Midori', 'Add character']));
+  });
+
+  it('also marks one as wrong that the user added and VBLIS recognises itself', async () => {
+    routes['/characters/fix'] = ({ verdict }) => reply(200, {
+      characters: verdict === 0 ? [MIDORI, { ...MINE, source: 'auto' }] : [MIDORI], own: null,
+    });
+    open();
+    fireEvent.click(removeButton('Mine'));
+    await waitFor(() => expect(names()).toEqual(['Midori', 'Add character']));
+    expect(posts().map(([, body]) => [body.character_id, body.verdict])).toEqual([['s:ab12', 0], ['s:ab12', -1]]);
+    expect(setToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not close the view or move on the way', async () => {
+    routes['/characters/fix'] = () => reply(200, { characters: [MINE], own: null });
+    open();
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(setToast).toHaveBeenCalled());
+    expect(isOpen()).toBe(true);
+    expect(position()).toBe('1 / 3');
+  });
+
+  it('disables the buttons of a character while its request runs', async () => {
+    const pending = deferred();
+    routes['/characters/fix'] = () => pending.promise;
+    open();
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(removeButton('Midori').disabled).toBe(true));
+    expect(screen.getByRole('button', { name: 'Midori' }).disabled).toBe(true);
+    // The other character is free.
+    expect(removeButton('Mine').disabled).toBe(false);
+    fireEvent.click(removeButton('Midori'));
+    expect(posts()).toHaveLength(1);
+    await act(async () => { pending.resolve(reply(200, { characters: [MINE], own: null })); });
+    await waitFor(() => expect(names()).toEqual(['Mine', 'Add character']));
+  });
+
+  it('enables the buttons again after a failure', async () => {
+    routes['/characters/fix'] = () => reply(500, { detail: 'boom' });
+    open();
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(setToast).toHaveBeenCalled());
+    await waitFor(() => expect(removeButton('Midori').disabled).toBe(false));
+    expect(names()).toEqual(['Midori', 'Mine', 'Add character']);
+  });
+
+  it('sends several changes in a row one at a time and keeps every answer', async () => {
+    const first = deferred();
+    const second = deferred();
+    const answers = [first, second];
+    routes['/characters/fix'] = () => answers.shift().promise;
+    open();
+    fireEvent.click(removeButton('Midori'));
+    fireEvent.click(removeButton('Mine'));
+    // The second change waits for the first answer, so the second answer already holds both.
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(removeButton('Mine').disabled).toBe(true);
+    await act(async () => { first.resolve(reply(200, { characters: [MINE], own: null })); });
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[1][1]).toMatchObject({ character_id: 's:ab12', verdict: 0 });
+    await act(async () => { second.resolve(reply(200, { characters: [], own: null })); });
+    await waitFor(() => expect(names()).toEqual(['Add character']));
+    expect(setToast).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('errors', () => {
+  const failWith = (status, body) => { routes['/characters/fix'] = () => reply(status, body); };
+  const removeMidori = async () => {
+    open();
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(setToast).toHaveBeenCalledTimes(1));
+  };
+
+  it('uses the read-only message for a 409 read_only', async () => {
+    failWith(409, { detail: 'read only', code: 'read_only' });
+    await removeMidori();
+    expect(setToast).toHaveBeenCalledWith({ message: readOnlyMessage(), type: 'error' });
+    expect(names()).toEqual(['Midori', 'Mine', 'Add character']);
+  });
+
+  it.each([
+    ['duplicate_name', 'You already have a character with that name.'],
+    ['not_ready', "Finding characters isn't ready yet. Try again in a moment."],
+    ['unavailable', "Finding characters isn't available in this version yet."],
+    ['other_code', "Couldn't change the characters. Try again."],
+  ])('has one sentence for a 409 %s', async (code, message) => {
+    failWith(409, { detail: 'x', code });
+    await removeMidori();
+    expect(setToast).toHaveBeenCalledWith({ message, type: 'error' });
+  });
+
+  it('has the general sentence for a 404, a 422, a 500 without a body, and a network failure', async () => {
+    const general = { message: 'Couldn\'t change the characters. Try again.', type: 'error' };
+    for (const status of [404, 422, 500]) {
+      setToast.mockClear();
+      failWith(status, { detail: 'nope' });
+      cleanup();
+      await removeMidori();
+      expect(setToast).toHaveBeenCalledWith(general);
+    }
+    setToast.mockClear();
+    routes['/characters/fix'] = () => ({ ok: false, status: 502, json: async () => { throw new Error('no json'); } });
+    cleanup();
+    await removeMidori();
+    expect(setToast).toHaveBeenCalledWith(general);
+    setToast.mockClear();
+    routes['/characters/fix'] = () => { throw new TypeError('network down'); };
+    cleanup();
+    await removeMidori();
+    expect(setToast).toHaveBeenCalledWith(general);
+  });
+
+  it('keeps the old list when creating fails with a duplicate name', async () => {
+    routes['/characters/own'] = () => reply(409, { detail: 'dup', code: 'duplicate_name' });
+    open();
+    await addViaPicker('Kaya', /Create/);
+    await waitFor(() => expect(setToast).toHaveBeenCalledWith({ message: 'You already have a character with that name.', type: 'error' }));
+    expect(names()).toEqual(['Midori', 'Mine', 'Add character']);
+  });
+
+  it('keeps the list when the answer carries no list', async () => {
+    routes['/characters/fix'] = () => reply(200, { own: null });
+    open();
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(setToast).toHaveBeenCalledTimes(1));
+    expect(names()).toEqual(['Midori', 'Mine', 'Add character']);
+  });
+});
+
+describe('the corrected list per file while the view is open', () => {
+  it('stays right when moving to the next picture and back', async () => {
+    routes['/characters/fix'] = () => reply(200, { characters: [MINE], own: null });
+    open();
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(names()).toEqual(['Mine', 'Add character']));
+    fireEvent.click(screen.getByRole('button', { name: 'Next picture' }));
+    expect(names()).toEqual(['Momoi', 'Add character']);
+    fireEvent.click(screen.getByRole('button', { name: 'Previous picture' }));
+    expect(names()).toEqual(['Mine', 'Add character']);
+  });
+
+  it('is shared by two frames of one video, and not by other files', async () => {
+    routes['/characters/fix'] = () => reply(200, { characters: [], own: null });
+    render(<Harness items={[FRAME_1, FRAME_2, A]} />);
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(names()).toEqual(['Add character']));
+    fireEvent.click(screen.getByRole('button', { name: 'Next picture' }));
+    expect(position()).toBe('2 / 3');
+    expect(names()).toEqual(['Add character']);
+    fireEvent.click(screen.getByRole('button', { name: 'Next picture' }));
+    expect(names()).toEqual(['Midori', 'Mine', 'Add character']);
+  });
+
+  it('is in the results too: closing and opening the same picture shows the corrected list', async () => {
+    routes['/characters/fix'] = () => reply(200, { characters: [MINE], own: null });
+    open();
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(names()).toEqual(['Mine', 'Add character']));
+    act(() => controls.select(null));
+    expect(isOpen()).toBe(false);
+    // Opened again from the results, as a click on its card does.
+    act(() => controls.select(controls.results.find(item => item.id === A.id)));
+    expect(names()).toEqual(['Mine', 'Add character']);
+    // The other pictures of the results are untouched.
+    expect(controls.results.find(item => item.id === B.id)).toBe(B);
+  });
+
+  it('gives all frames of a video the corrected list in the results', async () => {
+    routes['/characters/fix'] = () => reply(200, { characters: [], own: null });
+    render(<Harness items={[FRAME_1, FRAME_2, A]} />);
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(names()).toEqual(['Add character']));
+    act(() => controls.select(null));
+    act(() => controls.select(controls.results.find(item => item.id === FRAME_2.id)));
+    expect(names()).toEqual(['Add character']);
+    expect(controls.results.find(item => item.id === A.id)).toBe(A);
+  });
+
+  it('updates the picture a request was for, not the one on screen when the answer comes', async () => {
+    const pending = deferred();
+    routes['/characters/fix'] = () => pending.promise;
+    open();
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Next picture' }));
+    expect(names()).toEqual(['Momoi', 'Add character']);
+    // The buttons of the second picture are free while the first picture's request runs.
+    expect(removeButton('Momoi').disabled).toBe(false);
+    await act(async () => { pending.resolve(reply(200, { characters: [MINE], own: null })); });
+    await waitFor(() => expect(setToast).toHaveBeenCalled());
+    expect(names()).toEqual(['Momoi', 'Add character']);
+    fireEvent.click(screen.getByRole('button', { name: 'Previous picture' }));
+    expect(names()).toEqual(['Mine', 'Add character']);
+    expect(removeButton('Mine').disabled).toBe(false);
+  });
+
+  it('an answer that arrives after the view was closed still reaches the results', async () => {
+    const pending = deferred();
+    routes['/characters/fix'] = () => pending.promise;
+    open();
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    act(() => controls.select(null));
+    await act(async () => { pending.resolve(reply(200, { characters: [MINE], own: null })); });
+    act(() => controls.select(controls.results.find(item => item.id === A.id)));
+    expect(names()).toEqual(['Mine', 'Add character']);
+  });
+});
+
+describe('keys, swipes and clicks', () => {
+  it('keeps the arrow keys working for the pictures', () => {
+    open();
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(position()).toBe('2 / 3');
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    expect(position()).toBe('1 / 3');
+  });
+
+  it('does not navigate while the user types in the picker', () => {
+    open({ start: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Add character' }));
+    const input = screen.getByRole('combobox');
+    fireEvent.keyDown(input, { key: 'ArrowRight' });
+    fireEvent.keyDown(input, { key: 'ArrowLeft' });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(position()).toBe('2 / 3');
+  });
+
+  it('does not close the view when the line is clicked, or the picker', async () => {
+    routes['/characters/suggest'] = () => reply(200, { suggestions: [{ ...MOMOI, series: [], count: 1, exact: false }] });
+    const { container } = open();
+    fireEvent.click(group());
+    fireEvent.click(screen.getByRole('button', { name: 'Midori' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add character' }));
+    fireEvent.click(screen.getByRole('combobox'));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'mo' } });
+    fireEvent.click(await screen.findByRole('listbox'));
+    expect(isOpen()).toBe(true);
+    // The backdrop still closes it.
+    fireEvent.click(container.firstChild);
+    expect(isOpen()).toBe(false);
+  });
+
+  it('still swipes when the swipe starts on the line', () => {
+    open();
+    const chip = screen.getByRole('button', { name: 'Midori' });
+    fireEvent.pointerDown(chip, { pointerType: 'touch', pointerId: 1, clientX: 250, clientY: 100 });
+    fireEvent.pointerUp(chip, { pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 100 });
+    expect(position()).toBe('2 / 3');
+  });
+
+  it('swallows the click that follows a swipe ending on a character', () => {
+    open();
+    const chip = screen.getByRole('button', { name: 'Midori' });
+    fireEvent.pointerDown(chip, { pointerType: 'touch', pointerId: 1, clientX: 250, clientY: 100 });
+    fireEvent.pointerUp(chip, { pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.click(screen.getByRole('button', { name: 'Add character' }));
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(onShowCharacter).not.toHaveBeenCalled();
+  });
+});

@@ -75,7 +75,7 @@
       },
       "models": {
         "title": "Models and GPU",
-        "description": "Models, GPU acceleration and batching"
+        "description": "Models, anime characters and GPU acceleration"
       },
       "library": {
         "title": "Library",
@@ -258,7 +258,7 @@
   },
   "export": {
     "title": "Export for another device",
-    "intro": "Copy this library's index to another computer, such as a small Linux server, which then searches it without indexing again. The file holds the index, media details (including places) and thumbnails, so keep it private.",
+    "intro": "Copy this library's index to another computer, such as a small Linux server, which then searches it without indexing again. The file holds the index, media details (including places and anime characters) and thumbnails, so keep it private.",
     "loading": "Checking what can be exported...",
     "loadFailed": "Could not check what can be exported.",
     "empty": "Nothing to export yet: index a folder first.",
@@ -275,6 +275,99 @@
       "unknownModel": "That index isn't available any more. Close Settings, open them again and choose another.",
       "noIndex": "Nothing to export yet: index a folder first.",
       "failed": "The export could not be started."
+    }
+  },
+  "animeCharacters": {
+    "title": "Anime characters",
+    "switchLabel": "Find pictures by character",
+    "intro": "VBLIS recognizes about 2,750 popular anime characters, finds pictures by their names, and can learn other characters you show it.",
+    "unavailable": "Not available in this version yet.",
+    "loading": "Reading the status…",
+    "loadFailed": "Could not read the status of this feature.",
+    "save": "Save",
+    "readOnlyEmpty": "Nothing here. This library is a read-only copy.",
+    "brokenFiles": "The downloaded files can't be used. Remove them below, then turn this on again to download them anew.",
+    "confirmEnable": {
+      "withSize": "Turn this on? VBLIS first downloads {{size}}, then looks through your pictures in the background. Your pictures aren't uploaded anywhere.",
+      "noSize": "Turn this on? VBLIS first downloads some files, then looks through your pictures in the background. Your pictures aren't uploaded anywhere.",
+      "button": "Download and turn on"
+    },
+    "download": {
+      "title": "Downloading the character files",
+      "progressLabel": "Download progress",
+      "amount": "{{done}} of {{total}}",
+      "preparing": "Preparing…",
+      "speed": "{{speed}}/s",
+      "eta": "{{time}} left",
+      "missing": "The character files aren't downloaded yet.",
+      "start": "Download",
+      "failed": "The download didn't finish. Check your internet connection and try again.",
+      "cancelled": "The download was cancelled."
+    },
+    "summary": {
+      "characters": "Characters found",
+      "pictures": "Pictures with characters"
+    },
+    "tagging": {
+      "running": "Looking through your pictures: {{done}} of {{total}}",
+      "progressLabel": "Progress of looking through your pictures",
+      "timeLeft": "About {{time}} left",
+      "queued": "Waiting to look through your pictures.",
+      "paused": "Looking through your pictures is paused. Resume it in the task queue.",
+      "pending_one": "{{formatted}} picture hasn't been looked through yet.",
+      "pending_other": "{{formatted}} pictures haven't been looked through yet.",
+      "start": "Start now",
+      "failed_one": "{{formatted}} picture couldn't be read.",
+      "failed_other": "{{formatted}} pictures couldn't be read.",
+      "retryFailed": "Try again"
+    },
+    "problem": {
+      "broken_file_moved": "Your saved characters file was damaged. VBLIS set it aside and started a new one.",
+      "newer_version": "Your characters were saved by a newer version of VBLIS. Update VBLIS to use them.",
+      "unavailable": "Your characters can't be opened or saved right now.",
+      "other": "There is a problem with your saved characters."
+    },
+    "own": {
+      "title": "Your characters",
+      "empty": "You haven't made a character yet. To make one, open a picture full size and choose Add character.",
+      "pictures_one": "{{formatted}} picture",
+      "pictures_other": "{{formatted}} pictures",
+      "needMore": "{{examples}} of {{needed}} examples: add {{missing}} more so VBLIS can find others.",
+      "rename": "Rename {{name}}",
+      "delete": "Delete {{name}}",
+      "nameLabel": "Name",
+      "seriesLabel": "Series (optional)",
+      "deleteConfirm": "Delete {{name}}? The pictures themselves stay.",
+      "deleteYes": "Delete"
+    },
+    "names": {
+      "title": "Your names for characters",
+      "intro": "Give a character another name, such as a nickname. VBLIS then finds its pictures by that name too.",
+      "empty": "You haven't added any names yet.",
+      "add": "Add names",
+      "pickPlaceholder": "Find a character",
+      "edit": "Edit names of {{name}}",
+      "remove": "Remove names of {{name}}",
+      "removeConfirm": "Remove your names for {{name}}?",
+      "removeYes": "Remove",
+      "editorTitle": "Names for {{name}}",
+      "inputLabel": "Add a name",
+      "addOne": "Add",
+      "removeOne": "Remove the name {{name}}",
+      "limit": "A character can have up to {{max}} names."
+    },
+    "files": {
+      "remove": "Remove downloaded files",
+      "hint": "They take {{size}}. Your characters, names and corrections stay, and you can download the files again later.",
+      "hintNoSize": "Your characters, names and corrections stay, and you can download the files again later.",
+      "confirm": "Remove the downloaded files and turn this off? Your characters, names and corrections stay. To use this again later, VBLIS has to look through all your pictures again.",
+      "confirmYes": "Remove files"
+    },
+    "errors": {
+      "duplicateName": "You already have a character with that name.",
+      "notReady": "The character files aren't ready yet.",
+      "unavailable": "Your characters can't be saved right now.",
+      "generic": "That did not work. Try again."
     }
   },
   "sharing": {

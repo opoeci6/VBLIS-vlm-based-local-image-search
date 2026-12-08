@@ -1,6 +1,7 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search, FolderOpen, Library, Loader2, Image as ImageIcon, X } from 'lucide-react';
+import { characterName } from '../../utils/characterNames';
 import { useBackdropDismiss } from '../../hooks/useBackdropDismiss';
 import { useBackToClose } from '../../hooks/useBackToClose';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
@@ -8,11 +9,19 @@ import { VideoResultFolder } from './VideoResultFolder';
 import { SearchResultCard } from './SearchResultCard';
 import { BrowseSortToggle } from './BrowseSortToggle';
 import { BrowseHint } from './BrowseHint';
+import { CharacterNotice } from './CharacterChips';
 import { ActiveFilterChips } from './filters/ActiveFilterChips';
 import { SearchFiltersButton } from './filters/SearchFiltersButton';
 
-export const TerminalResultsModal = memo(function TerminalResultsModal({ showSearchResults, results, uiTheme, handleCloseSearchResults, imageSearchContext, query, videoGroups, visibleVideoGroups = videoGroups, onShowMoreVideos, imageResults, visibleImageResults, visibleResultsCount, setVisibleResultsCount, sentinelTerminalRef, setSelectedVideoGroup, setSelectedImage, filterChips, onClearFilters, activeFilterCount = 0, filtersOpen = false, onToggleFilters, isBrowsing = false, browseSort = 'newest', onBrowseSortChange, browseTotal = null, showBrowseHint = false, onDismissBrowseHint }) {
-  const { t } = useTranslation('search');
+const NO_CHARACTERS = [];
+
+export const TerminalResultsModal = memo(function TerminalResultsModal({ showSearchResults, results, uiTheme, handleCloseSearchResults, imageSearchContext, query, videoGroups, visibleVideoGroups = videoGroups, onShowMoreVideos, imageResults, visibleImageResults, visibleResultsCount, setVisibleResultsCount, sentinelTerminalRef, setSelectedVideoGroup, setSelectedImage, filterChips, characters = NO_CHARACTERS, onRemoveCharacter, characterNotice = null, onSearchAsWords, onClearFilters, activeFilterCount = 0, filtersOpen = false, onToggleFilters, isBrowsing = false, browseSort = 'newest', onBrowseSortChange, browseTotal = null, showBrowseHint = false, onDismissBrowseHint }) {
+  const { t, i18n } = useTranslation('search');
+  // The characters of the search lead the chip row (the search box that holds them is under the console).
+  const chips = useMemo(() => (characters.length === 0 ? filterChips : [
+    ...characters.map(entry => ({ key: `character:${entry.id}`, label: characterName(entry, i18n.language) || entry.id, onRemove: () => onRemoveCharacter(entry.id) })),
+    ...(filterChips ?? []),
+  ]), [characters, filterChips, onRemoveCharacter, i18n.language]);
   const backdropDismiss = useBackdropDismiss(handleCloseSearchResults);
 
   const isShowing = Boolean(showSearchResults && results.length > 0 && uiTheme === 'terminal');
@@ -69,7 +78,12 @@ export const TerminalResultsModal = memo(function TerminalResultsModal({ showSea
           </div>
         )}
 
-        <ActiveFilterChips chips={filterChips} onClearAll={onClearFilters} className="border-b border-white px-3 py-3 sm:px-5" />
+        <ActiveFilterChips chips={chips} onClearAll={onClearFilters} className="border-b border-white px-3 py-3 sm:px-5" />
+
+        {/* The line under the search box after Enter took an exact name: the console covers the box */}
+        {characterNotice && (
+          <CharacterNotice character={characterNotice.character} text={characterNotice.text} onSearchAsWords={onSearchAsWords} className="border-b border-white px-3 py-3 sm:px-5" />
+        )}
 
         <div className="custom-scrollbar min-h-0 overflow-y-auto p-3 sm:p-6">
           {videoGroups.length > 0 && (

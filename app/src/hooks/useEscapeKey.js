@@ -10,6 +10,8 @@ let listening = false;
 
 const onKeyDown = (event) => {
   if (event.key !== 'Escape' || event.defaultPrevented) return;
+  // While an input method composes (Chinese, Japanese), Esc cancels what is being typed and closes nothing
+  if (event.isComposing || event.keyCode === 229) return;
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   const top = stack[stack.length - 1];
   if (!top) return;

@@ -13,7 +13,7 @@ router = APIRouter()
 VIEWER_STATUS_KEYS = frozenset({
     "is_indexing", "progress", "percent", "total_files", "indexed_files", "is_loading_model",
     "is_downloading", "last_task_id", "has_active_task", "is_paused", "queue_pending_count",
-    "queue_worker_state",
+    "queue_worker_state", "characters_ready",
 })
 
 class FolderDeleteRequest(BaseModel):
@@ -128,6 +128,8 @@ def get_status(auth: Auth = Depends(current_auth)):
         or (active_task is not None and (active_task.get("is_paused") or active_task.get("status") == "paused"))
     )
     status["is_paused"] = is_paused
+    # Whether the anime character search is on and its files are there (chips, the Character filter, the full-size view)
+    status["characters_ready"] = app_state.indexer.characters_ready()
     if not auth.is_network:
         # The desktop app's title bar shows whether it shares; read from the listener, never server.json
         listener = getattr(app_state, "network_listener", None)

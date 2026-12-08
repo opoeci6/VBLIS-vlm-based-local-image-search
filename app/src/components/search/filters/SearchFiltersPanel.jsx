@@ -18,6 +18,7 @@ import {
 import { FilterToggle } from './FilterToggle';
 import { FolderFilterTree } from './FolderFilterTree';
 import { PlaceFilterTree } from './PlaceFilterTree';
+import { CharacterFilterTree } from './CharacterFilterTree';
 
 const formatCount = (value) => formatNumber(Number(value || 0));
 
@@ -149,6 +150,7 @@ export const SearchFiltersPanel = ({ filters, indexedFolders }) => {
     minMegapixels, setMinMegapixels,
     duplicates, toggleDuplicate,
     places, togglePlace,
+    characters, toggleCharacter,
     activeCount, clearAll,
     options, optionsLoading, optionsError, loadOptions, readDetailsNow, isStartingScan,
     scanActive, missingDetails, detailsFilterActive
@@ -161,6 +163,9 @@ export const SearchFiltersPanel = ({ filters, indexedFolders }) => {
   // options are not loaded yet the section is shown with a status line, like the Format section.
   // A viewer without the places permission never sees it, whatever the options say.
   const showPlaces = may('places') && (!options || options.places_available === true);
+  // Only when the backend says finding characters is ready (an older one sends no such key).
+  const showCharacters = options?.characters_available === true;
+  const characterGroups = options?.characters || [];
   const orientationLabels = getOrientationLabels(t);
   const duplicateLabels = getDuplicateLabels(t);
   const formatTitles = { image: t('format.images'), video: t('format.videos'), other: t('format.other') };
@@ -254,6 +259,16 @@ export const SearchFiltersPanel = ({ filters, indexedFolders }) => {
               <PlaceFilterTree places={placeNodes} selected={places} onToggle={togglePlace} />
               <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">{t('place.credit')}</p>
             </>
+          )}
+        </Section>
+      )}
+
+      {showCharacters && (
+        <Section title={t('sections.character')}>
+          {characterGroups.length === 0 ? (
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">{t('character.none')}</p>
+          ) : (
+            <CharacterFilterTree groups={characterGroups} selected={characters} onToggle={toggleCharacter} />
           )}
         </Section>
       )}

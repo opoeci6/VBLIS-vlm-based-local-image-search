@@ -56,6 +56,7 @@
     "folders": "Folders",
     "dateTaken": "Date taken",
     "place": "Place",
+    "character": "Character",
     "orientation": "Orientation",
     "format": "Format",
     "duplicates": "Duplicates",
@@ -82,6 +83,14 @@
     "credit": "Place names: GeoNames (CC BY 4.0)",
     "loading": "Loading places...",
     "unavailable": "Places unavailable"
+  },
+  "character": {
+    "yours": "Your characters",
+    "other": "Other",
+    "find": "Find in list",
+    "noMatch": "No character matches.",
+    "none": "No characters found in your pictures yet.",
+    "limit": "You can pick up to {{max}} characters."
   },
   "format": {
     "images": "Images",

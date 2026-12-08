@@ -15,6 +15,7 @@ VBLIS is a powerful, privacy-focused local image search application that uses ad
 - **Browse the Library**: Press Search with an empty box to see everything you've indexed, sorted by the date taken, newest or oldest first.
 - **Search Filters**: Narrow any search, or the library view, to images or videos, chosen folders, a date range, a place, orientation, file format, a minimum resolution, or duplicates.
 - **Place Names**: Photos and videos with GPS data show where they were taken (the city, its region, and the country or region), and the Place filter finds them by that. The lookup is built in and works offline.
+- **Anime Characters by Name** (optional): VBLIS recognizes about 2,750 popular anime characters, so typing a name (English or Chinese) finds their pictures. Show it a few pictures of any other character and it finds more of them. Everything runs on your computer.
 - **Duplicate Detection**: Results show badges for exact copies and for images that look alike, counted across the whole library. The Duplicates filter lists only those.
 - **Meaningful Scores**: With SigLIP models, a text search shows how sure the model is that a result fits your words; an image search shows how visually close each result is.
 - **Local Indexing**: Rapidly index large folders of images and videos locally. All data stays on your machine.
@@ -77,11 +78,16 @@ For a server on Linux or in Docker, follow [SERVER.md](SERVER.md) instead. The r
 6. **GPU and AI Engine**: In the settings (**Models and GPU**), keep GPU acceleration on for the best speed; the section names the graphics card in use and says why when one can't be used. **AI engine** in the same place switches between the PyTorch CUDA, DirectML and PyTorch (CPU only) engines (the new one is downloaded first; your index stays, the model files download again for the new engine) and removes the files of engines you no longer use. With DirectML, keep the batch size at 8 or **Auto** on integrated graphics.
 7. **Result Filtering**: In the settings you can adjust how many results to display (a video counts as one result and brings its best frames; open it and use **Find more frames** to see all of its matching frames) and two minimums: a **match score** for text searches (with SigLIP models, how sure the model is that a result fits your words) and a **similarity** for image searches (how visually close a result is to the dropped image). VBLIS remembers these three settings; **Reset to defaults** restores them. The library view always shows everything.
 8. **Search Filters**: The **Filters** button next to the search bar narrows any search to images or videos, chosen folders, a date range (the date a photo or video was taken, or the file's modified date when it has none), a place (a country or region, or a region or city inside it, from the GPS data of the file), orientation, file format, a minimum resolution, and duplicates (exact copies or images that look alike). Changing a filter updates the current results right away. Date, place, orientation and resolution come from media details that VBLIS reads while indexing; for folders indexed with an older version, use **Read details now** in the Filters panel. Places are matched to the nearest known town or city without boundary data, so a photo taken close to a border or in a suburb can be named after the neighbouring place.
-9. **Model Management**: You can download, switch, and delete models in the settings.
-10. **Index and Cache Management**: You can clear the index and cache in the settings (**Library**).
-11. **Language**: Choose English or Simplified Chinese in the settings, or let VBLIS follow Windows. Searching works best with English queries; in Chinese, use common words.
-12. **Share on Your Network**: Turn on **Share on my network** in the settings, add an account for each person with **Manage accounts**, and open one of the addresses it shows in a browser on a phone or another computer. Sharing uses HTTPS with a certificate the app makes itself, so each browser shows a warning on the first visit; the app explains how to continue. Sharing lasts while the app is open. See [SERVER.md](SERVER.md) for HTTPS, permissions and running VBLIS as a server.
-13. **Copy the Index to Another Device**: In the settings, **Library** → **Export for another device** writes the index into one file. Import it on the other machine with `import-index`, which maps your PC's folders to where the pictures are there; see [SERVER.md](SERVER.md).
+9. **Anime Characters**: Turn on **Find pictures by character** in the settings (**Models and GPU** → **Anime characters**). VBLIS downloads about 173 MB once and looks through your pictures in the background; new pictures follow by themselves.
+   - **Find a character:** type a name and pick the suggestion (or press Enter on the full name). Pick a second character to see both together, and add words to rank those pictures ("playing games"). The Filters panel lists every character found, by series.
+   - **Correct a picture:** open it full size and use the × next to a name, or **Add character**.
+   - **Teach it a character that isn't on the list:** **Add character** → type the name → **Create**. After 5 pictures, VBLIS looks for more by itself; removing a wrong one teaches it too.
+   - **Nicknames:** add your own names for any character in the same settings.
+10. **Model Management**: You can download, switch, and delete models in the settings.
+11. **Index and Cache Management**: You can clear the index and cache in the settings (**Library**).
+12. **Language**: Choose English or Simplified Chinese in the settings, or let VBLIS follow Windows. Searching works best with English queries; in Chinese, use common words.
+13. **Share on Your Network**: Turn on **Share on my network** in the settings, add an account for each person with **Manage accounts**, and open one of the addresses it shows in a browser on a phone or another computer. Sharing uses HTTPS with a certificate the app makes itself, so each browser shows a warning on the first visit; the app explains how to continue. Sharing lasts while the app is open. See [SERVER.md](SERVER.md) for HTTPS, permissions and running VBLIS as a server.
+14. **Copy the Index to Another Device**: In the settings, **Library** → **Export for another device** writes the index into one file. Import it on the other machine with `import-index`, which maps your PC's folders to where the pictures are there; see [SERVER.md](SERVER.md).
 
 ## Upgrading
 
@@ -109,7 +115,9 @@ For a server on Linux or in Docker, follow [SERVER.md](SERVER.md) instead. The r
 - [x] Server mode: use the library from a browser on other devices, phones included, and run it on Linux or in Docker.
 - [x] Replica mode: index on a PC and search a copy of the index on a small machine.
 - [x] NVIDIA RTX 50-series GPUs.
+- [x] Anime characters by name.
 
 ## Credits
 
 - Place names: [GeoNames](https://www.geonames.org/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The Chinese names were converted to Simplified Chinese with OpenCC.
+- Anime characters: [WD ViT Tagger v3](https://huggingface.co/SmilingWolf/wd-vit-tagger-v3) by SmilingWolf (Apache-2.0). The names and series come from Danbooru, Wikidata and the tag list of [PixAI Tagger](https://huggingface.co/pixai-labs/pixai-tagger-v0.9) (Apache-2.0).

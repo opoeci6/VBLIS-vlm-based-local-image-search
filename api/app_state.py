@@ -1,6 +1,7 @@
 # bootstrap first: it fixes up stdio, loads .env and sets HF_HOME, all before the engine imports transformers
 import bootstrap
 import os
+import threading
 import paths
 import replica
 import security
@@ -20,6 +21,11 @@ model_manager = create_model_manager()
 indexer = Indexer(model_manager)
 indexer.warmer = CacheWarmer(indexer)
 task_queue = TaskQueueManager(indexer, persistence_path=str(paths.DATA_DIR / "task_queue.json"))
+
+def queue_character_tagging_soon():
+    """Queues the search for anime characters when pictures need it, without making the caller wait."""
+    threading.Thread(target=task_queue.queue_character_tagging, name="characters-start", daemon=True).start()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -42,8 +48,12 @@ async def lifespan(app: FastAPI):
     task_queue.start()
     # Load the library caches in the background so the first library view and Filters panel don't wait
     indexer.request_warmup()
+    # Pictures that have no anime-character description yet (indexed before the feature was on, or while the app was
+    # closed) get a TAG_CHARACTERS task. In the background: counting them reads the index, and the start never waits
+    queue_character_tagging_soon()
     yield
     print("Shutting down API backend...")
     task_queue.stop()
     indexer.warmer.stop()
     indexer.media_registry.close()
+    indexer.characters.close()

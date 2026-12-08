@@ -17,6 +17,25 @@
     "next": "下一张",
     "position": "{{current}} / {{total}}"
   },
+  "characters": {
+    "groupLabel": "这张图片中的角色",
+    "add": "添加角色",
+    "addedByYou": "你添加的",
+    "notThis": "不是这个角色：{{name}}",
+    "pickerLabel": "查找角色",
+    "pickerPlaceholder": "角色名称",
+    "create": "创建“{{name}}”",
+    "noMatches": "没有匹配的角色",
+    "pictureCount_other": "{{count}} 张图片",
+    "added": "已添加 {{name}}",
+    "removed": "不再标记为 {{name}}",
+    "examples": "已有 {{current}}/{{needed}} 个示例，再添加 {{missing}} 个，VBLIS 就能找到其他图片。",
+    "looksForMore": "VBLIS 开始查找更多 {{name}} 的图片。",
+    "errorDuplicateName": "已有同名的角色。",
+    "errorNotReady": "角色查找尚未就绪，请稍后再试。",
+    "errorUnavailable": "此版本暂不支持查找角色。",
+    "errorGeneric": "无法更改角色，请重试。"
+  },
   "originals": {
     "open": "打开原件",
     "playVideo": "播放视频",

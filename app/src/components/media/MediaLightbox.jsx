@@ -16,6 +16,7 @@ import { OriginalVideoPlayer } from './OriginalVideoPlayer';
 import { formatPlaceLine } from '../../utils/placeNames';
 import { formatScorePercent, hasScore, isSimilarityKind } from '../../utils/scoreLabel';
 import { OriginalLinks } from './OriginalLinks';
+import { LightboxCharacters } from '../characters/LightboxCharacters';
 
 // A tap that ends a swipe can still produce a click; it must not reach the backdrop and close the view.
 const SWIPE_CLICK_GUARD_MS = 400;
@@ -35,7 +36,7 @@ const NAV_BUTTON = "flex h-10 w-10 flex-shrink-0 items-center justify-center rou
  * Full-screen view of one picture. `navItems` is the list it walks (previous / next, arrow keys, swipe); the
  * picture must be in it, and an item opened from the folder window (`isBrowsing`) has no navigation.
  */
-export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiTheme, navItems }) => {
+export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiTheme, navItems, onShowCharacter, onCharactersChanged }) => {
   // `i18n` is destructured too: it re-renders on a language switch, and the place line is named in that language.
   const { t, i18n } = useTranslation('media');
   const isOpen = Boolean(selectedImage);
@@ -54,6 +55,23 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
     setPlayKey(shownKey);
     setPlay('idle');
   }
+
+  // The characters of a file as the user last corrected them, by path, while the view is open: the picture's own
+  // `characters` come from the search and do not change, so going to the next picture and back would show the old
+  // list. Two items with the same path (frames of one video) share the entry.
+  const [correctedCharacters, setCorrectedCharacters] = useState(() => new Map());
+  const isOpenRef = useRef(isOpen);
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+    if (!isOpen) setCorrectedCharacters(previous => (previous.size === 0 ? previous : new Map()));
+  }, [isOpen]);
+  const handleCharactersChanged = useCallback((path, characters) => {
+    // The results get the new list in every case, also when the view was closed while the answer was on its way:
+    // opening the picture again must not show the old one.
+    onCharactersChanged?.(path, characters);
+    if (!isOpenRef.current) return;
+    setCorrectedCharacters(previous => new Map(previous).set(path, characters));
+  }, [onCharactersChanged]);
 
   const nav = useMemo(() => {
     if (!selectedImage || selectedImage.isBrowsing) return null;
@@ -332,6 +350,14 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
             <span>{placeLine}</span>
           </p>
         )}
+        <LightboxCharacters
+          item={selectedImage}
+          characters={correctedCharacters.get(selectedImage.path) ?? selectedImage.characters}
+          onChanged={handleCharactersChanged}
+          onShowCharacter={onShowCharacter}
+          setToast={setToast}
+          uiTheme={uiTheme}
+        />
         {selectedImage.media_type === 'video' && (
           <p className={cn(
             "mb-3 inline-flex items-center gap-2 px-3.5 py-1 text-xs font-bold",

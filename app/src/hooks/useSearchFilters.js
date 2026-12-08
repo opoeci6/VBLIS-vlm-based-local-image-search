@@ -9,6 +9,7 @@ import i18n from '../i18n';
 import {
   buildFilterChips,
   buildRequestFilters,
+  charactersKey,
   cleanDate,
   countActiveFilters,
   countMissingDetails,
@@ -17,10 +18,13 @@ import {
   toggleFolderSelection
 } from '../utils/searchFilters';
 import { togglePlaceSelection } from '../utils/placeNames';
+import { MAX_CHARACTERS, addCharacter as addToSelection, isCharacterSelected, removeCharacter as removeFromSelection } from '../utils/characterNames';
 
 // Stands in for the selected places when the session may not use places: the request, the count and the
 // chips are all built from it, so no `places` filter is ever sent without the permission.
 const NO_PLACES = Object.freeze([]);
+// The same for the characters while finding them is not on (or not ready): nothing selected, nothing sent.
+const NO_CHARACTERS = Object.freeze([]);
 
 const toggleInList = (list, value) => (list.includes(value) ? list.filter(item => item !== value) : [...list, value]);
 
@@ -29,8 +33,9 @@ const toggleInList = (list, value) => (list.includes(value) ? list.filter(item =
 // Nothing here is persisted: filters reset when the app restarts.
 // `activeTaskId` is the id of the running background task; `scanActive` is true while a media
 // details scan (SCAN_MEDIA_INFO) is running or waiting in the queue. `readOnly`: the library is a read-only
-// copy, whose media details can't be read here (the scan is never started).
-export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = false, readOnly = false } = {}) => {
+// copy, whose media details can't be read here (the scan is never started). `charactersReady`: finding anime
+// characters is on and ready (status.characters_ready); without it no character is selected or sent.
+export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = false, readOnly = false, charactersReady = false } = {}) => {
   // Only the filter chips are derived text, so only they need `t`: it changes when the language does,
   // and that is what updates the chips (and the memoized results grid they are passed to).
   const { t } = useTranslation('filters');
@@ -48,6 +53,11 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
   // Selected places as { id, en, zh }: the names are kept so the chips do not need the options.
   const [selectedPlaces, setPlaces] = useState([]);
   const places = placesAllowed ? selectedPlaces : NO_PLACES;
+  // Selected characters as toCharacterEntry entries (the names are kept for the chips). The ref is the truth: the
+  // search box adds a character and needs the request that goes with it before the state has rendered.
+  const [selectedCharacters, setSelectedCharacters] = useState(NO_CHARACTERS);
+  const selectedCharactersRef = useRef(NO_CHARACTERS);
+  const characters = charactersReady ? selectedCharacters : NO_CHARACTERS;
   const [isOpen, setIsOpen] = useState(false);
 
   const [options, setOptions] = useState(null);
@@ -59,9 +69,14 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
   setToastRef.current = setToast;
 
   const filterState = useMemo(
-    () => ({ mediaType, folders, datePreset, dateFrom, dateTo, orientations, formats, minMegapixels, duplicates, places }),
-    [mediaType, folders, datePreset, dateFrom, dateTo, orientations, formats, minMegapixels, duplicates, places]
+    () => ({ mediaType, folders, datePreset, dateFrom, dateTo, orientations, formats, minMegapixels, duplicates, places, characters }),
+    [mediaType, folders, datePreset, dateFrom, dateTo, orientations, formats, minMegapixels, duplicates, places, characters]
   );
+  // The state of the last render and whether characters count, for requestFiltersWith below.
+  const filterStateRef = useRef(filterState);
+  filterStateRef.current = filterState;
+  const charactersReadyRef = useRef(charactersReady);
+  charactersReadyRef.current = charactersReady;
 
   // Null while nothing is active; the same object while the filter state is unchanged.
   const requestFilters = useMemo(() => buildRequestFilters(filterState), [filterState]);
@@ -75,6 +90,56 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
   const togglePlace = useCallback((node) => {
     setPlaces(prev => togglePlaceSelection(prev, node));
   }, []);
+
+  // The request filters the search will carry once `list` is the selection (the other filters as last rendered).
+  const requestFiltersWith = useCallback((list) => buildRequestFilters({
+    ...filterStateRef.current,
+    characters: charactersReadyRef.current ? list : NO_CHARACTERS
+  }), []);
+
+  // Changes the selection at once (the ref) and in the state. `change` gets the current list and returns the new
+  // one, or the same one when nothing changes. Returns { filters, key, changed }: the request filters and the
+  // charactersKey that hold afterwards, so a search can start now instead of after the next render.
+  const changeCharacters = useCallback((change) => {
+    const previous = selectedCharactersRef.current;
+    const next = change(previous);
+    const changed = next !== previous;
+    if (changed) {
+      selectedCharactersRef.current = next;
+      setSelectedCharacters(next);
+    }
+    return { filters: requestFiltersWith(next), key: charactersKey(next), changed };
+  }, [requestFiltersWith]);
+
+  // `character` is a suggestion or a node of the filter options ({ id, en, zh, name, own }). Status: 'added',
+  // 'present' (it was selected already) or 'full' (ten are selected; says so in a toast).
+  const addCharacter = useCallback((character) => {
+    const present = isCharacterSelected(selectedCharactersRef.current, character.id);
+    const result = changeCharacters(list => addToSelection(list, character));
+    let status = 'added';
+    if (present) status = 'present';
+    else if (!result.changed) status = 'full';
+    if (status === 'full') setToastRef.current?.({ message: i18n.t('filters:character.limit', { max: MAX_CHARACTERS }), type: 'info' });
+    return { ...result, status };
+  }, [changeCharacters]);
+
+  const removeCharacter = useCallback((id) => changeCharacters(list => removeFromSelection(list, id)), [changeCharacters]);
+
+  const toggleCharacter = useCallback((character) => {
+    if (isCharacterSelected(selectedCharactersRef.current, character.id)) removeCharacter(character.id);
+    else addCharacter(character);
+  }, [addCharacter, removeCharacter]);
+
+  const clearCharacters = useCallback(() => changeCharacters(list => (list.length === 0 ? list : NO_CHARACTERS)), [changeCharacters]);
+
+  // Finding characters turned off (or the backend lost it): the chips are gone with it, and do not come back when
+  // it is turned on again.
+  useEffect(() => {
+    if (!charactersReady && selectedCharactersRef.current.length > 0) {
+      selectedCharactersRef.current = NO_CHARACTERS;
+      setSelectedCharacters(NO_CHARACTERS);
+    }
+  }, [charactersReady]);
 
   // A preset fills in the dates now (relative presets are fixed to the day they were chosen);
   // 'custom' keeps the dates already shown so the inputs start from the current range.
@@ -118,6 +183,10 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
     setMinMegapixels(null);
     setDuplicates(prev => (prev.length === 0 ? prev : []));
     setPlaces(prev => (prev.length === 0 ? prev : []));
+    if (selectedCharactersRef.current.length > 0) {
+      selectedCharactersRef.current = NO_CHARACTERS;
+      setSelectedCharacters(NO_CHARACTERS);
+    }
   }, []);
 
   const chipActions = useMemo(() => ({
@@ -259,6 +328,7 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
     minMegapixels,
     duplicates,
     places,
+    characters,
     requestFilters,
     activeCount,
     chips,
@@ -271,6 +341,10 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
     setMinMegapixels,
     toggleDuplicate,
     togglePlace,
+    toggleCharacter,
+    addCharacter,
+    removeCharacter,
+    clearCharacters,
     clearAll,
     isOpen,
     open,

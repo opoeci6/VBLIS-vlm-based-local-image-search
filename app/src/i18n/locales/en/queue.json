@@ -12,7 +12,8 @@
       "videos": "Clear Videos Cache"
     },
     "scanMediaInfo": "Read media details",
-    "exportIndex": "Export index"
+    "exportIndex": "Export index",
+    "findCharacters": "Find anime characters"
   },
   "taskType": {
     "INDEX_FOLDERS": "INDEX_FOLDERS",
@@ -22,7 +23,8 @@
     "PRUNE_DELETED": "PRUNE_DELETED",
     "CLEAR_CACHE": "CLEAR_CACHE",
     "SCAN_MEDIA_INFO": "SCAN_MEDIA_INFO",
-    "EXPORT_INDEX": "EXPORT_INDEX"
+    "EXPORT_INDEX": "EXPORT_INDEX",
+    "TAG_CHARACTERS": "TAG_CHARACTERS"
   },
   "activeTask": {
     "emptyTitle": "No active task in progress",

@@ -1,0 +1,503 @@
+"""The character search, behind one object: `indexer.characters`, a CharacterService.
+
+It owns what the user made (character_store), the descriptions (character_features), the asset files
+(character_assets) and the index that says which file shows which character (character_index). Constructing it opens
+no file and imports neither torch nor onnxruntime; the catalogue, the head and the counter-examples load on first use.
+
+Off means off: while `enabled` is False nothing is downloaded, read, tagged, attached or offered, and every read
+method answers as if the feature did not exist. A failure in here must never fail a search, an indexing run or the
+filter panel: the callers catch it, log `[Characters] ...` and go on without characters."""
+import os
+import threading
+import unicodedata
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Optional
+
+from character_assets import CharacterAssets
+from character_features import FeatureStore
+from character_head import OWN_MIN_EXAMPLES
+from character_index import CharacterIndex, EMPTY_VIEW, frame_ms_of
+from character_catalog import normalize
+from character_store import CharacterStore, file_key
+from media_registry import MediaRegistry
+
+ENV_SWITCH = "ANIME_CHARACTERS"  # "True" / "False" in .env, through settings_store.update_env
+STORE_FILE = "characters.sqlite3"
+FEATURES_FILE = "features.sqlite3"
+FEATURES_FOLDER = "characters"
+_ON = ("true", "1", "yes", "on")
+
+GROUP_OWN = "own"
+GROUP_OTHER = "other"
+
+
+class NotReady(RuntimeError):
+    """The feature is off or its files are not there (the routes answer 409 not_ready)."""
+
+
+class DuplicateName(ValueError):
+    """The user already has a character with that name (the routes answer 409 duplicate_name)."""
+
+
+def _name_key(name: str) -> str:
+    return unicodedata.normalize("NFKC", name).casefold()
+
+
+class CharacterService:
+    def __init__(self, data_dir, cache_dir, model_manager, assets=None):
+        self.model_manager = model_manager
+        self.store = CharacterStore(Path(data_dir) / STORE_FILE)
+        self.assets = assets if assets is not None else CharacterAssets()
+        self._features_path = Path(cache_dir) / FEATURES_FOLDER / FEATURES_FILE
+        self._lock = threading.RLock()        # the lazily made feature store and index
+        self._parts = None                    # the assets.Bundle the two below were made for
+        self._features: Optional[FeatureStore] = None
+        self._index: Optional[CharacterIndex] = None
+        self._tag_lock = threading.Lock()
+        self._tag_runs = 0
+        self._tag_idle = threading.Event()
+        self._tag_idle.set()
+        self._options_cache = None            # (key, groups)
+
+    # ------------------------------------------------------------------ state
+
+    @property
+    def enabled(self) -> bool:
+        return os.environ.get(ENV_SWITCH, "").strip().lower() in _ON
+
+    def set_enabled(self, on: bool):
+        """Turns the feature on or off: in the environment at once and in .env for the next start (a failed write to
+        .env is logged and does not stop it). Turning it off cancels a running download and keeps every file."""
+        on = bool(on)
+        os.environ[ENV_SWITCH] = str(on)
+        try:
+            import settings_store
+            settings_store.update_env({ENV_SWITCH: str(on)})
+        except Exception as e:  # noqa: BLE001
+            print(f"[Characters] Could not save the anime characters setting: {e}")
+        if not on:
+            self.assets.cancel_download()
+
+    def _loaded(self):
+        """The asset Bundle when the feature is on and its files load; None otherwise."""
+        if not self.enabled:
+            return None
+        return self.assets.loaded()
+
+    @property
+    def ready(self) -> bool:
+        """On, with the asset files there and loading."""
+        return self._loaded() is not None
+
+    def _make(self):
+        """(bundle, features, index) for the loaded files, made once per bundle; None when not ready."""
+        bundle = self._loaded()
+        if bundle is None:
+            return None
+        with self._lock:
+            if self._parts is not bundle:
+                if self._features is not None:
+                    self._features.close()
+                self._features = FeatureStore(self._features_path, bundle.head.sha)
+                self._index = CharacterIndex(self.store, self._features, bundle.head, bundle.negatives)
+                self._parts = bundle
+                self._options_cache = None
+            return bundle, self._features, self._index
+
+    @property
+    def features(self) -> Optional[FeatureStore]:
+        """The description store, made once the head is loaded; None while the feature is not ready."""
+        made = self._make()
+        return made[1] if made else None
+
+    @property
+    def index(self) -> Optional[CharacterIndex]:
+        made = self._make()
+        return made[2] if made else None
+
+    def _view(self, collection, reuse_stale=False, wait=True):
+        """(view, bundle) of the collection, or None when the feature is not ready. `wait`: see CharacterIndex.view."""
+        if collection is None:
+            return None
+        made = self._make()
+        if made is None:
+            return None
+        return made[2].view(collection, reuse_stale=reuse_stale, wait=wait), made[0]
+
+    # ------------------------------------------------------------------ tagging bookkeeping
+
+    @contextmanager
+    def tagging(self):
+        """Held by character_tagger.run: remove() refuses meanwhile."""
+        with self._tag_lock:
+            self._tag_runs += 1
+            self._tag_idle.clear()
+        try:
+            yield
+        finally:
+            with self._tag_lock:
+                self._tag_runs -= 1
+                if self._tag_runs == 0:
+                    self._tag_idle.set()
+
+    @property
+    def is_tagging(self) -> bool:
+        return not self._tag_idle.is_set()
+
+    def wait_tagging_idle(self, timeout=None) -> bool:
+        """Waits until no tagging runs (after the route cancelled it); False on a timeout."""
+        return self._tag_idle.wait(timeout)
+
+    def remove(self):
+        """Deletes the downloaded files and the descriptions (never what the user made). RuntimeError while a
+        tagging task or a download runs: the route cancels them first."""
+        if self.is_tagging:
+            raise RuntimeError("VBLIS is looking for anime characters in the pictures right now. Cancel that first.")
+        self.assets.remove()
+        with self._lock:
+            if self._features is not None:
+                self._features.close()
+            self._features = self._index = self._parts = None
+            self._options_cache = None
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                os.remove(str(self._features_path) + suffix)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                print(f"[Characters] Could not delete {self._features_path}{suffix}: {e}")
+
+    def reset(self):
+        """The collection was switched, cleared or deleted."""
+        with self._lock:
+            if self._index is not None:
+                self._index.reset()
+            self._options_cache = None
+
+    def close(self):
+        self.assets.cancel_download()
+        self.store.close()
+        with self._lock:
+            if self._features is not None:
+                self._features.close()
+
+    # ------------------------------------------------------------------ names
+
+    def _describe(self, character_id, snapshot, catalog) -> Optional[dict]:
+        """{"id", "en", "zh", "name", "own"} of a character, None when it is not known."""
+        own = snapshot.own.get(character_id)
+        if own is not None:
+            return {"id": character_id, "en": None, "zh": None, "name": own.name, "own": True}
+        listed = catalog.describe(character_id)
+        if listed is None:
+            return None
+        names = snapshot.names.get(character_id)
+        return {"id": character_id, "en": listed["en"], "zh": listed["zh"], "name": names[0] if names else None,
+                "own": False}
+
+    def _characters_of(self, view, path, snapshot, catalog) -> list:
+        found = view.characters_of.get(MediaRegistry.key_for(path), ())
+        out = []
+        for character_id, source in found:
+            character = self._describe(character_id, snapshot, catalog)
+            if character is not None:
+                character["source"] = source
+                out.append(character)
+        return out
+
+    # ------------------------------------------------------------------ status
+
+    def pending(self, collection) -> int:
+        """Descriptions still to make for the collection (0 when not ready); failed ones are not counted."""
+        made = self._make() if collection is not None else None
+        if made is None:
+            return 0
+        total, done, failed = made[2].tagging_counts(collection)
+        return max(0, total - done - failed)
+
+    def has_work(self, collection) -> bool:
+        """Whether a tagging task would get anywhere now: a description is missing and its file is there. False for
+        the pictures of an unplugged drive, which would be looked for at every start otherwise."""
+        made = self._make() if self.pending(collection) > 0 else None
+        if made is None:
+            return False
+        there = {}  # drive or folder -> is it there: a missing one is asked about once
+
+        def is_there(folder):
+            if folder not in there:
+                there[folder] = os.path.isdir(folder)
+            return there[folder]
+
+        for path in made[2].pending_paths(collection):
+            drive, folder = os.path.splitdrive(path)[0], os.path.dirname(path)
+            if (not drive or is_there(drive + os.sep)) and is_there(folder) and os.path.isfile(path):
+                return True
+        return False
+
+    def status(self, collection, reuse_stale=False) -> dict:
+        """What GET /characters/status answers, without "task" (the route adds the task's state to "tagging").
+        While tagging runs (or with `reuse_stale`: the library is being indexed) the counts of the characters may be
+        up to 10 seconds old, so a poll every 1.5 s stays cheap."""
+        enabled = self.enabled
+        out = {
+            "enabled": enabled, "ready": False, "assets": self.assets.status(),
+            "tagging": {"total": 0, "done": 0, "failed": 0, "pending": 0, "state": "idle"},
+            "characters": 0, "tagged_files": 0, "own": [], "names": {}, "names_of": [], "problem": None,
+        }
+        if not enabled:
+            return out
+        made = self._make()
+        out["problem"] = self.store.problem
+        if made is None:
+            return out
+        out["ready"] = True
+        bundle, features, index = made
+        snapshot = self.store.snapshot()
+        # The descriptions are only a cache: one that was damaged is made again, nothing of the user's is lost
+        if out["problem"] is None and features.problem != "broken_file_moved":
+            out["problem"] = features.problem
+        names = {cid: list(items) for cid, items in snapshot.names.items() if items}
+        out["names"] = names
+        out["names_of"] = []
+        for cid, items in names.items():
+            character = self._describe(cid, snapshot, bundle.catalog)
+            if character is not None:
+                out["names_of"].append({**character, "names": list(items)})
+        view = EMPTY_VIEW
+        if collection is not None:
+            total, done, failed = index.tagging_counts(collection)
+            out["tagging"].update(total=total, done=done, failed=failed, pending=max(0, total - done - failed))
+            view = index.view(collection, reuse_stale=reuse_stale or self.is_tagging)
+        out["characters"] = len(view.counts)
+        out["tagged_files"] = len(view.characters_of)
+        out["own"] = [self._own_row(own, view) for own in snapshot.own.values()]
+        return out
+
+    @staticmethod
+    def _own_row(own, view) -> dict:
+        return {"id": own.id, "name": own.name, "series": own.series, "count": view.counts.get(own.id, 0),
+                "examples": view.examples.get(own.id, 0), "needed": OWN_MIN_EXAMPLES}
+
+    def own_summary(self, collection, character_id) -> Optional[dict]:
+        """{"id", "name", "examples", "needed"} of an own character (what POST /characters/fix and /own answer as
+        "own"); None for a listed character or an unknown id."""
+        own = self.store.snapshot().own.get(character_id)
+        if own is None:
+            return None
+        got = self._view(collection)
+        view = got[0] if got else EMPTY_VIEW
+        return {"id": own.id, "name": own.name, "examples": view.examples.get(own.id, 0), "needed": OWN_MIN_EXAMPLES}
+
+    # ------------------------------------------------------------------ reading
+
+    def filter_sets(self, collection, ids, reuse_stale=False) -> dict:
+        """{character id: frozenset of the registry keys of the files that show it}; an unknown id gets an empty set."""
+        got = self._view(collection, reuse_stale)
+        files_of = got[0].files_of if got else {}
+        return {cid: files_of.get(cid, frozenset()) for cid in ids}
+
+    def tagged_frames(self, collection, ids, reuse_stale=False) -> dict:
+        """{video registry key: record ids of the frames that show any of these characters}."""
+        got = self._view(collection, reuse_stale)
+        if got is None:
+            return {}
+        ids = list(ids)
+        out = {}
+        for video_key, per_character in got[0].frames_of.items():
+            frames = [per_character[cid] for cid in ids if cid in per_character]
+            if frames:
+                out[video_key] = frozenset().union(*frames)
+        return out
+
+    def attach(self, results, collection, reuse_stale=False):
+        """Adds result["characters"] (the character, then "source": "auto" or "you") to every result whose file
+        shows any; touches nothing but the result dicts it was given. A search never waits for a view that another
+        request is building: it gets the last one."""
+        got = self._view(collection, reuse_stale, wait=False)
+        if got is None or not got[0].characters_of:
+            return
+        view, bundle = got
+        snapshot = self.store.snapshot()
+        for result in results:
+            path = result.get("path") if isinstance(result, dict) else None
+            if not isinstance(path, str) or not path:
+                continue
+            characters = self._characters_of(view, path, snapshot, bundle.catalog)
+            if characters:
+                result["characters"] = characters
+
+    def options(self, collection, reuse_stale=False) -> dict:
+        """{"characters_available", "characters"}: the groups of the Character filter (see the build spec)."""
+        got = self._view(collection, reuse_stale)
+        if got is None:
+            return {"characters_available": False, "characters": []}
+        view, bundle = got
+        snapshot = self.store.snapshot()
+        cached = self._options_cache
+        # The view and the bundle by identity (the cache holds them, so an address is never reused)
+        if cached is None or cached[0] is not view or cached[1] is not bundle or cached[2] != snapshot.version:
+            cached = self._options_cache = (view, bundle, snapshot.version, self._groups(view, bundle.catalog, snapshot))
+        return {"characters_available": True, "characters": cached[3]}
+
+    def _groups(self, view, catalog, snapshot) -> list:
+        series_of_text = {}
+        for tag, entry in catalog.series.items():
+            for text in (entry["en"], entry["zh"]):
+                if text:
+                    series_of_text.setdefault(normalize(text, catalog.t2s), tag)
+        members = {}  # group id -> [character id]
+        for cid in view.counts:
+            if cid in snapshot.own:
+                continue
+            listed = catalog.characters.get(cid)
+            if listed is None:
+                continue
+            for tag in listed.series or (GROUP_OTHER,):
+                members.setdefault(tag, []).append(cid)
+        for cid, own in snapshot.own.items():
+            tag = series_of_text.get(normalize(own.series, catalog.t2s)) if own.series.strip() else None
+            members.setdefault(tag or GROUP_OWN, []).append(cid)
+
+        def character(cid):
+            item = self._describe(cid, snapshot, catalog)
+            item["count"] = view.counts.get(cid, 0)
+            item["preview"] = view.previews.get(cid)
+            return item
+
+        def sort_name(item):
+            return (item["name"] or item["zh"] or item["en"] or "").casefold()
+
+        groups = []
+        for tag, cids in members.items():
+            items = sorted((character(cid) for cid in cids), key=lambda c: (-c["count"], sort_name(c)))
+            files = set()
+            for cid in cids:
+                files |= view.files_of.get(cid, frozenset())
+            if tag == GROUP_OWN:
+                head = {"id": GROUP_OWN, "kind": "own", "en": "Your characters", "zh": None}
+            elif tag == GROUP_OTHER:
+                head = {"id": GROUP_OTHER, "kind": "other", "en": "Other", "zh": None}
+            else:
+                head = {"id": tag, "kind": "series", "en": catalog.series[tag]["en"], "zh": catalog.series[tag]["zh"]}
+            groups.append({**head, "count": len(files), "characters": items})
+        rank = {"own": 0, "series": 1, "other": 2}
+        groups.sort(key=lambda g: (rank[g["kind"]], -g["count"], (g["zh"] or g["en"]).casefold()))
+        return groups
+
+    def suggest(self, collection, query, limit=8, include_unused=False, reuse_stale=False) -> list:
+        """Characters whose name matches `query`, best first (Catalog.suggest) with the user's names and own
+        characters and the number of files of each. The counts may be old while tagging runs (or with `reuse_stale`)
+        and while another request builds the library's view: typing never waits for it."""
+        got = self._view(collection, reuse_stale=reuse_stale or self.is_tagging, wait=False)
+        if got is None:
+            return []
+        view, bundle = got
+        snapshot = self.store.snapshot()
+        return bundle.catalog.suggest(query, view.counts, own=list(snapshot.own.values()), user_names=snapshot.names,
+                                      limit=limit, include_unused=include_unused)
+
+    # ------------------------------------------------------------------ writing
+
+    def _require_enabled(self):
+        if not self.enabled:
+            raise NotReady("Anime characters are turned off.")
+
+    def _require_ready(self):
+        """The asset Bundle; NotReady when the feature is off or its files are not there."""
+        self._require_enabled()
+        bundle = self._loaded()
+        if bundle is None:
+            raise NotReady("The anime character files are not ready yet.")
+        return bundle
+
+    def _record(self, collection, record_id, path):
+        """(path, metadata) of an indexed record whose path is `path`; ValueError otherwise."""
+        if collection is None:
+            raise ValueError("There is no active index.")
+        fetched = collection.get(ids=[record_id], include=["metadatas"])
+        ids, metas = fetched.get("ids") or [], fetched.get("metadatas") or []
+        meta = metas[ids.index(record_id)] if record_id in ids and metas else None
+        record_path = meta.get("path") if meta else None
+        if not isinstance(record_path, str) or not record_path:
+            raise ValueError(f"Unknown record: {record_id}")
+        if not isinstance(path, str) or MediaRegistry.key_for(record_path) != MediaRegistry.key_for(path):
+            raise ValueError("The path is not the one of that record.")
+        return record_path, meta
+
+    def _check_character(self, character_id, bundle):
+        if character_id.startswith("s:"):
+            if character_id not in self.store.snapshot().own:
+                raise ValueError(f"Unknown character: {character_id}")
+        elif character_id not in bundle.catalog.characters:
+            raise ValueError(f"Unknown character: {character_id}")
+
+    def fix(self, collection, record_id, path, character_id, verdict) -> list:
+        """Marks the file of a record as showing (1) or not showing (-1) a character; 0 takes the mark back. Returns
+        the file's characters afterwards, like attach does. ValueError for an unknown record or character."""
+        bundle = self._require_ready()
+        if isinstance(verdict, bool) or verdict not in (1, -1, 0):
+            raise ValueError("The verdict must be 1, -1 or 0.")
+        record_path, meta = self._record(collection, record_id, path)
+        self._check_character(character_id, bundle)
+        self._write_fix(record_id, record_path, meta, character_id, verdict)
+        return self._file_characters(collection, record_path)
+
+    def _write_fix(self, record_id, record_path, meta, character_id, verdict):
+        frame_ms = frame_ms_of(record_id, meta) if meta.get("media_type", "image") == "video" else None
+        self.store.set_fix(file_key(record_path, meta), character_id, verdict, record_path, frame_ms)
+
+    def _file_characters(self, collection, path) -> list:
+        got = self._view(collection)
+        if got is None:
+            return []
+        return self._characters_of(got[0], path, self.store.snapshot(), got[1].catalog)
+
+    def _check_name(self, name, skip_id=None):
+        if isinstance(name, str):
+            key = _name_key(name.strip())
+            for own in self.store.snapshot().own.values():
+                if own.id != skip_id and _name_key(own.name) == key:
+                    raise DuplicateName(f"There is already a character named {name.strip()!r}.")
+
+    def create_own(self, name, series="", collection=None, record_id=None, path=None) -> dict:
+        """Creates a character of the user's own, optionally with the picture the user is looking at as its first
+        example. Returns {"character", "characters", "own"}: the new character, the characters of that file afterwards
+        (None without an example) and its counts (see own_summary). ValueError (DuplicateName for a taken name) before
+        anything is written when the name or the record is not acceptable."""
+        self._require_enabled()
+        record = None
+        if record_id is not None or path is not None:
+            self._require_ready()
+            record = self._record(collection, record_id, path)
+        self._check_name(name)
+        character_id = self.store.create_own(name, series)
+        characters = None
+        if record is not None:
+            self._write_fix(record_id, record[0], record[1], character_id, 1)
+            characters = self._file_characters(collection, record[0])
+        snapshot = self.store.snapshot()
+        return {
+            "character": {"id": character_id, "en": None, "zh": None, "name": snapshot.own[character_id].name,
+                          "own": True},
+            "characters": characters,
+            "own": self.own_summary(collection, character_id),
+        }
+
+    def update_own(self, character_id, name=None, series=None):
+        """Renames an own character or changes its series. KeyError when unknown; ValueError (DuplicateName) as in
+        create_own."""
+        self._require_enabled()
+        if name is not None:
+            self._check_name(name, skip_id=character_id)
+        self.store.update_own(character_id, name=name, series=series)
+
+    def delete_own(self, character_id):
+        """Deletes an own character with its names and fixes (the pictures stay). KeyError when unknown."""
+        self._require_enabled()
+        self.store.delete_own(character_id)
+
+    def set_names(self, character_id, names):
+        """Replaces the user's extra names of a character (CharacterStore.set_names)."""
+        self._require_enabled()
+        self.store.set_names(character_id, names)
