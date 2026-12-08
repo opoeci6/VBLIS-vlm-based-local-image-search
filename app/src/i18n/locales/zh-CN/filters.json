@@ -55,6 +55,7 @@
     "folders": "文件夹",
     "dateTaken": "拍摄日期",
     "place": "地点",
+    "character": "角色",
     "orientation": "方向",
     "format": "格式",
     "duplicates": "重复项",
@@ -81,6 +82,14 @@
     "credit": "地名数据：GeoNames（CC BY 4.0）",
     "loading": "正在加载地点……",
     "unavailable": "地点不可用"
+  },
+  "character": {
+    "yours": "我的角色",
+    "other": "其他",
+    "find": "在列表中查找",
+    "noMatch": "没有匹配的角色。",
+    "none": "你的图片里还没有找到角色。",
+    "limit": "最多可选 {{max}} 个角色。"
   },
   "format": {
     "images": "图片",

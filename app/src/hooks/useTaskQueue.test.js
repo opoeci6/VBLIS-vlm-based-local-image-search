@@ -235,6 +235,15 @@ describe('useTaskQueue', () => {
       expect(setToast).toHaveBeenCalledWith({ message: 'Task completed: Index: Photos (1 item)', type: 'success' });
     });
 
+    it('says nothing when the search for characters had nothing to look at', async () => {
+      renderHook(() => useTaskQueue(API, setToast));
+      await flush();
+      const done = { id: 'run', type: 'TAG_CHARACTERS', title: 'Find anime characters', status: 'completed', processed_count: 0 };
+      payload = { ...basePayload(), active_task: null, history: [done] };
+      await tick(1200);
+      expect(setToast).not.toHaveBeenCalled();
+    });
+
     it('toasts a failed task by its title', async () => {
       renderHook(() => useTaskQueue(API, setToast));
       await flush();

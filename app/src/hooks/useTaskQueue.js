@@ -64,7 +64,9 @@ export const useTaskQueue = (API_BASE, setToast) => {
       if (prevActiveTaskId.current && !data.active_task && data.history && data.history.length > 0) {
         const lastFinished = data.history[0];
         if (lastFinished.id === prevActiveTaskId.current) {
-          if (lastFinished.status === 'completed') {
+          // The search for anime characters starts by itself; when it found nothing to look at, there is nothing to say
+          const silent = lastFinished.type === 'TAG_CHARACTERS' && !lastFinished.processed_count;
+          if (lastFinished.status === 'completed' && !silent) {
             setToast?.({
               message: i18n.t('messages:taskQueue.completed', { title: taskTitle(lastFinished), count: lastFinished.processed_count ?? 0 }),
               type: 'success'

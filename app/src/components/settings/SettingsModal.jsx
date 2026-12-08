@@ -6,6 +6,7 @@ import { LanguageSection } from './LanguageSection';
 import { PerformanceSection } from './PerformanceSection';
 import { ModelManagementSection } from './ModelManagementSection';
 import { RuntimeSection } from './RuntimeSection';
+import { AnimeCharactersSection } from './AnimeCharactersSection';
 import { SearchTuningSection } from './SearchTuningSection';
 import { IndexDangerZone } from './IndexDangerZone';
 import { ThumbnailCacheSection } from './ThumbnailCacheSection';
@@ -178,6 +179,8 @@ export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiThe
           </SectionWrapper>,
           // The AI engine of the packaged Windows app (nothing, and so an empty hidden wrapper, elsewhere)
           <SectionWrapper key="runtime"><RuntimeSection /></SectionWrapper>,
+          // Finding pictures by anime character: turned on here, with its download, progress and the user's own lists
+          <SectionWrapper key="anime-characters"><AnimeCharactersSection uiTheme={uiTheme} /></SectionWrapper>,
           <SectionWrapper key="models">
             <ModelManagementSection
               models={models}

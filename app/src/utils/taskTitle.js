@@ -21,6 +21,7 @@ const RULES = [
   { type: 'CLEAR_CACHE', pattern: /^Clear (All|Images|Videos) Cache$/, translate: ([, target]) => clearCacheTitles[target.toLowerCase()]() },
   { type: 'SCAN_MEDIA_INFO', pattern: /^Read media details$/, translate: () => i18n.t('queue:taskTitle.scanMediaInfo') },
   { type: 'EXPORT_INDEX', pattern: /^Export index$/, translate: () => i18n.t('queue:taskTitle.exportIndex') },
+  { type: 'TAG_CHARACTERS', pattern: /^Find anime characters$/, translate: () => i18n.t('queue:taskTitle.findCharacters') },
 ];
 
 // The title of a task in the interface language, or task.title unchanged when it is not a known one.

@@ -437,3 +437,15 @@ body:has(.app-overlay) :is(.animate-pulse, .animate-ping, .animate-spin, .animat
   border-color: var(--terminal-background) !important;
   border-radius: 0 !important;
 }
+
+/* The highlighted row of a character list (CharacterPicker): colours inverted, like a pressed terminal button. */
+.terminal-theme .char-option[aria-selected="true"],
+.terminal-theme .char-option[aria-selected="true"] * {
+  background-color: var(--terminal-foreground) !important;
+  color: var(--terminal-background) !important;
+  -webkit-text-fill-color: var(--terminal-background) !important;
+}
+
+.terminal-theme .char-option[aria-selected="true"] svg {
+  stroke: var(--terminal-background) !important;
+}

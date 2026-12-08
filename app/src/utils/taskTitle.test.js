@@ -18,6 +18,7 @@ const BACKEND_TITLES = [
   { type: 'CLEAR_CACHE', title: 'Clear Videos Cache', en: 'Clear Videos Cache', zh: '清除视频缓存' },
   { type: 'SCAN_MEDIA_INFO', title: 'Read media details', en: 'Read media details', zh: '读取媒体详情' },
   { type: 'EXPORT_INDEX', title: 'Export index', en: 'Export index', zh: '导出索引' },
+  { type: 'TAG_CHARACTERS', title: 'Find anime characters', en: 'Find anime characters', zh: '查找动漫角色' },
 ];
 
 describe('taskTitle', () => {
@@ -50,6 +51,8 @@ describe('taskTitle', () => {
     expect(taskTitle({ type: 'INDEX_FOLDERS', title: 'Index 3 Folders now' })).toBe('Index 3 Folders now');
     expect(taskTitle({ type: 'INDEX_FOLDERS', title: 'Index: ' })).toBe('Index: ');
     expect(taskTitle({ type: 'SCAN_MEDIA_INFO', title: 'read media details' })).toBe('read media details');
+    expect(taskTitle({ type: 'TAG_CHARACTERS', title: 'Find anime characters (3/9)' })).toBe('Find anime characters (3/9)');
+    expect(taskTitle({ type: 'TAG_CHARACTERS', title: 'Export index' })).toBe('Export index');
   });
 
   it('returns the title when there is no type or the type is unknown', async () => {
@@ -78,6 +81,7 @@ describe('taskTypeLabel', () => {
     expect(taskTypeLabel('SCAN_MEDIA_INFO')).toBe('SCAN_MEDIA_INFO');
     expect(taskTypeLabel('INDEX_FOLDERS')).toBe('INDEX_FOLDERS');
     expect(taskTypeLabel('EXPORT_INDEX')).toBe('EXPORT_INDEX');
+    expect(taskTypeLabel('TAG_CHARACTERS')).toBe('TAG_CHARACTERS');
   });
 
   it('translates a known type in Chinese', async () => {
@@ -85,6 +89,7 @@ describe('taskTypeLabel', () => {
     expect(taskTypeLabel('SCAN_MEDIA_INFO')).toBe('读取媒体详情');
     expect(taskTypeLabel('CLEAR_CACHE')).toBe('清除缓存');
     expect(taskTypeLabel('EXPORT_INDEX')).toBe('导出索引');
+    expect(taskTypeLabel('TAG_CHARACTERS')).toBe('查找动漫角色');
   });
 
   it('shows an unknown type raw in both languages, without a missing-key error', async () => {

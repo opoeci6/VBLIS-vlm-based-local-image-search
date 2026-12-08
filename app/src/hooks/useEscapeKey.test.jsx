@@ -37,6 +37,16 @@ describe('useEscapeKey', () => {
     expect(onEscape).not.toHaveBeenCalled();
   });
 
+  it('leaves Esc to an input method that is composing', () => {
+    const onEscape = vi.fn();
+    render(<View onEscape={onEscape} />);
+    pressEscape({ isComposing: true });
+    pressEscape({ keyCode: 229 });
+    expect(onEscape).not.toHaveBeenCalled();
+    pressEscape();
+    expect(onEscape).toHaveBeenCalledTimes(1);
+  });
+
   it('closes only the view on top, then the one under it', () => {
     const lower = vi.fn();
     const upper = vi.fn();
