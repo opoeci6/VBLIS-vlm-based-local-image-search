@@ -22,6 +22,7 @@ class TaskType(str, Enum):
     CLEAR_CACHE = "CLEAR_CACHE"
     SCAN_MEDIA_INFO = "SCAN_MEDIA_INFO"
     EXPORT_INDEX = "EXPORT_INDEX"
+    TAG_CHARACTERS = "TAG_CHARACTERS"
 
 
 # Task types that need an AI model loaded before they can run
@@ -31,8 +32,19 @@ MODEL_DEPENDENT_TASK_TYPES = frozenset({
     TaskType.BATCH_REINDEX,
 })
 
+# TAG_CHARACTERS (finding anime characters) is not listed above: it runs without the embedding model, the character
+# files bring their own
+
 # PRUNE_DELETED stays in the enum because persisted queues may still hold it, but nothing runs it
 SUPPORTED_TASK_TYPES = frozenset(TaskType) - {TaskType.PRUNE_DELETED}
+
+
+# Tasks that add pictures to the index: new pictures need descriptions afterwards (see queue_character_tagging)
+INDEXING_TASK_TYPES = frozenset({
+    TaskType.INDEX_FOLDERS,
+    TaskType.REINDEX_FOLDER,
+    TaskType.BATCH_REINDEX,
+})
 
 
 def is_supported_task_type(task_type) -> bool:
@@ -117,6 +129,8 @@ class Task:
             return "Read media details"
         elif task_type == TaskType.EXPORT_INDEX:
             return "Export index"
+        elif task_type == TaskType.TAG_CHARACTERS:
+            return "Find anime characters"
         return str(task_type.value)
 
     def is_paused(self) -> bool:
@@ -131,6 +145,11 @@ class Task:
         self._pause_event.set()
         if self.status == TaskStatus.PAUSED:
             self.status = TaskStatus.RUNNING
+
+    # A long task may ask between two steps whether it should make way (`should_yield`, set by the queue while the
+    # task runs); it then sets `yielded` and returns, and the queue runs it again after the tasks that wait.
+    should_yield = None
+    yielded = False
 
     def check_paused_or_cancelled(self) -> bool:
         """Helper to be called in inner loops.
@@ -399,7 +418,11 @@ class TaskQueueManager:
                 interrupted_task = None
                 if raw_active_task:
                     t = self._task_from_persisted(raw_active_task)
-                    if t and t.status in (TaskStatus.RUNNING, TaskStatus.PAUSED, TaskStatus.QUEUED):
+                    if t and t.type == TaskType.TAG_CHARACTERS and t.status == TaskStatus.RUNNING and not t.is_paused():
+                        # Nobody started it, it runs for hours and goes on where it stopped: no reason to pause
+                        # the queue. The check after the start queues it again (queue_character_tagging)
+                        print("[TaskQueue] The search for anime characters goes on after the start.")
+                    elif t and t.status in (TaskStatus.RUNNING, TaskStatus.PAUSED, TaskStatus.QUEUED):
                         t.status = TaskStatus.QUEUED
                         interrupted_task = t
 
@@ -741,6 +764,8 @@ class TaskQueueManager:
 
             if task_to_run:
                 self._execute_task(task_to_run)
+                if self._put_back(task_to_run):
+                    continue
                 with self.lock:
                     task_to_run.completed_at = time.time()
                     if task_to_run.cancel_requested:
@@ -759,9 +784,61 @@ class TaskQueueManager:
                     self._check_model_mismatch()
                     self.save_to_disk()
                 self._request_warmup()
+                self._queue_character_tagging(task_to_run)
             else:
                 self._wake_event.wait(timeout=0.5)
                 self._wake_event.clear()
+
+    def _others_wait(self, task: Task) -> bool:
+        """Whether a running TAG_CHARACTERS task should make way: another kind of task was queued after it started (an
+        order the user chose before that stays) and could run now."""
+        with self.lock:
+            if self.worker_state in (WorkerState.PAUSED, WorkerState.STOPPING_AFTER_CURRENT):
+                return False
+            waiting = next((t for t in self.pending_queue if t.type != TaskType.TAG_CHARACTERS), None)
+            if waiting is None or waiting.created_at <= (task.started_at or 0):
+                return False
+            return waiting.type not in MODEL_DEPENDENT_TASK_TYPES or self._is_model_loaded()
+
+    def _put_back(self, task: Task) -> bool:
+        """A task that made way (Task.yielded) goes to the end of the queue, without an entry in the history."""
+        with self.lock:
+            if not task.yielded or task.cancel_requested or task.error_count:
+                return False
+            task.yielded = False
+            task.status = TaskStatus.QUEUED
+            task.started_at = None
+            if not any(t.type == task.type for t in self.pending_queue):
+                self.pending_queue.append(task)
+            self.active_task = None
+            if self.worker_state == WorkerState.STOPPING_AFTER_CURRENT:
+                self.worker_state = WorkerState.PAUSED
+            self.save_to_disk()
+            return True
+
+    def queue_character_tagging(self) -> bool:
+        """Queues one TAG_CHARACTERS task when the anime character search is ready and the active collection has
+        records without a description whose files are there. Never raises, never holds the queue's lock while it
+        reads the index. True when a task was queued. Called after an indexing task, after the start and after a
+        model switch."""
+        service = getattr(self.indexer, "characters", None)
+        if service is None:
+            return False
+        try:
+            if not service.ready:
+                return False
+            collection = getattr(self.indexer, "collection", None)
+            if collection is None or not service.has_work(collection):
+                return False
+            return self.enqueue_unique(TaskType.TAG_CHARACTERS, {})[1]
+        except Exception as e:
+            print(f"[Characters] Could not queue the search for characters: {e}")
+            return False
+
+    def _queue_character_tagging(self, task: Task):
+        """After a finished (not cancelled) indexing task: the new pictures need descriptions. Outside the lock."""
+        if task.type in INDEXING_TASK_TYPES and task.status == TaskStatus.COMPLETED:
+            self.queue_character_tagging()
 
     def _request_warmup(self):
         # A finished task may have changed the index or the media details: reload the caches in the background
@@ -797,6 +874,9 @@ class TaskQueueManager:
                 self.indexer.scan_media_info(task_context=task)
             elif task.type == TaskType.EXPORT_INDEX:
                 index_export.run_export_task(self.indexer, task)
+            elif task.type == TaskType.TAG_CHARACTERS:
+                task.should_yield = lambda: self._others_wait(task)
+                self.indexer.tag_characters(task_context=task)
             elif task.type == TaskType.CLEAR_CACHE:
                 target = task.payload.get("target", "all")
                 cache_store.safe_clear_cache(target=target)

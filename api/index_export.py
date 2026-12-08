@@ -8,13 +8,22 @@ it and search it read-only. The file is a ZIP container:
     folders.json               {"roots": [...]} the indexed folders of the collection
     thumbnails/images/<hash>_thumb.jpg      image thumbnails, named like the image cache's files
     thumbnails/videos/<sha>_<ms>.jpg        video frame thumbnails, named by the record id (video:<sha>:<ms>)
+    characters/user.jsonl      what the user made for the character search (CharacterStore.export_rows), only when
+                               there is any
+    characters/features.jsonl  {"model_sha", "count"}, then one {"key", "signature"} per description
+    characters/features.npy    float16 (count, 768): those descriptions, in the same order (the exported records'
+                               only; only when the character search is on and some exist)
 
 Records go out in chunks so a library of any size never sits in memory. Nothing is written under the data
 folder: the file is built next to its target as <target>.partial and moved into place when it is complete."""
 import json
 import os
+import pathlib
 import re
+import shutil
 import socket
+import sqlite3
+import tempfile
 import time
 import zipfile
 from datetime import datetime, timezone
@@ -28,6 +37,15 @@ EXTENSION = ".vblis-export"
 DEFAULT_CHUNK_SIZE = 2000  # records per Chroma read and per .npy member (2000 x 1152 floats is 9 MB)
 THUMBNAIL_PROGRESS_STEP = 500
 DEFAULT_MODEL = "google/siglip2-base-patch16-224"  # what app_state loads when ACTIVE_MODEL is not set
+
+# The character search's files (characters.py names them too; tests check that they agree)
+CHARACTER_SWITCH = "ANIME_CHARACTERS"
+CHARACTER_STORE_FILE = "characters.sqlite3"
+CHARACTER_FEATURES_PATH = ("characters", "features.sqlite3")   # under the cache folder
+CHARACTER_USER_MEMBER = "characters/user.jsonl"
+CHARACTER_FEATURES_MEMBER = "characters/features.jsonl"
+CHARACTER_VECTORS_MEMBER = "characters/features.npy"
+FEATURE_READ_CHUNK = 500   # keys per SELECT ... IN (...), under SQLite's variable limit
 
 _IMAGE_HASH = re.compile(r"^[0-9a-f]{64}$")
 _VIDEO_ID = re.compile(r"^video:([0-9a-f]{64}):(\d+)$")
@@ -55,6 +73,28 @@ class ExportResult(NamedTuple):
     video_thumbnails: int
     bytes: int
     seconds: float
+    character_rows: int = 0      # rows of characters/user.jsonl
+    character_features: int = 0  # descriptions in characters/features.*
+
+
+class CharacterSources(NamedTuple):
+    """Where an export gets the character search's data. `user_rows()` answers the user's own work (their characters,
+    names and corrections: exported whether or not the feature is on); `features_path` is the description store, None
+    when the feature is off (off means off: nothing of it is read)."""
+    user_rows: Optional[Callable[[], list]] = None
+    features_path: Optional[str] = None
+
+
+def character_sources(store, cache_dir, features_on) -> CharacterSources:
+    """The CharacterSources of a data folder. `store` is a CharacterStore or None; a store whose file does not exist
+    yet is not opened (that would create it), and a feature that is off exports no descriptions."""
+    rows = store.export_rows if store is not None and os.path.exists(store.db_path) else None
+    path = os.path.join(os.fspath(cache_dir), *CHARACTER_FEATURES_PATH) if features_on and cache_dir else None
+    return CharacterSources(rows, path)
+
+
+def character_switch_on() -> bool:
+    return os.environ.get(CHARACTER_SWITCH, "").strip().lower() in ("true", "1", "yes", "on")
 
 
 def collection_name_for(model_id: str) -> str:
@@ -122,8 +162,128 @@ def _remove_quietly(path: str) -> None:
         pass
 
 
+def _readonly_uri(db_path) -> str:
+    return pathlib.Path(os.path.abspath(db_path)).as_uri() + "?mode=ro"
+
+
+def read_feature_sha(db_path) -> Optional[str]:
+    """The model sha a description store was made with, read without changing it (a store opened with another sha
+    would be emptied). None when there is no file, or none was recorded yet; sqlite3.Error for a file that can't
+    be read."""
+    if not os.path.isfile(db_path):
+        return None
+    conn = sqlite3.connect(_readonly_uri(db_path), uri=True, timeout=5.0)
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key = 'model_sha'").fetchone()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e):
+            return None
+        raise
+    finally:
+        conn.close()
+    return row[0] if row is not None and isinstance(row[0], str) and row[0] else None
+
+
+def _read_features(db_path, wanted, check_stop):
+    """(model sha, [(key, signature)], a temp file with their float16 vectors back to back) for the keys of `wanted`
+    ({key: signature}) that have a description with that signature, in the order of `wanted`; None when there are
+    none. Read-only: the file is never changed. The caller closes the temp file."""
+    from character_features import VECTOR_BYTES
+
+    if not os.path.isfile(db_path):
+        return None
+    conn = sqlite3.connect(_readonly_uri(db_path), uri=True, timeout=5.0)
+    data = tempfile.TemporaryFile()
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key = 'model_sha'").fetchone()
+        if row is None or not isinstance(row[0], str) or not row[0]:
+            data.close()
+            return None
+        keys = list(wanted)
+        kept = []
+        for start in range(0, len(keys), FEATURE_READ_CHUNK):
+            check_stop()
+            batch = keys[start:start + FEATURE_READ_CHUNK]
+            found = {}
+            for key, signature, blob in conn.execute(
+                    f"SELECT key, signature, vec FROM features WHERE vec IS NOT NULL AND key IN ({', '.join('?' * len(batch))})",
+                    batch):
+                if len(blob) == VECTOR_BYTES and signature == wanted[key]:
+                    found[key] = blob
+            for key in batch:
+                if key in found:
+                    kept.append((key, wanted[key]))
+                    data.write(found[key])
+        if not kept:
+            data.close()
+            return None
+        data.seek(0)
+        return row[0], kept, data
+    except BaseException:
+        data.close()
+        raise
+    finally:
+        conn.close()
+
+
+def _npy_header(rows: int, columns: int) -> bytes:
+    """The header of a little-endian float16 .npy file of shape (rows, columns) with its magic string: what np.save
+    would write first."""
+    import io
+
+    import numpy as np
+
+    buf = io.BytesIO()
+    np.lib.format.write_array_header_1_0(buf, {"descr": "<f2", "fortran_order": False, "shape": (rows, columns)})
+    return buf.getvalue()
+
+
+def _write_characters(zf, sources, wanted, check_stop, file_keys=frozenset()) -> tuple:
+    """Adds the character members: (user rows, descriptions) written. What the user made goes out whenever there is
+    any, but a fix only when its file is in the export (`file_keys`: the file keys of the exported records): a fix
+    names a path, and the export must not tell about files of folders it does not hold. The descriptions of `wanted`
+    ({feature key: signature} of the exported records) go out only when the feature is on and some exist. A failure
+    to read either is logged and leaves it out: it never fails the export."""
+    from character_features import FEATURE_DIM
+
+    if sources is None:
+        return 0, 0
+    user_count = feature_count = 0
+    if sources.user_rows is not None:
+        try:
+            rows = [row for row in sources.user_rows() if row.get("kind") != "fix" or row.get("file_key") in file_keys]
+        except Exception as e:  # noqa: BLE001
+            print(f"[Export] Your own characters could not be read, so they are not in the export: {e!r}")
+            rows = []
+        if rows:
+            _write_jsonl(zf, CHARACTER_USER_MEMBER, rows)
+            user_count = len(rows)
+    if sources.features_path and wanted:
+        try:
+            found = _read_features(sources.features_path, wanted, check_stop)
+        except ExportCancelled:
+            raise
+        except Exception as e:  # noqa: BLE001
+            print(f"[Export] The character descriptions could not be read, so they are not in the export: {e!r}")
+            found = None
+        if found is not None:
+            sha, kept, data = found
+            try:
+                lines = [{"model_sha": sha, "count": len(kept)}] + [{"key": k, "signature": s} for k, s in kept]
+                _write_jsonl(zf, CHARACTER_FEATURES_MEMBER, lines)
+                with zf.open(_member(CHARACTER_VECTORS_MEMBER, zipfile.ZIP_STORED), "w", force_zip64=True) as member:
+                    member.write(_npy_header(len(kept), FEATURE_DIM))
+                    shutil.copyfileobj(data, member)
+                feature_count = len(kept)
+            finally:
+                data.close()
+        else:
+            print("[Export] No character descriptions of the exported pictures were found; none are in the export.")
+    return user_count, feature_count
+
+
 def _write_archive(zf, client, collection_name, model_id, registry, folders, image_cache_dir, video_cache_dir,
-                   thumbnails, rotation_for, progress, should_stop, chunk_size) -> dict:
+                   thumbnails, rotation_for, progress, should_stop, chunk_size, characters=None) -> dict:
     """Fill the open archive; returns the counts for the manifest."""
     def report(done, total, label):
         if progress is not None:
@@ -142,6 +302,10 @@ def _write_archive(zf, client, collection_name, model_id, registry, folders, ima
         raise ExportError(f"The index for {model_id} is empty.", "no_index")
     total = len(ids)
 
+    from character_store import feature_key, file_key
+
+    wanted = {} if characters is not None and characters.features_path else None  # feature key -> signature
+    file_keys = set()  # the file keys of the exported records (the user's fixes go out only for these)
     dimensions = None
     records = images = chunks = 0
     image_hashes = set()
@@ -167,8 +331,19 @@ def _write_archive(zf, client, collection_name, model_id, registry, folders, ima
             rows.append({"id": record_id, "metadata": metadata})
             vectors.append(vector)
             path = metadata.get("path")
+            if characters is not None and characters.user_rows is not None:
+                try:
+                    file_keys.add(file_key(path if isinstance(path, str) else "", metadata))
+                except (ValueError, TypeError):
+                    pass
             if isinstance(path, str) and path:
                 registry_keys.add(registry.key_for(path))
+                if wanted is not None:
+                    try:
+                        key, signature = feature_key(record_id, path, metadata)
+                        wanted.setdefault(key, signature)
+                    except (ValueError, TypeError):
+                        pass
             if metadata.get("media_type") == "video":
                 video_frames.append((record_id, path, metadata.get("timestamp_seconds")))
             else:
@@ -192,6 +367,8 @@ def _write_archive(zf, client, collection_name, model_id, registry, folders, ima
     _write_jsonl(zf, "registry.jsonl", registry_rows)
     roots = sorted(folders.selected(collection_name))
     _write_json(zf, "folders.json", {"roots": roots})
+    check_stop()
+    character_rows, character_features = _write_characters(zf, characters, wanted, check_stop, file_keys)
 
     image_thumbnails = video_thumbnails = 0
     if thumbnails:
@@ -260,16 +437,18 @@ def _write_archive(zf, client, collection_name, model_id, registry, folders, ima
         "counts": counts,
         "roots": roots,
     })
-    return counts
+    # Not in the manifest: an export without characters stays what older versions wrote
+    return {**counts, "character_rows": character_rows, "character_features": character_features}
 
 
 def export_index(client, collection_name, model_id, registry, folders, image_cache_dir, video_cache_dir, out_path, *,
                  thumbnails=True, rotation_for=None, progress=None, should_stop=None,
-                 chunk_size=DEFAULT_CHUNK_SIZE) -> ExportResult:
+                 chunk_size=DEFAULT_CHUNK_SIZE, characters=None) -> ExportResult:
     """Write the collection to out_path (replacing a file there). progress(done, total, label) is called after
     each chunk and now and then while thumbnails are copied; should_stop() is checked between chunks and
     raises ExportCancelled when it answers True. On any failure the partial file is deleted and the target
-    is left as it was. rotation_for(path) gives a video's display rotation for its thumbnail cache key."""
+    is left as it was. rotation_for(path) gives a video's display rotation for its thumbnail cache key. `characters`
+    (CharacterSources) adds the character search's members; without it the file is the one older versions wrote."""
     started = time.monotonic()
     out_path = os.fspath(out_path)
     partial = out_path + ".partial"
@@ -277,7 +456,7 @@ def export_index(client, collection_name, model_id, registry, folders, image_cac
         with zipfile.ZipFile(partial, "w", allowZip64=True) as zf:
             counts = _write_archive(zf, client, collection_name, model_id, registry, folders, image_cache_dir,
                                     video_cache_dir, thumbnails, rotation_for, progress, should_stop,
-                                    max(1, int(chunk_size)))
+                                    max(1, int(chunk_size)), characters)
         os.replace(partial, out_path)
     except BaseException:
         _remove_quietly(partial)
@@ -287,6 +466,7 @@ def export_index(client, collection_name, model_id, registry, folders, image_cac
         registry_rows=counts["registry_rows"], image_thumbnails=counts["image_thumbnails"],
         video_thumbnails=counts["video_thumbnails"], bytes=os.path.getsize(out_path),
         seconds=round(time.monotonic() - started, 1),
+        character_rows=counts["character_rows"], character_features=counts["character_features"],
     )
 
 
@@ -302,6 +482,19 @@ def human_size(size: int) -> str:
 
 def summary(result: ExportResult) -> str:
     return f"Exported {result.records:,} items to {os.path.basename(result.path)} ({human_size(result.bytes)})"
+
+
+def _character_sources_of(indexer) -> Optional[CharacterSources]:
+    """What the running app's character service offers an export; None for an indexer without one."""
+    service = getattr(indexer, "characters", None)
+    cache_dir = getattr(indexer, "cache_dir", None)
+    if service is None or cache_dir is None:
+        return None
+    try:
+        return character_sources(service.store, cache_dir, bool(service.enabled))
+    except Exception as e:  # noqa: BLE001  (the character search must not stop an export)
+        print(f"[Export] The character search could not be read, so it is not in the export: {e!r}")
+        return None
 
 
 def run_export_task(indexer, task) -> None:
@@ -328,7 +521,7 @@ def run_export_task(indexer, task) -> None:
             indexer.client, collection_name_for(model_id), model_id, indexer.media_registry, indexer.folders,
             paths.IMAGE_CACHE_DIR, indexer.video_cache_dir, out_path,
             thumbnails=bool(payload.get("thumbnails", True)), rotation_for=indexer.video_rotation,
-            progress=progress, should_stop=should_stop,
+            progress=progress, should_stop=should_stop, characters=_character_sources_of(indexer),
         )
     except ExportCancelled:
         return

@@ -1,0 +1,733 @@
+# Corrections to the catalogue, applied last by build_names.py.
+# kind <tab> key <tab> value <tab> note
+# kinds: zh (Chinese name of a character tag, "-" = none), en (English name), names (extra search names, "|" between),
+#        series (series tags of a character, "," between, "-" = none), series_en, series_zh (series tag -> name)
+# A note says where the value was checked: "danbooru" = the Chinese name appears in the other names of its characters.
+series_en	toaru_kagaku_no_railgun	A Certain Scientific Railgun	title-casing the tag is wrong
+series_en	toaru_majutsu_no_index	A Certain Magical Index
+series_en	boku_no_hero_academia	My Hero Academia
+series_en	shingeki_no_kyojin	Attack on Titan
+series_en	kimetsu_no_yaiba	Demon Slayer: Kimetsu no Yaiba
+series_en	jujutsu_kaisen	Jujutsu Kaisen
+series_en	jojo_no_kimyou_na_bouken	JoJo's Bizarre Adventure
+series_en	diamond_wa_kudakenai	JoJo's Bizarre Adventure: Diamond Is Unbreakable
+series_en	vento_aureo	JoJo's Bizarre Adventure: Golden Wind
+series_en	kono_subarashii_sekai_ni_shukufuku_wo!	KonoSuba
+series_en	suzumiya_haruhi_no_yuuutsu	The Melancholy of Haruhi Suzumiya
+series_en	mahou_shoujo_madoka_magica	Puella Magi Madoka Magica
+series_en	mahou_shoujo_madoka_magica_(anime)	Puella Magi Madoka Magica (Anime)
+series_en	higurashi_no_naku_koro_ni	Higurashi When They Cry
+series_en	umineko_no_naku_koro_ni	Umineko When They Cry
+series_en	lyrical_nanoha	Magical Girl Lyrical Nanoha
+series_en	kobayashi-san_chi_no_maidragon	Miss Kobayashi's Dragon Maid
+series_en	go-toubun_no_hanayome	The Quintessential Quintuplets
+series_en	onii-chan_wa_oshimai!	Onimai: I'm Now Your Sister!
+series_en	gochuumon_wa_usagi_desu_ka?	Is the Order a Rabbit?
+series_en	watashi_ga_motenai_no_wa_dou_kangaetemo_omaera_ga_warui!	No Matter How I Look at It, It's You Guys' Fault I'm Not Popular!
+series_en	senki_zesshou_symphogear	Symphogear
+series_en	re:zero_kara_hajimeru_isekai_seikatsu	Re:Zero - Starting Life in Another World
+series_en	bocchi_the_rock!	Bocchi the Rock!
+series_en	k-on!	K-On!
+series_en	bang_dream!	BanG Dream!
+series_en	blazblue	BlazBlue
+series_en	idolmaster	The Idolmaster
+series_en	idolmaster_(classic)	The Idolmaster (Classic)
+series_en	idolmaster_cinderella_girls	The Idolmaster Cinderella Girls
+series_en	idolmaster_shiny_colors	The Idolmaster Shiny Colors
+series_en	idolmaster_million_live!	The Idolmaster Million Live!
+series_en	touhou	Touhou Project
+series_en	touhou_(pc-98)	Touhou Project (PC-98)
+series_en	umamusume	Umamusume: Pretty Derby
+series_en	precure	Pretty Cure
+series_en	honkai_(series)	Honkai
+series_en	pokemon_swsh	Pokemon Sword & Shield
+series_en	pokemon_sv	Pokemon Scarlet & Violet
+series_en	pokemon_sm	Pokemon Sun & Moon
+series_en	pokemon_bw	Pokemon Black & White
+series_en	nijisanji_en	Nijisanji EN
+series_en	overwatch_1	Overwatch (First Game)
+series_en	love_live!	Love Live!
+series_en	hololive	Hololive
+series_en	fate_(series)	Fate
+series_zh	kantai_collection	舰队Collection	danbooru
+series_zh	pokemon	宝可梦	danbooru
+series_zh	touhou	东方Project	danbooru
+series_zh	idolmaster	偶像大师	danbooru
+series_zh	blue_archive	蔚蓝档案	danbooru
+series_zh	genshin_impact	原神	danbooru
+series_zh	arknights	明日方舟	danbooru
+series_zh	umamusume	赛马娘	danbooru
+series_zh	azur_lane	碧蓝航线	danbooru
+series_zh	girls_und_panzer	少女与战车	danbooru
+series_zh	girls'_frontline	少女前线	danbooru
+series_zh	final_fantasy	最终幻想	danbooru
+series_zh	touken_ranbu	刀剑乱舞	danbooru
+series_zh	honkai:_star_rail	崩坏：星穹铁道	danbooru
+series_zh	chainsaw_man	电锯人	danbooru
+series_zh	one_piece	海贼王	danbooru
+series_zh	sword_art_online	刀剑神域	danbooru
+series_zh	dragon_ball	龙珠	danbooru
+series_zh	naruto_(series)	火影忍者	danbooru
+series_zh	mushoku_tensei	无职转生	danbooru
+series_zh	guilty_gear	罪恶装备	Wikidata has 圣骑士之战, a Taiwanese title
+series_zh	strike_witches	强袭魔女	Wikidata has 机械化魔女, a Taiwanese title
+series_zh	overwatch	守望先锋	Wikidata has 斗阵特攻系列, a Taiwanese title
+series_zh	mario_(series)	超级马力欧系列	Wikidata has 玛利欧电子游戏系列, a Taiwanese title
+series_zh	nijisanji_en	彩虹社EN	Wikidata has 虹三社 EN
+series_zh	fire_emblem	火焰纹章系列	mainland title (Wikidata 火焰之纹章, Taiwanese)
+series_zh	fire_emblem:_three_houses	火焰纹章 风花雪月
+series_zh	fire_emblem_awakening	火焰纹章：觉醒
+series_zh	fire_emblem_fates	火焰纹章 if
+series_zh	persona	女神异闻录	same as the Wikidata labels of persona_3, persona_4, persona_5
+series_zh	toaru_kagaku_no_railgun	某科学的超电磁炮
+series_zh	kill_la_kill	斩服少女
+series_zh	sonic_(series)	索尼克系列
+series_zh	tales_of_(series)	传说系列
+zh	momoi_(blue_archive)	才羽桃	Wikidata lists 才羽桃 and 才羽桃井 (a fan spelling); the official sister names are 才羽桃 and 才羽绿
+zh	sensei_(blue_archive)	老师	Wikidata: 老師; the generic word 先生 is not what Chinese players call it
+zh	ayanami_rei	绫波丽	danbooru; Wikidata has the Taiwanese 綾波零
+zh	makima_(chainsaw_man)	玛奇玛	danbooru; Wikidata 真纪真 is a Taiwanese rendering
+zh	eren_yeager	艾伦·耶格尔	danbooru
+zh	armin_arlert	阿尔敏·阿诺德	danbooru
+zh	dio_brando	迪奥·布兰度	danbooru
+zh	sephiroth	萨菲罗斯	danbooru
+zh	edward_elric	爱德华·艾尔利克	danbooru (the same without the dot)
+zh	alphonse_elric	阿尔冯斯·艾尔利克	danbooru (the same without the dot)
+zh	trafalgar_law	特拉法尔加·罗	danbooru
+zh	hoshimiya_ichigo	星宫莓	danbooru
+zh	widowmaker_(overwatch)	黑百合	danbooru; Wikidata 奪命女 is the Taiwanese name
+zh	samus_aran	萨姆斯·阿兰	danbooru
+zh	watson_amelia	华生·阿米莉亚	danbooru
+zh	kaho_(blue_archive)	桑上嘉穗	danbooru
+zh	aru_(blue_archive)	陆八魔阿露	danbooru
+zh	hestia_(danmachi)	赫斯提亚	danbooru
+zh	kokkoro_(princess_connect!)	可可萝	danbooru
+zh	carmilla_(fate)	卡米拉	danbooru
+zh	stark_(sousou_no_frieren)	休塔尔克	danbooru
+zh	scaramouche_(genshin_impact)	散兵	danbooru; 流浪者 is the later name of wanderer_(genshin_impact)
+zh	ultimate_madoka	圆神	danbooru
+zh	akuma_homura	-	Wikidata gave the name of akemi_homura
+zh	callie_(splatoon)	-	Wikidata gave the name of the pair (Squid Sisters)
+zh	marie_(splatoon)	-	Wikidata gave the name of the pair (Squid Sisters)
+series	toujou_nozomi	love_live!_school_idol_project	no series from PixAI; the tag says it
+series	kousaka_honoka	love_live!_school_idol_project
+series	tennouji_rina	love_live!_nijigasaki_high_school_idol_club
+series	takasaki_yuu	love_live!_nijigasaki_high_school_idol_club
+series	ousaka_shizuku	love_live!_nijigasaki_high_school_idol_club
+series	uraraka_ochako	boku_no_hero_academia
+series	todoroki_shouto	boku_no_hero_academia
+series	jirou_kyouka	boku_no_hero_academia
+series	hadou_nejire	boku_no_hero_academia
+series	kirishima_eijirou	boku_no_hero_academia
+series	asakura_ryouko	suzumiya_haruhi_no_yuuutsu
+series	lilith_aensland	darkstalkers
+series	felicia_(vampire)	darkstalkers
+series	bardiche	lyrical_nanoha
+series	leafa	sword_art_online
+series	kero	cardcaptor_sakura
+series	white_mage	final_fantasy
+series	chocobo	final_fantasy
+series	rx-78-2	gundam
+series	sans	undertale
+series	neo_politan	rwby
+series	yuuki_juudai	yu-gi-oh!_gx
+series	fudou_yuusei	yu-gi-oh!_5d's
+series	bianka_durandal_ataegina	honkai_impact_3rd
+series	falin_thorden	dungeon_meshi
+series	laios_thorden	dungeon_meshi
+series	elizabeth_bathory_(first_ascension)_(fate)	fate/grand_order,fate_(series)
+zh	chen	橙	reviewed by hand
+zh	hibiki_(kancolle)	响	reviewed by hand
+zh	inazuma_(kancolle)	电	reviewed by hand
+zh	ikazuchi_(kancolle)	雷	reviewed by hand
+zh	akatsuki_(kancolle)	晓	reviewed by hand
+zh	ushio_(kancolle)	潮	reviewed by hand
+zh	akebono_(kancolle)	曙	reviewed by hand
+zh	sazanami_(kancolle)	涟	reviewed by hand
+zh	kasumi_(kancolle)	霞	reviewed by hand
+zh	lumine_(genshin_impact)	荧	reviewed by hand
+zh	aether_(genshin_impact)	空	reviewed by hand
+zh	xiao_(genshin_impact)	魈	reviewed by hand
+zh	jean_(genshin_impact)	琴	reviewed by hand
+zh	ch'en_(arknights)	陈	reviewed by hand
+zh	mythra_(xenoblade)	光	reviewed by hand
+zh	fujimaru_ritsuka_(male)	藤丸立香	reviewed by hand
+zh	fujimaru_ritsuka_(female)	藤丸立香	reviewed by hand
+zh	nishizumi_miho	西住美穗	reviewed by hand
+zh	nishizumi_maho	西住真穗	reviewed by hand
+zh	itsumi_erika	逸见艾丽卡	reviewed by hand
+zh	darjeeling_(girls_und_panzer)	大吉岭	reviewed by hand
+zh	illyasviel_von_einzbern	伊莉雅斯菲尔·冯·爱因兹贝伦	reviewed by hand
+zh	chloe_von_einzbern	克洛伊·冯·爱因兹贝伦	reviewed by hand
+zh	scathach_(fate)	斯卡哈	reviewed by hand
+zh	producer_(idolmaster)	制作人	reviewed by hand
+zh	hoshimachi_suisei	星街彗星	reviewed by hand
+zh	oozora_subaru	大空昴	reviewed by hand
+zh	himekaidou_hatate	姬海棠果	reviewed by hand
+zh	toujou_nozomi	东条希	reviewed by hand
+zh	kousaka_honoka	高坂穗乃果	reviewed by hand
+zh	gardevoir	沙奈朵	reviewed by hand
+zh	tamamo_no_mae_(fate/extra)	玉藻前	reviewed by hand
+zh	hata_no_kokoro	秦心	reviewed by hand
+zh	kurodani_yamame	黑谷山女	reviewed by hand
+zh	kisume	琪斯美	reviewed by hand
+zh	kishin_sagume	稀神探女	reviewed by hand
+zh	marnie_(pokemon)	玛俐	reviewed by hand
+zh	hilda_(pokemon)	斗子	reviewed by hand
+zh	serena_(pokemon)	莎莉娜	reviewed by hand
+zh	selene_(pokemon)	美月	reviewed by hand
+zh	red_(pokemon)	赤红	reviewed by hand
+zh	prinz_eugen_(kancolle)	欧根亲王	reviewed by hand
+zh	bismarck_(kancolle)	俾斯麦	reviewed by hand
+zh	iowa_(kancolle)	衣阿华	reviewed by hand
+zh	formidable_(azur_lane)	可畏	reviewed by hand
+zh	sirius_(azur_lane)	天狼星	reviewed by hand
+zh	kaban_(kemono_friends)	小包	reviewed by hand
+zh	medusa_(fate)	美杜莎	reviewed by hand
+zh	medusa_(rider)_(fate)	美杜莎	reviewed by hand
+zh	okita_souji_(koha-ace)	冲田总司	reviewed by hand
+zh	nero_claudius_(fate/extra)	尼禄·克劳狄乌斯	reviewed by hand
+zh	mordred_(fate/apocrypha)	莫德雷德	reviewed by hand
+zh	ereshkigal_(fate)	埃列什基伽勒	reviewed by hand
+zh	florence_nightingale_(fate)	南丁格尔	reviewed by hand
+zh	cu_chulainn_(fate/stay_night)	库·丘林	reviewed by hand
+zh	anya_(spy_x_family)	阿尼亚	reviewed by hand
+zh	uraraka_ochako	丽日御茶子	reviewed by hand
+zh	ahri_(league_of_legends)	阿狸	reviewed by hand
+zh	black_rock_shooter_(character)	黑岩射手	reviewed by hand
+zh	narukami_yuu	鸣上悠	reviewed by hand
+zh	jougasaki_mika	城崎美嘉	reviewed by hand
+zh	takatsuki_yayoi	高槻弥生	reviewed by hand
+zh	ichinose_shiki	一之濑志希	reviewed by hand
+zh	tachibana_arisu	橘爱丽丝	reviewed by hand
+zh	hanako_(blue_archive)	浦和花子	reviewed by hand
+zh	djeeta_(granblue_fantasy)	姬塔	reviewed by hand
+zh	doctor_(arknights)	博士	reviewed by hand
+zh	northern_ocean_princess	北方栖姬	reviewed by hand
+zh	nishikino_maki	西木野真姬	reviewed by hand
+zh	shuten_douji_(fate)	酒吞童子	reviewed by hand
+zh	ninomae_ina'nis	一伊那尔栖	reviewed by hand
+series_zh	fate_(series)	Fate系列	reviewed by hand
+series_zh	idolmaster_(classic)	偶像大师	reviewed by hand
+series_zh	pokemon_swsh	宝可梦 剑／盾	reviewed by hand
+series_zh	pokemon_sv	宝可梦 朱／紫	reviewed by hand
+series_zh	world_witches_series	世界魔女系列	reviewed by hand
+series_zh	gundam	高达系列	reviewed by hand
+series_zh	mahou_shoujo_madoka_magica_(anime)	魔法少女小圆	reviewed by hand
+series_zh	vento_aureo	JoJo的奇妙冒险 黄金之风	reviewed by hand
+series_zh	touhou_(pc-98)	东方Project 旧作	reviewed by hand
+series_zh	neptune_(series)	海王星系列	reviewed by hand
+series_zh	overwatch_1	守望先锋	reviewed by hand
+series_zh	danganronpa:_trigger_happy_havoc	弹丸论破	reviewed by hand
+series_zh	danganronpa_2:_goodbye_despair	超级弹丸论破2	reviewed by hand
+series_zh	danganronpa_v3:_killing_harmony	新弹丸论破V3	reviewed by hand
+series_zh	k-on!	轻音少女	reviewed by hand
+zh	plana_(blue_archive)	普拉娜	reviewed by hand
+zh	izuna_(blue_archive)	久田泉奈	reviewed by hand
+zh	nagisa_(blue_archive)	桐藤渚	reviewed by hand
+zh	ichika_(blue_archive)	仲正一花	reviewed by hand
+zh	kikyou_(blue_archive)	桐生桔梗	reviewed by hand
+zh	ibuki_(blue_archive)	丹花伊吹	reviewed by hand
+zh	peroro_(blue_archive)	佩洛洛	reviewed by hand
+zh	himari_(blue_archive)	明星日鞠	reviewed by hand
+zh	shiroko_terror_(blue_archive)	砂狼白子 (恐怖)	reviewed by hand
+zh	kasumi_(blue_archive)	鬼怒川霞	reviewed by hand
+zh	koyuki_(blue_archive)	黑崎小雪	reviewed by hand
+zh	akane_(blue_archive)	室笠朱音	reviewed by hand
+zh	tsubaki_(blue_archive)	春日椿	reviewed by hand
+zh	asahina_mafuyu	朝比奈真冬	reviewed by hand
+zh	ootori_emu	凤笑梦	reviewed by hand
+zh	nakamura_yuri	仲村由理	reviewed by hand
+zh	yui_(angel_beats!)	由依	reviewed by hand
+zh	stelle_(honkai:_star_rail)	开拓者·星	reviewed by hand
+zh	caelus_(honkai:_star_rail)	开拓者·穹	reviewed by hand
+zh	alice_(alice_in_wonderland)	爱丽丝	reviewed by hand
+zh	isekai_joucho	异世界情绪	reviewed by hand
+zh	shigure_ui_(vtuber)	时雨羽衣	reviewed by hand
+zh	monika_(doki_doki_literature_club)	莫妮卡	reviewed by hand
+zh	natsuki_(doki_doki_literature_club)	夏树	reviewed by hand
+zh	hakui_koyori	博衣小夜璃	reviewed by hand
+zh	abe_nana	安部菜菜	reviewed by hand
+zh	morikubo_nono	森久保乃乃	reviewed by hand
+zh	yukimura_aoi	雪村葵	reviewed by hand
+zh	platinum_(arknights)	白金	reviewed by hand
+zh	mizuki_(arknights)	水月	reviewed by hand
+zh	saga_(arknights)	嵯峨	reviewed by hand
+zh	myrtle_(arknights)	桃金娘	reviewed by hand
+zh	gekota	呱太	reviewed by hand
+zh	chitanda_eru	千反田爱瑠	reviewed by hand
+zh	little_red_riding_hood_(grimm)	小红帽	reviewed by hand
+zh	himemushi_momoyo	姬虫百百世	reviewed by hand
+zh	star_sapphire	斯塔萨菲雅	reviewed by hand
+zh	luna_child	露娜切露德	reviewed by hand
+zh	sunny_milk	桑尼米尔克	reviewed by hand
+zh	jougasaki_rika	城崎莉嘉	reviewed by hand
+zh	maekawa_miku	前川未来	reviewed by hand
+zh	takamiya_rion	鹰宫莉音	reviewed by hand
+zh	gray_(fate)	格蕾	reviewed by hand
+zh	utsumi_erice	宇津见绘里世	reviewed by hand
+zh	white_mage	白魔法师	reviewed by hand
+zh	takasaki_yuu	高咲侑	reviewed by hand
+zh	tennouji_rina	天王寺璃奈	reviewed by hand
+zh	sawamura_spencer_eriri	泽村·斯宾塞·英梨梨	reviewed by hand
+zh	cerberus_(helltaker)	刻耳柏洛斯	reviewed by hand
+zh	lucifer_(helltaker)	路西法	reviewed by hand
+zh	hoshino_ai_(oshi_no_ko)	星野爱	reviewed by hand
+zh	ame-chan_(needy_girl_overdose)	糖糖	reviewed by hand
+zh	yoshida_yuuko_(machikado_mazoku)	吉田优子	reviewed by hand
+zh	chito_(shoujo_shuumatsu_ryokou)	千户	reviewed by hand
+zh	yuuri_(shoujo_shuumatsu_ryokou)	尤莉	reviewed by hand
+zh	yowane_haku	弱音白	reviewed by hand
+zh	rensouhou-chan	连装炮酱	reviewed by hand
+zh	rensouhou-kun	连装炮君	reviewed by hand
+zh	z1_leberecht_maass_(kancolle)	莱伯勒希特·马斯	reviewed by hand
+zh	z3_max_schultz_(kancolle)	马克斯·舒尔茨	reviewed by hand
+zh	warspite_(kancolle)	厌战	reviewed by hand
+zh	saratoga_(kancolle)	萨拉托加	reviewed by hand
+zh	akitsu_maru_(kancolle)	秋津丸	reviewed by hand
+zh	tashkent_(kancolle)	塔什干	reviewed by hand
+zh	fletcher_(kancolle)	弗莱彻	reviewed by hand
+zh	gangut_(kancolle)	甘古特	reviewed by hand
+zh	pola_(kancolle)	波拉	reviewed by hand
+zh	zara_(kancolle)	扎拉	reviewed by hand
+zh	ark_royal_(kancolle)	皇家方舟	reviewed by hand
+zh	richelieu_(kancolle)	黎塞留	reviewed by hand
+zh	colorado_(kancolle)	科罗拉多	reviewed by hand
+zh	johnston_(kancolle)	约翰斯顿	reviewed by hand
+zh	nelson_(kancolle)	纳尔逊	reviewed by hand
+zh	south_dakota_(kancolle)	南达科他	reviewed by hand
+zh	perth_(kancolle)	珀斯	reviewed by hand
+zh	gotland_(kancolle)	哥特兰	reviewed by hand
+zh	gambier_bay_(kancolle)	甘比尔湾	reviewed by hand
+zh	littorio_(kancolle)	利托里奥	reviewed by hand
+zh	roma_(kancolle)	罗马	reviewed by hand
+zh	hornet_(kancolle)	大黄蜂	reviewed by hand
+zh	conte_di_cavour_(kancolle)	加富尔伯爵	reviewed by hand
+zh	i-19_(kancolle)	伊19	reviewed by hand
+zh	i-58_(kancolle)	伊58	reviewed by hand
+zh	i-401_(kancolle)	伊401	reviewed by hand
+zh	i-8_(kancolle)	伊8	reviewed by hand
+zh	i-168_(kancolle)	伊168	reviewed by hand
+zh	i-26_(kancolle)	伊26	reviewed by hand
+zh	i-13_(kancolle)	伊13	reviewed by hand
+zh	i-14_(kancolle)	伊14	reviewed by hand
+zh	ro-500_(kancolle)	吕500	reviewed by hand
+zh	dido_(azur_lane)	黛朵	reviewed by hand
+zh	perseus_(azur_lane)	英仙座	reviewed by hand
+zh	implacable_(azur_lane)	怨仇	reviewed by hand
+zh	zara_(azur_lane)	扎拉	reviewed by hand
+zh	bismarck_(azur_lane)	俾斯麦	reviewed by hand
+zh	anchovy_(girls_und_panzer)	安斋千代美	reviewed by hand
+zh	mika_(girls_und_panzer)	米卡	reviewed by hand
+zh	katyusha_(girls_und_panzer)	卡秋莎	reviewed by hand
+zh	orange_pekoe_(girls_und_panzer)	橙黄白毫	reviewed by hand
+zh	assam_(girls_und_panzer)	阿萨姆	reviewed by hand
+zh	nishizumi_shiho	西住志穗	reviewed by hand
+zh	d.va_(overwatch)	宋哈娜	reviewed by hand
+zh	mercy_(overwatch)	天使	reviewed by hand
+zh	pharah_(overwatch)	法老之鹰	reviewed by hand
+zh	byleth_(female)_(fire_emblem)	贝雷丝	reviewed by hand
+zh	byleth_(male)_(fire_emblem)	贝雷特	reviewed by hand
+zh	corrin_(fire_emblem)	神威	reviewed by hand
+zh	corrin_(female)_(fire_emblem)	神威 (女)	reviewed by hand
+zh	corrin_(male)_(fire_emblem)	神威 (男)	reviewed by hand
+zh	tiki_(fire_emblem)	琪姬	reviewed by hand
+zh	marth_(fire_emblem)	马尔斯	reviewed by hand
+zh	roy_(fire_emblem)	罗伊	reviewed by hand
+zh	chrom_(fire_emblem)	库洛姆	reviewed by hand
+zh	rhea_(fire_emblem)	蕾雅	reviewed by hand
+zh	claude_von_riegan	库罗德	reviewed by hand
+zh	dimitri_alexandre_blaiddyd	帝弥托利	reviewed by hand
+zh	bernadetta_von_varley	贝尔娜提塔	reviewed by hand
+zh	ingrid_brandl_galatea	英谷莉特	reviewed by hand
+zh	annette_fantine_dominic	雅妮特	reviewed by hand
+zh	mercedes_von_martritz	梅尔赛德司	reviewed by hand
+zh	hilda_valentine_goneril	希尔妲	reviewed by hand
+zh	gojou_satoru	五条悟	reviewed by hand
+zh	itadori_yuuji	虎杖悠仁	reviewed by hand
+zh	getou_suguru	夏油杰	reviewed by hand
+zh	mirko	兔山露美	reviewed by hand
+zh	toga_himiko	渡我被身子	reviewed by hand
+zh	todoroki_shouto	轰焦冻	reviewed by hand
+zh	jirou_kyouka	耳郎响香	reviewed by hand
+zh	kirishima_eijirou	切岛锐儿郎	reviewed by hand
+zh	hawks_(boku_no_hero_academia)	霍克斯	reviewed by hand
+zh	senjougahara_hitagi	战场原黑仪	reviewed by hand
+zh	araragi_tsukihi	阿良良木月火	reviewed by hand
+zh	asakura_ryouko	朝仓凉子	reviewed by hand
+zh	tsuruya	鹤屋	reviewed by hand
+zh	kaburagi_t._kotetsu	镝木虎彻	reviewed by hand
+zh	huang_baoling	黄宝铃	reviewed by hand
+zh	karina_lyle	卡莉娜·莱尔	reviewed by hand
+zh	kama_(fate)	迦摩	reviewed by hand
+zh	jack_the_ripper_(fate/apocrypha)	开膛手杰克	reviewed by hand
+zh	iskandar_(fate)	伊斯坎达尔	reviewed by hand
+zh	tomoe_gozen_(fate)	巴御前	reviewed by hand
+zh	leonardo_da_vinci_(fate)	列奥纳多·达·芬奇	reviewed by hand
+zh	scathach_skadi_(fate)	斯卡哈·斯卡蒂	reviewed by hand
+zh	helena_blavatsky_(fate)	海伦娜·布拉瓦茨基	reviewed by hand
+zh	altera_(fate)	阿提拉	reviewed by hand
+zh	medb_(fate)	梅芙	reviewed by hand
+zh	medea_(fate)	美狄亚	reviewed by hand
+zh	boudica_(fate)	布狄卡	reviewed by hand
+zh	enkidu_(fate)	恩奇都	reviewed by hand
+zh	euryale_(fate)	尤瑞艾莉	reviewed by hand
+zh	barghest_(fate)	巴格斯特	reviewed by hand
+zh	merlin_(fate/prototype)	梅林 (Prototype)	reviewed by hand
+zh	brynhildr_(fate)	布伦希尔德	reviewed by hand
+zh	sei_shounagon_(fate)	清少纳言	reviewed by hand
+zh	gawain_(fate)	高文	reviewed by hand
+zh	semiramis_(fate)	塞弥拉弥斯	reviewed by hand
+zh	heracles_(fate)	赫拉克勒斯	reviewed by hand
+zh	achilles_(fate)	阿喀琉斯	reviewed by hand
+zh	nemo_(fate)	尼摩	reviewed by hand
+zh	lavinia_whateley_(fate)	拉维妮娅·惠特利	reviewed by hand
+zh	okada_izou_(fate)	冈田以藏	reviewed by hand
+zh	olga_marie_animusphere	奥尔加玛丽·阿尼姆斯菲亚	reviewed by hand
+zh	caren_hortensia	卡莲·奥尔黛西亚	reviewed by hand
+zh	bazett_fraga_mcremitz	巴泽特·弗拉加·马克雷密斯	reviewed by hand
+zh	kayneth_el-melloi_archibald	肯尼斯·埃尔梅罗伊·阿奇博尔德	reviewed by hand
+zh	mysterious_heroine_x_(fate)	谜之女主角X	reviewed by hand
+zh	cu_chulainn_alter_(fate)	库·丘林 (Alter)	reviewed by hand
+zh	diarmuid_ua_duibhne_(lancer)_(fate)	迪尔木德·奥迪那	reviewed by hand
+zh	elizabeth_bathory_(fate/extra_ccc)	伊丽莎白·巴托里 (CCC)	reviewed by hand
+zh	oda_nobunaga_(koha-ace)	织田信长 (Koha-Ace)	reviewed by hand
+zh	ciel_(tsukihime)	希耶尔	reviewed by hand
+zh	kohaku_(tsukihime)	琥珀	reviewed by hand
+zh	raihan_(pokemon)	奇巴纳	reviewed by hand
+zh	lana_(pokemon)	水莲	reviewed by hand
+zh	lyra_(pokemon)	琴音	reviewed by hand
+zh	brendan_(pokemon)	小悠	reviewed by hand
+zh	leaf_(pokemon)	叶子	reviewed by hand
+zh	lucas_(pokemon)	明辉	reviewed by hand
+zh	barry_(pokemon)	阿驯	reviewed by hand
+zh	nate_(pokemon)	共平	reviewed by hand
+zh	calem_(pokemon)	卡鲁姆	reviewed by hand
+zh	iris_(pokemon)	艾莉丝	reviewed by hand
+zh	elesa_(pokemon)	小菊儿	reviewed by hand
+zh	skyla_(pokemon)	风露	reviewed by hand
+zh	lusamine_(pokemon)	露莎米奈	reviewed by hand
+zh	gladion_(pokemon)	格拉吉欧	reviewed by hand
+zh	hau_(pokemon)	哈乌	reviewed by hand
+zh	guzma_(pokemon)	古兹马	reviewed by hand
+zh	mallow_(pokemon)	玛奥	reviewed by hand
+zh	victor_(pokemon)	小胜	reviewed by hand
+zh	hop_(pokemon)	赫普	reviewed by hand
+zh	bede_(pokemon)	彼特	reviewed by hand
+zh	piers_(pokemon)	聂梓	reviewed by hand
+zh	goh_(pokemon)	小豪	reviewed by hand
+zh	irida_(pokemon)	珠贝	reviewed by hand
+zh	adaman_(pokemon)	刚石	reviewed by hand
+zh	ingo_(pokemon)	北尚	reviewed by hand
+zh	emmet_(pokemon)	南厦	reviewed by hand
+zh	nemona_(pokemon)	妮莫	reviewed by hand
+zh	juliana_(pokemon)	小青	reviewed by hand
+zh	arven_(pokemon)	派帕	reviewed by hand
+zh	penny_(pokemon)	牡丹	reviewed by hand
+zh	rika_(pokemon)	辛俐	reviewed by hand
+zh	carmine_(pokemon)	丹瑜	reviewed by hand
+zh	steven_stone	大吾	reviewed by hand
+zh	sabrina_(pokemon)	娜姿	reviewed by hand
+zh	erika_(pokemon)	莉佳	reviewed by hand
+zh	rotom	洛托姆	reviewed by hand
+zh	rotom_phone	洛托姆手机	reviewed by hand
+zh	lucario	路卡利欧	reviewed by hand
+zh	morpeko	莫鲁贝可	reviewed by hand
+zh	gengar	耿鬼	reviewed by hand
+zh	bulbasaur	妙蛙种子	reviewed by hand
+zh	sylveon	仙子伊布	reviewed by hand
+zh	mimikyu	谜拟丘	reviewed by hand
+zh	umbreon	月亮伊布	reviewed by hand
+zh	glaceon	冰伊布	reviewed by hand
+zh	scorbunny	炎兔儿	reviewed by hand
+zh	jigglypuff	胖丁	reviewed by hand
+zh	snivy	藤藤蛇	reviewed by hand
+zh	sobble	泪眼蜥	reviewed by hand
+zh	squirtle	杰尼龟	reviewed by hand
+zh	vaporeon	水伊布	reviewed by hand
+zh	espeon	太阳伊布	reviewed by hand
+zh	cyndaquil	火球鼠	reviewed by hand
+zh	charmander	小火龙	reviewed by hand
+zh	sprigatito	新叶喵	reviewed by hand
+zh	braixen	长尾火狐	reviewed by hand
+zh	tepig	暖暖猪	reviewed by hand
+zh	popplio	球球海狮	reviewed by hand
+zh	grookey	敲音猴	reviewed by hand
+zh	torchic	火稚鸡	reviewed by hand
+zh	piplup	波加曼	reviewed by hand
+zh	flareon	火伊布	reviewed by hand
+zh	jirachi	基拉祈	reviewed by hand
+zh	garchomp	烈咬陆鲨	reviewed by hand
+zh	mudkip	水跃鱼	reviewed by hand
+zh	chikorita	菊草叶	reviewed by hand
+zh	pichu	皮丘	reviewed by hand
+zh	cinderace	闪焰王牌	reviewed by hand
+zh	litten	火斑喵	reviewed by hand
+zh	kirlia	奇鲁莉安	reviewed by hand
+zh	alolan_vulpix	阿罗拉六尾	reviewed by hand
+zh	lapras	拉普拉斯	reviewed by hand
+zh	yamper	来电汪	reviewed by hand
+zh	jolteon	雷伊布	reviewed by hand
+zh	mew_(pokemon)	梦幻	reviewed by hand
+zh	fuecoco	呆火鳄	reviewed by hand
+zh	meowscarada	魔幻假面喵	reviewed by hand
+zh	ditto	百变怪	reviewed by hand
+zh	fennekin	火狐狸	reviewed by hand
+zh	litwick	烛光灵	reviewed by hand
+zh	magnemite	小磁怪	reviewed by hand
+zh	raichu	雷丘	reviewed by hand
+zh	snorlax	卡比兽	reviewed by hand
+zh	latias	拉帝亚斯	reviewed by hand
+zh	chandelure	水晶灯火灵	reviewed by hand
+zh	greninja	甲贺忍蛙	reviewed by hand
+zh	drifloon	飘飘球	reviewed by hand
+zh	gastly	鬼斯	reviewed by hand
+zh	flygon	沙漠蜻蜓	reviewed by hand
+zh	milotic	美纳斯	reviewed by hand
+zh	dragonite	快龙	reviewed by hand
+zh	psyduck	可达鸭	reviewed by hand
+zh	clefairy	皮皮	reviewed by hand
+zh	wooloo	毛辫羊	reviewed by hand
+zh	wingull	长翅鸥	reviewed by hand
+zh	alcremie	霜奶仙	reviewed by hand
+zh	pachirisu	帕奇利兹	reviewed by hand
+zh	mega_gardevoir	超级沙奈朵	reviewed by hand
+zh	cosmog	科斯莫古	reviewed by hand
+zh	sonic_the_hedgehog	索尼克	reviewed by hand
+zh	amy_rose	艾米·罗斯	reviewed by hand
+zh	tails_(sonic)	塔尔斯	reviewed by hand
+zh	spider-man	蜘蛛侠	reviewed by hand
+zh	anna_(frozen)	安娜	reviewed by hand
+zh	charlotte_(madoka_magica)	夏洛特	reviewed by hand
+zh	nanami_yachiyo	七海八千代	reviewed by hand
+zh	momoe_nagisa	百江渚	reviewed by hand
+zh	erica_hartmann	艾丽卡·哈特曼	reviewed by hand
+zh	perrine_h._clostermann	佩琳·克洛斯特曼	reviewed by hand
+zh	charlotte_e._yeager	夏洛特·耶格尔	reviewed by hand
+zh	yukine_chris	雪音克里斯	reviewed by hand
+zh	maria_cadenzavna_eve	玛丽亚·卡登扎芙娜·伊芙	reviewed by hand
+zh	nia_(xenoblade)	尼娅	reviewed by hand
+zh	rex_(xenoblade)	莱克斯	reviewed by hand
+zh	mio_(xenoblade)	弥央	reviewed by hand
+zh	eunie_(xenoblade)	优妮	reviewed by hand
+zh	melia_antiqua	梅莉亚	reviewed by hand
+zh	simon_(ttgl)	西蒙	reviewed by hand
+zh	louise_francoise_le_blanc_de_la_valliere	露易丝	reviewed by hand
+zh	hino_akane_(smile_precure!)	日野茜	reviewed by hand
+zh	regina_(dokidoki!_precure)	蕾吉娜	reviewed by hand
+zh	dodoco_(genshin_impact)	嘟嘟可	reviewed by hand
+zh	jumpy_dumpty	蹦蹦炸弹	reviewed by hand
+zh	hilichurl_(genshin_impact)	丘丘人	reviewed by hand
+zh	akagi_miria	赤城米莉亚	reviewed by hand
+zh	hachimiya_meguru	八宫巡	reviewed by hand
+zh	miura_azusa	三浦梓	reviewed by hand
+zh	miyamoto_frederica	宫本芙蕾德莉卡	reviewed by hand
+zh	anastasia_(idolmaster)	阿纳斯塔西娅	reviewed by hand
+zh	mimura_kanako	三村加奈子	reviewed by hand
+zh	sasaki_chie	佐佐木千枝	reviewed by hand
+zh	moroboshi_kirari	诸星琪拉莉	reviewed by hand
+zh	sakuma_mayu	佐久间麻由	reviewed by hand
+zh	yusa_kozue	游佐梢	reviewed by hand
+zh	senkawa_chihiro	千川千寻	reviewed by hand
+zh	natalia_(idolmaster)	娜塔莉亚	reviewed by hand
+zh	kujikawa_rise	久慈川理世	reviewed by hand
+zh	shiomi_kotone	汐见琴音	reviewed by hand
+zh	takeba_yukari	岳羽由加莉	reviewed by hand
+zh	takamaki_anne	高卷杏	reviewed by hand
+zh	aegis_(persona)	埃癸斯	reviewed by hand
+zh	ikamusume	乌贼娘	reviewed by hand
+zh	neptune_(neptunia)	涅普缇努	reviewed by hand
+zh	nepgear	涅普吉雅	reviewed by hand
+zh	noire_(neptunia)	诺瓦露	reviewed by hand
+zh	blanc_(neptunia)	布兰	reviewed by hand
+zh	vert_(neptunia)	贝露	reviewed by hand
+zh	uni_(neptunia)	优尼	reviewed by hand
+zh	lilith_aensland	莉莉丝	reviewed by hand
+zh	jinx_(league_of_legends)	金克丝	reviewed by hand
+zh	caitlyn_(league_of_legends)	凯特琳	reviewed by hand
+zh	lux_(league_of_legends)	拉克丝	reviewed by hand
+zh	sona_(league_of_legends)	娑娜	reviewed by hand
+zh	akali	阿卡丽	reviewed by hand
+zh	gwen_(league_of_legends)	格温	reviewed by hand
+zh	lulu_(league_of_legends)	璐璐	reviewed by hand
+zh	soraka_(league_of_legends)	索拉卡	reviewed by hand
+zh	evelynn_(league_of_legends)	伊芙琳	reviewed by hand
+zh	katarina_(league_of_legends)	卡特琳娜	reviewed by hand
+zh	noumi_kudryavka	能美·库特莉亚芙卡	reviewed by hand
+zh	katsuki_yuuri	胜生勇利	reviewed by hand
+zh	viktor_nikiforov	维克托·尼基福罗夫	reviewed by hand
+zh	vita_(nanoha)	维塔	reviewed by hand
+zh	subaru_nakajima	中岛昴	reviewed by hand
+zh	teana_lanster	蒂亚娜·兰斯特	reviewed by hand
+zh	vivio	高町薇薇欧	reviewed by hand
+zh	raising_heart	旭日之心	reviewed by hand
+zh	last_order_(toaru_majutsu_no_index)	最后之作	reviewed by hand
+zh	yuzuriha_inori	楪祈	reviewed by hand
+zh	takara_miyuki	高良美幸	reviewed by hand
+zh	matsuno_osomatsu	松野小松	reviewed by hand
+zh	matsuno_karamatsu	松野空松	reviewed by hand
+zh	matsuno_choromatsu	松野轻松	reviewed by hand
+zh	matsuno_todomatsu	松野椴松	reviewed by hand
+zh	noel_vermillion	诺爱尔·梵米利昂	reviewed by hand
+zh	palutena	帕露蒂娜	reviewed by hand
+zh	madotsuki	窗付	reviewed by hand
+zh	etna_(disgaea)	艾特娜	reviewed by hand
+zh	prinny	普利尼	reviewed by hand
+zh	saren_(princess_connect!)	咲恋	reviewed by hand
+zh	kyouka_(princess_connect!)	镜华	reviewed by hand
+zh	yuni_(princess_connect!)	优妮	reviewed by hand
+zh	chloe_(princess_connect!)	克萝依	reviewed by hand
+zh	yuuki_setsuna_(love_live!)	优木雪菜	reviewed by hand
+zh	ousaka_shizuku	樱坂雫	reviewed by hand
+zh	leafa	莉法	reviewed by hand
+zh	kirigaya_suguha	桐谷直叶	reviewed by hand
+zh	yuuki_(sao)	绀野木绵季	reviewed by hand
+zh	ranni_the_witch	菈妮	reviewed by hand
+zh	tarnished_(elden_ring)	褪色者	reviewed by hand
+zh	matikane_tannhauser_(umamusume)	待兼诗歌剧	reviewed by hand
+zh	katsuragi_ace_(umamusume)	葛城王牌	reviewed by hand
+zh	cheval_grand_(umamusume)	高尚骏逸	reviewed by hand
+zh	konjiki_no_yami	金色之暗	reviewed by hand
+zh	sonya_(kill_me_baby)	索妮娅	reviewed by hand
+zh	igarashi_futaba_(shiromanta)	五十岚双叶	reviewed by hand
+zh	takeda_harumi_(shiromanta)	武田晴海	reviewed by hand
+zh	tsukumo_benben	九十九弁弁	reviewed by hand
+zh	goutokuji_mike	豪德寺三花	reviewed by hand
+zh	sendai_hakurei_no_miko	先代巫女	reviewed by hand
+zh	android_21	人造人21号	reviewed by hand
+zh	diana_cavendish	戴安娜·卡文迪许	reviewed by hand
+zh	charlotte_dunois	夏洛特·迪努瓦	reviewed by hand
+zh	cecilia_alcott	塞西莉亚·奥尔科特	reviewed by hand
+zh	laura_bodewig	劳拉·博德维希	reviewed by hand
+zh	alisa_ilinichina_amiella	阿丽莎·伊莉妮奇娜·阿米埃拉	reviewed by hand
+zh	kujou_karen	九条可怜	reviewed by hand
+zh	alice_cartelet	爱丽丝·卡塔雷特	reviewed by hand
+zh	takimoto_hifumi	泷本日富美	reviewed by hand
+zh	hinatsuru_ai	雏鹤爱	reviewed by hand
+zh	rimuru_tempest	利姆鲁·坦派斯特	reviewed by hand
+zh	tanya_degurechaff	谭雅·提古雷查夫	reviewed by hand
+zh	raphtalia	拉芙塔莉雅	reviewed by hand
+zh	killua_zoldyck	奇犽·揍敌客	reviewed by hand
+zh	revy_(black_lagoon)	莱薇	reviewed by hand
+zh	guts_(berserk)	格斯	reviewed by hand
+zh	lina_inverse	莉娜·因巴斯	reviewed by hand
+zh	tenjou_utena	天上欧蒂娜	reviewed by hand
+zh	kiki_(majo_no_takkyuubin)	琪琪	reviewed by hand
+zh	zidane_tribal	吉坦·特莱巴尔	reviewed by hand
+zh	yuna_(ff10)	尤娜	reviewed by hand
+zh	terra_branford	蒂娜·布兰福德	reviewed by hand
+zh	celes_chere	塞莉丝	reviewed by hand
+zh	rydia_(ff4)	莉迪亚	reviewed by hand
+zh	y'shtola_rhul	雅·修特拉	reviewed by hand
+zh	bartz_klauser	巴茨	reviewed by hand
+zh	chocobo	陆行鸟	reviewed by hand
+zh	sora_(kingdom_hearts)	索拉	reviewed by hand
+zh	rita_mordio	莉塔·莫尔迪奥	reviewed by hand
+zh	milla_maxwell	米拉·玛克斯韦尔	reviewed by hand
+zh	sophie_(tales)	苏菲	reviewed by hand
+zh	shinonome_nano	东云名乃	reviewed by hand
+zh	yuno_(hidamari_sketch)	由乃	reviewed by hand
+zh	ikusaba_mukuro	战刃骸	reviewed by hand
+zh	kamukura_izuru	神座出流	reviewed by hand
+zh	sonia_nevermind	索尼娅·内瓦曼德	reviewed by hand
+zh	taneshima_popura	种岛白杨	reviewed by hand
+zh	kido_tsubomi	木户蕾	reviewed by hand
+zh	kozakura_marry	小樱茉莉	reviewed by hand
+zh	kano_shuuya	鹿野修哉	reviewed by hand
+zh	kisaragi_shintarou	如月伸太郎	reviewed by hand
+zh	saotome_alto	早乙女有人	reviewed by hand
+zh	mikumo_guynemer	美云·基努梅尔	reviewed by hand
+zh	freyja_wion	芙蕾雅·维恩	reviewed by hand
+zh	meer_campbell	米娅·坎贝尔	reviewed by hand
+zh	kururugi_suzaku	枢木朱雀	reviewed by hand
+zh	izayoi_aki	十六夜秋	reviewed by hand
+zh	fudou_yuusei	不动游星	reviewed by hand
+zh	yuuki_juudai	游城十代	reviewed by hand
+zh	portgas_d._ace	波特卡斯·D·艾斯	reviewed by hand
+zh	yamato_(one_piece)	大和	reviewed by hand
+zh	asirpa	阿西莉帕	reviewed by hand
+zh	xenovia_quarta	洁诺薇娅·夸塔	reviewed by hand
+zh	yamada_elf	山田妖精	reviewed by hand
+zh	laios_thorden	莱欧斯·托登	reviewed by hand
+zh	falin_thorden	法琳·托登	reviewed by hand
+zh	touwa_erio	藤和艾莉欧	reviewed by hand
+zh	morishima_haruka	森岛遥	reviewed by hand
+zh	nikaidou_saki	二阶堂咲	reviewed by hand
+zh	shishio_chris	狮子王克莉丝	reviewed by hand
+zh	hoshimiya_kate	星宫凯特	reviewed by hand
+zh	wuxian_(the_legend_of_luoxiaohei)	无限	reviewed by hand
+zh	phosphophyllite_(ll)	磷叶石 (青金石)	reviewed by hand
+zh	douki-chan_(douki-chan)	同期酱	reviewed by hand
+zh	miia_(monster_musume)	米娅	reviewed by hand
+zh	kobayashi_(maidragon)	小林	reviewed by hand
+zh	ilulu_(maidragon)	伊露露	reviewed by hand
+zh	lyria_(granblue_fantasy)	露莉亚	reviewed by hand
+zh	zooey_(granblue_fantasy)	佐伊	reviewed by hand
+zh	anila_(granblue_fantasy)	安妮拉	reviewed by hand
+zh	clarisse_(granblue_fantasy)	克拉丽丝	reviewed by hand
+zh	star_platinum	白金之星	reviewed by hand
+zh	eva_01	初号机	reviewed by hand
+zh	eva_02	二号机	reviewed by hand
+zh	haro	哈罗	reviewed by hand
+zh	fennec_(kemono_friends)	耳廓狐	reviewed by hand
+en	2b_(nier:automata)	2B	reviewed by hand
+en	9s_(nier:automata)	9S	reviewed by hand
+en	hk416_(girls'_frontline)	HK416	reviewed by hand
+en	ump45_(girls'_frontline)	UMP45	reviewed by hand
+en	ump9_(girls'_frontline)	UMP9	reviewed by hand
+en	wa2000_(girls'_frontline)	WA2000	reviewed by hand
+en	m4a1_(girls'_frontline)	M4A1	reviewed by hand
+en	m4_sopmod_ii_(girls'_frontline)	M4 SOPMOD II	reviewed by hand
+en	m16a1_(girls'_frontline)	M16A1	reviewed by hand
+en	ro635_(girls'_frontline)	RO635	reviewed by hand
+en	st_ar-15_(girls'_frontline)	ST AR-15	reviewed by hand
+en	9a-91_(girls'_frontline)	9A-91	reviewed by hand
+en	ak-12_(girls'_frontline)	AK-12	reviewed by hand
+en	an-94_(girls'_frontline)	AN-94	reviewed by hand
+en	rpk-16_(girls'_frontline)	RPK-16	reviewed by hand
+en	k1-b0	K1-B0	reviewed by hand
+en	sf-a2_miki	SF-A2 Miki	reviewed by hand
+en	lord_el-melloi_ii	Lord El-Melloi II	reviewed by hand
+en	mudrock_(elite_ii)_(arknights)	Mudrock (Elite II)	reviewed by hand
+en	gumi	GUMI	reviewed by hand
+en	ia_(vocaloid)	IA	reviewed by hand
+en	meiko_(vocaloid)	MEIKO	reviewed by hand
+en	kaito_(vocaloid)	KAITO	reviewed by hand
+en	azki_(hololive)	AZKi	reviewed by hand
+en	bb_(fate)	BB	reviewed by hand
+en	rx-78-2	RX-78-2	reviewed by hand
+en	kos-mos	KOS-MOS	reviewed by hand
+en	c.c.	C.C.	reviewed by hand
+series_en	nier	NieR	reviewed by hand
+series_en	nier_(series)	NieR	reviewed by hand
+series_en	nier:automata	NieR:Automata	reviewed by hand
+series_en	ssss.gridman	SSSS.GRIDMAN	reviewed by hand
+series_en	a.i._voice	A.I.VOICE	reviewed by hand
+series_en	utau	UTAU	reviewed by hand
+series_en	voiceroid	VOICEROID	reviewed by hand
+series_en	voicevox	VOICEVOX	reviewed by hand
+series_en	omori	OMORI	reviewed by hand
+series_en	rwby	RWBY	reviewed by hand
+series_en	pokemon_bw2	Pokemon BW2	reviewed by hand
+series_en	pokemon_dppt	Pokemon DPPt	reviewed by hand
+series_en	pokemon_frlg	Pokemon FRLG	reviewed by hand
+series_en	pokemon_hgss	Pokemon HGSS	reviewed by hand
+series_en	pokemon_xy	Pokemon XY	reviewed by hand
+series_en	pokemon_go	Pokemon GO	reviewed by hand
+series_en	fire_emblem:_the_blazing_blade	Fire Emblem: The Blazing Blade	reviewed by hand
+series_en	fire_emblem:_the_binding_blade	Fire Emblem: The Binding Blade	reviewed by hand
+series_en	fire_emblem:_the_sacred_stones	Fire Emblem: The Sacred Stones	reviewed by hand
+series_en	yu-gi-oh!	Yu-Gi-Oh!	reviewed by hand
+series_en	yu-gi-oh!_5d's	Yu-Gi-Oh! 5D's	reviewed by hand
+series_en	yu-gi-oh!_gx	Yu-Gi-Oh! GX	reviewed by hand
+series_en	aldnoah.zero	Aldnoah.Zero	reviewed by hand
+series_en	kimi_no_na_wa.	Your Name.	reviewed by hand
+series_en	yahari_ore_no_seishun_lovecome_wa_machigatteiru.	My Teen Romantic Comedy SNAFU	reviewed by hand
+series_en	ano_hi_mita_hana_no_namae_wo_bokutachi_wa_mada_shiranai.	Anohana: The Flower We Saw That Day	reviewed by hand
+series_en	mahou_shoujo_madoka_magica:_hangyaku_no_monogatari	Puella Magi Madoka Magica: Rebellion	reviewed by hand
+series_en	magia_record:_mahou_shoujo_madoka_magica_gaiden	Magia Record	reviewed by hand
+series_zh	project_sekai	世界计划	reviewed by hand
+series_zh	yahari_ore_no_seishun_lovecome_wa_machigatteiru.	我的青春恋爱物语果然有问题	reviewed by hand
+series_zh	kamitsubaki_studio	神椿工作室	reviewed by hand
+series_zh	serial_experiments_lain	玲音	reviewed by hand
+series_zh	fate/kaleid_liner_prisma_illya	魔法少女☆伊莉雅	reviewed by hand

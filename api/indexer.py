@@ -30,6 +30,7 @@ from media_video import (
 from folder_registry import FolderRegistry
 from media_registry import MediaRegistry
 from collection_cache import CachedCollection
+from characters import CharacterService
 from duplicate_index import DuplicateIndex
 from search_scoring import DEFAULT_TEXT_MIN_SCORE, DEFAULT_IMAGE_MIN_SIMILARITY, make_scorer
 from place_map import PlaceResolver
@@ -73,6 +74,11 @@ VIDEO_FRAMES_PER_RESULT = 50
 # (more when top_k is large) and at most METADATA_GET_MAX ids per Chroma get call.
 METADATA_CHUNK = 256
 METADATA_GET_MAX = 4000
+
+# A search with character chips scores the records of the matching files exactly (see Indexer._search_tagged); with
+# more candidates than this it falls back to the ordinary search, whose record filter does the character check.
+# 30000 records are 8 reads of embeddings and a few hundred ms.
+TAGGED_SEARCH_LIMIT = 30000
 
 class _FileExistenceCache:
     """os.path.isfile answered from one directory listing per directory (one stat per file is far slower
@@ -418,6 +424,12 @@ class Indexer:
         # look-alike level is kept in cache/duplicates (not touched by the thumbnail cache's Clear buttons)
         self.duplicate_index = DuplicateIndex(VISUAL_DUPLICATE_THRESHOLD, METADATA_GET_MAX,
                                               store_dir=self.cache_dir / "duplicates")
+        # Anime characters by name (the Character filter, `characters` of results, the TAG_CHARACTERS task). Off means
+        # off: while the feature is not ready every answer is what it was without it. Made before the first
+        # switch_collection, which resets its index.
+        self.characters = CharacterService(self.data_dir, self.cache_dir, model_manager)
+        self.is_tagging_characters = False
+        self._character_problems = set()
         self.video_cache_dir = self.cache_dir / "videos"
         self.folders = FolderRegistry(self.data_dir, self.cache_dir)
         self.media_registry = MediaRegistry(self.data_dir / "media_registry.sqlite3")
@@ -483,6 +495,7 @@ class Indexer:
     def switch_collection(self, collection_name: str):
         print(f"Switching to Chroma collection: {collection_name}")
         self.duplicate_index.reset()
+        self._reset_characters()
         self.collection = CachedCollection(self.client.get_or_create_collection(
             name=collection_name,
             metadata={"hnsw:space": "cosine"}
@@ -493,6 +506,33 @@ class Indexer:
         switch, a finished task or a deleted folder). Returns at once; does nothing without a warmer."""
         if self.warmer is not None:
             self.warmer.request()
+
+    def _character_problem(self, what, error):
+        """Says once per kind of problem that the character service failed. A failure there never fails a search, an
+        indexing run, the filter panel or /status: the caller goes on without characters."""
+        if what not in self._character_problems:
+            self._character_problems.add(what)
+            print(f"[Characters] {what}: {error}")
+
+    def _characters_stale(self):
+        """While the library is being indexed or tagged, a character view up to a few seconds old will do."""
+        return self.is_indexing or self.is_tagging_characters
+
+    def _reset_characters(self):
+        """The collection was switched, cleared or deleted: the character view is rebuilt on the next use (the
+        descriptions and what the user made stay)."""
+        try:
+            self.characters.reset()
+        except Exception as e:
+            self._character_problem("reset", e)
+
+    def characters_ready(self) -> bool:
+        """True when the anime character search is on and its files are there (`characters_ready` of /status)."""
+        try:
+            return bool(self.characters.ready)
+        except Exception as e:
+            self._character_problem("status", e)
+            return False
 
     def _ensure_collection(self):
         """Ensure the collection is initialized before use."""
@@ -510,6 +550,7 @@ class Indexer:
             # Reset first, so a look-alike build still running for the old content is not saved again
             self.duplicate_index.reset()
             self.duplicate_index.forget(collection_name)
+            self._reset_characters()
             self.switch_collection(collection_name)
             self.run_maintenance()
 
@@ -521,6 +562,7 @@ class Indexer:
             if self.collection and self.collection.name == collection_name:
                 self.collection = None
                 self.duplicate_index.reset()
+                self._reset_characters()
             self.folders.forget(collection_name)
             self.duplicate_index.forget(collection_name)
             self.run_maintenance()
@@ -1666,6 +1708,16 @@ class Indexer:
             total_deleted += self.delete_folder_index(path) or 0
         return total_deleted
 
+    def tag_characters(self, task_context=None):
+        """The body of the TAG_CHARACTERS task: gives every record of the active collection that has no description
+        yet one (character_tagger). Not indexing: `is_indexing` stays as it is, `is_tagging_characters` says it."""
+        import character_tagger
+        self.is_tagging_characters = True
+        try:
+            character_tagger.run(self.characters, self, task_context)
+        finally:
+            self.is_tagging_characters = False
+
     def run_maintenance(self):
         """Perform database maintenance: VACUUM the SQLite database and return space saved."""
         if self.is_indexing or self.is_rebuilding_video_thumbnails:
@@ -1720,8 +1772,7 @@ class Indexer:
         scorer = make_scorer("text", q.score_params, min_score)
         file_exists = _FileExistenceCache()
         record_filter = self._compile_filters(filters, collection, file_exists)
-        results = self._do_search(collection, q.embedding, top_k, scorer, record_filter=record_filter,
-                                  file_exists=file_exists)
+        results = self._ranked_search(collection, q.embedding, top_k, scorer, filters, record_filter, file_exists)
         return {"results": results, "query_ref": self._store_session(collection, "text", q.embedding, q.score_params, query)}
 
     def run_image_search(self, image: Image.Image, top_k: int = 50, min_score: float = DEFAULT_IMAGE_MIN_SIMILARITY,
@@ -1735,8 +1786,7 @@ class Indexer:
         scorer = make_scorer("image", None, min_score)
         file_exists = _FileExistenceCache()
         record_filter = self._compile_filters(filters, collection, file_exists)
-        results = self._do_search(collection, q.embedding, top_k, scorer, record_filter=record_filter,
-                                  file_exists=file_exists)
+        results = self._ranked_search(collection, q.embedding, top_k, scorer, filters, record_filter, file_exists)
         return {"results": results, "query_ref": self._store_session(collection, "image", q.embedding, None, None)}
 
     def search(self, query: str, top_k: int = 50, min_score: float = DEFAULT_TEXT_MIN_SCORE):
@@ -1769,18 +1819,38 @@ class Indexer:
         scorer = make_scorer(session.kind, session.score_params, min_score)
         file_exists = _FileExistenceCache()
         record_filter = self._compile_filters(filters, collection, file_exists)
-        results = self._do_search(collection, session.embedding, top_k, scorer, record_filter=record_filter,
-                                  file_exists=file_exists)
+        results = self._ranked_search(collection, session.embedding, top_k, scorer, filters, record_filter,
+                                      file_exists)
         return {"results": results, "query_ref": query_ref}
 
     def _compile_filters(self, filters, collection, file_exists):
         """The RecordFilter of one search or browse (None without active filters). A duplicates filter gets its
         predicate here: the exact level is built when stale (cheap), the visual level when there is none (a
         stale one is kept while the library is being indexed), and a partner counts only while its file exists
-        (`file_exists`, the search's own cache)."""
+        (`file_exists`, the search's own cache). A character filter gets the files of each chosen character."""
         return compile_filters(filters, self.media_registry.snapshot,
                                lambda: self._duplicates_predicate(collection, filters.duplicates, file_exists),
-                               lambda: self.places.ids(self.media_registry.snapshot()))
+                               lambda: self.places.ids(self.media_registry.snapshot()),
+                               lambda: self._character_sets(collection, filters.characters))
+
+    def _character_sets(self, collection, ids):
+        """{character id: frozenset of registry keys} for a character filter. A character that is not known, a
+        feature that is off or not ready, and a failing service all mean "no files": a filter that cannot be
+        answered matches nothing (never everything)."""
+        try:
+            return dict(self.characters.filter_sets(collection, ids, reuse_stale=self._characters_stale()))
+        except Exception as e:
+            self._character_problem("The character filter could not be answered, so it matches nothing", e)
+            return {}
+
+    def _tagged_frames(self, collection, ids):
+        """{video registry key: record ids of the frames that show any of these characters}; None when the service
+        fails."""
+        try:
+            return self.characters.tagged_frames(collection, ids, reuse_stale=self._characters_stale())
+        except Exception as e:
+            self._character_problem("The frames of the characters could not be read", e)
+            return None
 
     def _duplicates_predicate(self, collection, kinds, file_exists):
         exact = self.duplicate_index.exact_level(collection) if "exact" in kinds else None
@@ -1796,9 +1866,10 @@ class Indexer:
 
         return has_duplicate
 
-    def expand_video(self, path: str, min_score=None, query_ref=None, query=None):
+    def expand_video(self, path: str, min_score=None, query_ref=None, query=None, characters=None):
         """Every frame of one video that matches a search, best first. The query comes from the ref; when the
-        ref is unknown a text `query` is embedded instead (and gets a new ref)."""
+        ref is unknown a text `query` is embedded instead (and gets a new ref). With `characters` (the chips of
+        the search) only the frames that show them come back, and no min_score cut applies (as in the search)."""
         collection = self._search_collection()
         session = self._session_for(collection, query_ref)
         if session is not None:
@@ -1828,6 +1899,11 @@ class Indexer:
             result["total_frames"] = 0
             return result
 
+        if characters:
+            rows = self._rows_of_characters(collection, path, rows, characters)
+            if not rows:
+                return result
+
         frame_embeddings = np.asarray([emb for _, _, emb in rows], dtype=np.float64)
         query_embedding = np.asarray(session.embedding, dtype=np.float64)
         norms = np.linalg.norm(frame_embeddings, axis=1) * np.linalg.norm(query_embedding)
@@ -1836,28 +1912,59 @@ class Indexer:
         scored = []
         for (record_id, meta, _), cos in zip(rows, cosines):
             score = scorer.score(float(cos))
-            if score >= scorer.min_score:
+            if characters or score >= scorer.min_score:
                 scored.append((record_id, meta, score))
         scored.sort(key=lambda item: (-item[2], item[1].get("timestamp_seconds") or 0.0))
         result["frames"] = [_format_search_result(record_id, meta, score, scorer.kind) for record_id, meta, score in scored]
         self._attach_places(result["frames"])
+        self._attach_characters(result["frames"], collection)
         return result
+
+    def _rows_of_characters(self, collection, path, rows, characters):
+        """The (record id, metadata, embedding) rows of one video's frames that show the chosen characters: the
+        tagged frames, or all of them when the video has none (a video added by hand). Nothing when the video is not
+        in every character's files, the feature is not ready or the service fails: a filter that cannot be answered
+        matches nothing."""
+        key = MediaRegistry.key_for(path)
+        sets = self._character_sets(collection, characters)
+        if not sets or any(key not in sets.get(cid, ()) for cid in characters):
+            return []
+        tagged = self._tagged_frames(collection, characters)
+        if tagged is None:
+            return []
+        frames = tagged.get(key)
+        if not frames:
+            return rows
+        return [row for row in rows if row[0] in frames]
 
     def search_filter_options(self):
         """What the search filter panel offers for the active collection (see search_filters.filter_options)."""
         registry_available = self.media_registry.available
         if not self._ensure_collection():
             return empty_filter_options(registry_available, self.places.available)
-        scan = self.collection.get(include=["metadatas"])  # the call CachedCollection caches
+        collection = self.collection
+        scan = collection.get(include=["metadatas"])  # the call CachedCollection caches
         snapshot = self.media_registry.snapshot()
-        roots = list(self.folders.selected_folders_by_collection.get(self.collection.name, ()))
-        duplicates = self._duplicate_counts(self.collection)
+        roots = list(self.folders.selected_folders_by_collection.get(collection.name, ()))
+        duplicates = self._duplicate_counts(collection)
         try:
-            return filter_options(scan, snapshot, roots, registry_available, duplicates, self.places)
+            options = filter_options(scan, snapshot, roots, registry_available, duplicates, self.places)
         except Exception as e:
             # Place names must never keep the panel from opening: answer without them
             print(f"[Places] Could not list the places of the library: {e}")
-            return filter_options(scan, snapshot, roots, registry_available, duplicates)
+            options = filter_options(scan, snapshot, roots, registry_available, duplicates)
+        options.update(self._character_options(collection))
+        return options
+
+    def _character_options(self, collection):
+        """The two keys of the Character filter: {"characters_available", "characters"} (False and [] while the
+        feature is off or not ready, and when the service fails)."""
+        try:
+            got = self.characters.options(collection, reuse_stale=self._characters_stale())
+            return {"characters_available": bool(got["characters_available"]), "characters": got["characters"]}
+        except Exception as e:
+            self._character_problem("The character filter options could not be listed", e)
+            return {"characters_available": False, "characters": []}
 
     def _duplicate_counts(self, collection):
         """The image files with an existing exact copy and with an existing visual partner. The visual count
@@ -1923,6 +2030,88 @@ class Indexer:
 
         return self._finish_results(collection, found, scorer.kind, file_exists)
 
+    def _ranked_search(self, collection, query_embedding, top_k, scorer, filters, record_filter, file_exists):
+        """The results of one search: the exact scoring of the files that show the chosen characters when the
+        filters name characters (and there are not too many), else the ordinary search."""
+        if filters is not None and filters.characters and record_filter is not None:
+            results = self._search_tagged(collection, query_embedding, top_k, scorer, record_filter, file_exists)
+            if results is not None:
+                return results
+        return self._do_search(collection, query_embedding, top_k, scorer, record_filter=record_filter,
+                               file_exists=file_exists)
+
+    def _tagged_candidates(self, collection, record_filter):
+        """[(record id, metadata)] of the records a search with character chips ranks: those of the files that are in
+        every chosen character's set (a video: its frames that show them, or all of them when it has none). None
+        when there are more than TAGGED_SEARCH_LIMIT. The metadata dicts are the cached scan's, shared: never
+        changed."""
+        files = record_filter.character_files()
+        if not files:
+            return []
+        ordered = sorted(files, key=len)
+        wanted = ordered[0].intersection(*ordered[1:])
+        if not wanted:
+            return []
+        frames = self._tagged_frames(collection, record_filter.characters)
+        if frames is None:
+            return []
+        scan = collection.get(include=["metadatas"])
+        keys = {}  # path -> registry key, once per distinct path
+        candidates = []
+        for record_id, meta in zip(scan.get("ids") or [], scan.get("metadatas") or []):
+            path = meta.get("path") if meta else None
+            if not path:
+                continue
+            key = keys.get(path)
+            if key is None:
+                key = keys[path] = MediaRegistry.key_for(path)
+            if key not in wanted:
+                continue
+            if _is_video(meta):
+                shown = frames.get(key)
+                if shown and record_id not in shown:
+                    continue
+            candidates.append((record_id, meta))
+            if len(candidates) > TAGGED_SEARCH_LIMIT:
+                return None
+        return candidates
+
+    def _search_tagged(self, collection, query_embedding, top_k, scorer, record_filter, file_exists):
+        """A search whose candidates are the records of the files that show every chosen character, each scored
+        exactly (cosine with the stored embeddings, `scorer.score`) and ranked by score, then record id. The
+        approximate nearest-neighbour query is skipped: its candidate list holds the best matches of the whole
+        library, mostly files without the character. There is no min_score cut: the user chose the characters, so
+        their pictures are listed in order of fit, however weak. The other filters apply in the walk as always.
+        None (use the ordinary search) when there are more than TAGGED_SEARCH_LIMIT candidates."""
+        if top_k < 1:
+            return []
+        candidates = self._tagged_candidates(collection, record_filter)
+        if candidates is None:
+            return None
+        query = np.asarray(query_embedding, dtype=np.float64)
+        query_norm = np.linalg.norm(query)
+        ranked = []  # (score, record id)
+        for start in range(0, len(candidates), METADATA_GET_MAX):
+            part = [record_id for record_id, _ in candidates[start:start + METADATA_GET_MAX]]
+            fetched = collection.get(ids=part, include=["embeddings"])
+            ids = fetched.get("ids") or []  # an id Chroma no longer has is missing, and the order is not the asked one
+            embeddings = fetched.get("embeddings")
+            if embeddings is None or len(ids) == 0:
+                continue
+            matrix = np.asarray(embeddings, dtype=np.float64)
+            dots = matrix @ query
+            norms = np.linalg.norm(matrix, axis=1) * query_norm
+            cosines = np.divide(dots, norms, out=np.zeros_like(dots), where=norms > 0)
+            cosines = np.nan_to_num(cosines, nan=0.0, posinf=1.0, neginf=-1.0)
+            ranked.extend((scorer.score(float(cos)), record_id) for record_id, cos in zip(ids, cosines))
+        ranked.sort(key=lambda item: (-item[0], item[1]))
+        ids = [record_id for _, record_id in ranked]
+        scores = [score for score, _ in ranked]
+        metas_by_id = dict(candidates)  # every id is known: the walk reads no metadata
+        found, _ = _walk_ranking(collection, ids, scores, len(ids), top_k, metas_by_id, file_exists,
+                                 self._video_paths_by_sha, record_filter)
+        return self._finish_results(collection, found, scorer.kind, file_exists)
+
     def _finish_results(self, collection, found, score_kind, file_exists):
         """The formatted results of `found`, a flat list of (record_id, metadata, score) in result order: the
         first DUPLICATE_CHECK_LIMIT images (the head) carry their exact copies (`copies`) and, when they have
@@ -1970,7 +2159,18 @@ class Indexer:
         else:
             Indexer._attach_exact_copies(collection, formatted, head_id_set, file_exists)
         self._attach_places(formatted)
+        self._attach_characters(formatted, collection)
         return formatted
+
+    def _attach_characters(self, formatted, collection):
+        """Adds `characters` (CharacterService.attach) to every result whose file shows any. Nothing is added while
+        the feature is off or not ready. Characters must never fail a search: on any error the results are left
+        without them."""
+        try:
+            if formatted:
+                self.characters.attach(formatted, collection, reuse_stale=self._characters_stale())
+        except Exception as e:
+            self._character_problem("The characters could not be added to the search results", e)
 
     def _attach_places(self, formatted):
         """Adds `place` (PlaceIndex.describe of the place id: names of country, region and city; the dict is shared
@@ -2141,11 +2341,19 @@ class Indexer:
         ordered = dated + undated
         total = len(ordered)
 
+        # With characters chosen a video shows the frames that show them
+        tagged = None
+        if filters is not None and filters.characters:
+            tagged = self._tagged_frames(collection, filters.characters)
         found = []
         taken_by_id = {}
         for _, taken_at, is_video, records in (ordered if top_k is None else ordered[:max(top_k, 0)]):
             if is_video:
-                records = sorted(records, key=lambda r: r[1].get("timestamp_seconds") or 0.0)[:VIDEO_FRAMES_PER_RESULT]
+                records = sorted(records, key=lambda r: r[1].get("timestamp_seconds") or 0.0)
+                shown = tagged.get(MediaRegistry.key_for(records[0][1]["path"])) if tagged else None
+                if shown:
+                    records = [r for r in records if r[0] in shown] or records
+                records = records[:VIDEO_FRAMES_PER_RESULT]
             else:
                 records = records[:1]
             for record_id, meta in records:
