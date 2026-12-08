@@ -1,5 +1,10 @@
 {
   "loading": "正在启动 VBLIS…",
+  "switching": {
+    "title": "正在切换到 {{name}}",
+    "restartTitle": "正在重新启动 AI 引擎",
+    "text": "VBLIS 正在重新启动其 AI 引擎，最长可能需要一分钟。索引会保留。"
+  },
   "setup": {
     "title": "设置 VBLIS 的 AI 引擎",
     "intro": "VBLIS 需要先下载一次 AI 引擎。图片始终保存在本机，不会上传。",

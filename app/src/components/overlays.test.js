@@ -35,4 +35,8 @@ describe('blurred overlays', () => {
   it('pause the endless animations outside them', () => {
     expect(css).toMatch(/body:has\(\.app-overlay\) :is\([^)]*\.animate-pulse[^)]*\):not\(\.app-overlay \*\) \{\s*animation-play-state: paused;/);
   });
+
+  it('make progress bars jump instead of slide', () => {
+    expect(css).toMatch(/body:has\(\.app-overlay\) \.terminal-progress-fill \{\s*transition: none;/);
+  });
 });

@@ -5,6 +5,12 @@
 // Phases: checking -> needs-setup | running; downloading -> extracting -> running; backend-exited; error.
 // A variant switch while the app runs (switchVariant) also goes through downloading/extracting, but
 // `variant` is then the installed variant and `backendRunning` is true: the app stays usable.
+//
+// `switching` is {variant, restart} while a job replaces an engine that was running when the job began: from
+// the moment the old backend is stopped until the new one accepts connections (or exits, or 90 s passed).
+// `variant` is the engine that starts, `restart` is true when it is the same variant as before (repair,
+// restart). The window covers the app with a "switching" screen meanwhile. It is null otherwise, and always
+// on the first install and on a normal start (no engine was running).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -40,6 +46,8 @@ import { effectiveBaseUrl, parseSourceChoice, readRuntimeSettings, writeRuntimeS
 import { directorySize, freeBytes, pathExists } from './fsutil.js';
 
 const DETECT_TIMEOUT_MS = 8000;
+const SWITCH_WAIT_MS = 90_000; // how long a new backend may take to accept connections before the switch screen goes
+const SWITCH_POLL_MS = 250;
 
 const withTimeout = (promise, ms) => {
   let timer;
@@ -55,7 +63,8 @@ const withTimeout = (promise, ms) => {
  *   pickFiles()       opens the file dialog, resolves paths or null
  *   getGPUInfo()      app.getGPUInfo('complete')
  *   waitPortFree()    resolves when the backend's port is free again
- *   everything else is for tests (spawn, execFile, statfs, sleep, intervals)
+ *   isPortOpen()      resolves true when the backend's port accepts a connection (one probe, no waiting)
+ *   everything else is for tests (spawn, execFile, statfs, sleep, intervals, switchWaitMs, switchPollMs)
  */
 export function createRuntimeManager(options) {
   const {
@@ -69,6 +78,9 @@ export function createRuntimeManager(options) {
     pickFiles = async () => null,
     getGPUInfo = async () => null,
     waitPortFree = async () => true,
+    isPortOpen = async () => true,
+    switchWaitMs = SWITCH_WAIT_MS,
+    switchPollMs = SWITCH_POLL_MS,
     release = os.release(),
     statfs,
     cleanupDelayMs = 10_000,
@@ -100,6 +112,7 @@ export function createRuntimeManager(options) {
     exit: null,
     missingParts: null,
     backendRunning: false,
+    switching: null,
     exitDetail: null,
     installedKeys: new Set(),
     installedPacksBytes: 0,
@@ -142,6 +155,7 @@ export function createRuntimeManager(options) {
       diskFreeBytes: s.diskFreeBytes,
       installedPacksBytes: s.installedPacksBytes,
       backendRunning: s.backendRunning,
+      switching: s.switching,
     };
   }
 
@@ -288,6 +302,35 @@ export function createRuntimeManager(options) {
     await waitPortFree();
   }
 
+  // Ends as soon as the new backend accepts connections, it exited again, the app is quitting, or
+  // `switchWaitMs` passed (a slow start must not keep the window covered for ever)
+  async function waitBackendOpen() {
+    const deadline = Date.now() + switchWaitMs;
+    while (s.backendRunning && !shuttingDown) {
+      const open = await Promise.resolve().then(isPortOpen).catch(() => false);
+      if (open || !s.backendRunning || shuttingDown || Date.now() >= deadline) return;
+      await new Promise((resolve) => setTimeout(resolve, switchPollMs));
+    }
+  }
+
+  // The part of a job that stops the running backend and starts the next one (`replace`). When an engine was running
+  // as the job began, `state.switching` tells the window for the whole time, until the new engine answers.
+  // On a first install or a start from a stopped backend there is nothing to say, and `replace` just runs.
+  async function replacingBackend(variant, replace) {
+    if (!job?.hadEngine) return replace();
+    s.switching = { variant, restart: variant === s.variant };
+    emit();
+    try {
+      await replace();
+      await waitBackendOpen();
+    } finally {
+      // an error or a backend that exited again: the job's own end sends the state that follows
+      s.switching = null;
+    }
+    if (s.backendRunning) emit();
+    return undefined;
+  }
+
   // After the backend started: remove packs no variant of this manifest uses (older app versions)
   function scheduleCleanup() {
     if (shuttingDown) return;
@@ -316,7 +359,8 @@ export function createRuntimeManager(options) {
   function startJob(name, fn) {
     const abort = new AbortController();
     const switching = s.backendRunning && s.phase === 'running';
-    const current = { name, abort, promise: null };
+    // hadEngine: the job replaces a running engine (see replacingBackend)
+    const current = { name, abort, promise: null, hadEngine: s.backendRunning };
     job = current;
     current.promise = (async () => {
       try {
@@ -506,12 +550,14 @@ export function createRuntimeManager(options) {
 
   // Everything is installed: write current.json and (re)start the backend on it
   async function activate(variant) {
-    await stopBackend();
-    await writeCurrent(runtimeDir, manifest, variant);
-    localParts = new Map();
-    await removeDownloadsFolder(downloads).catch(() => {});
-    await refreshInstalled();
-    startBackend(variant);
+    await replacingBackend(variant, async () => {
+      await stopBackend();
+      await writeCurrent(runtimeDir, manifest, variant);
+      localParts = new Map();
+      await removeDownloadsFolder(downloads).catch(() => {});
+      await refreshInstalled();
+      startBackend(variant);
+    });
     scheduleCleanup();
   }
 
@@ -759,8 +805,10 @@ export function createRuntimeManager(options) {
         const current = await readCurrent(runtimeDir);
         const variant = [s.variant, current?.variant].find((name) => hasVariant(manifest, name)) ?? null;
         if (!variant) return;
-        await stopBackend();
-        startBackend(variant);
+        await replacingBackend(variant, async () => {
+          await stopBackend();
+          startBackend(variant);
+        });
       });
       return getState();
     },

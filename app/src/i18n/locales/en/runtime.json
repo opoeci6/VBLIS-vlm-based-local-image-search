@@ -1,5 +1,10 @@
 {
   "loading": "Starting VBLIS…",
+  "switching": {
+    "title": "Switching to {{name}}",
+    "restartTitle": "Restarting the AI engine",
+    "text": "VBLIS is restarting its AI engine. This can take up to a minute. Your index is kept."
+  },
   "setup": {
     "title": "Set up the VBLIS AI engine",
     "intro": "VBLIS needs to download its AI engine once. Your pictures stay on this computer.",

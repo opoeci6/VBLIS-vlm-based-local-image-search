@@ -4,9 +4,9 @@ Three stages, each cached by what it depends on:
   * CollectionRecords: the files of one scan of the collection (pictures with their copies, videos with their frames)
     and the key of the description each one needs. Keyed by (collection name, CachedCollection.version).
   * The tags of every description: the listed characters at or above the cutoff (head.tags) and, for each own
-    character with enough examples, the score of its classifier. Kept in memory by feature key and signature, so a
-    rebuild only loads and scores descriptions it has not seen. They survive collection switches: a description
-    does not depend on the search model.
+    character with enough examples, the score of its classifier. A photo or a landscape without anybody in it
+    (character_photos) gets none. Kept in memory by feature key and signature, so a rebuild only loads and scores
+    descriptions it has not seen. They survive collection switches: a description does not depend on the search model.
   * CharacterView: the answer (see the class). Keyed by (collection name and version, feature store version, user
     store version, head sha). One builder at a time; published by one assignment; `reset` forgets it.
 
@@ -21,6 +21,7 @@ from typing import Mapping, NamedTuple, Optional
 
 import numpy as np
 
+import character_photos
 from character_head import (
     LISTED_CUTOFF, LISTED_SINGLE_FRAME_CUTOFF, OWN_CUTOFF, OWN_MIN_EXAMPLES, OWN_SINGLE_FRAME_CUTOFF, score_own,
     train_own, video_has,
@@ -136,12 +137,13 @@ EMPTY_VIEW = CharacterView(_EMPTY, _EMPTY, _EMPTY, _EMPTY, _EMPTY, _EMPTY)
 
 class _OwnState:
     """The classifier of one own character and what it scored. Only the builder touches it."""
-    __slots__ = ("key", "negatives", "classifier", "seen", "hits")
+    __slots__ = ("key", "negatives", "classifier", "in_photos", "seen", "hits")
 
-    def __init__(self, key, negatives, classifier):
+    def __init__(self, key, negatives, classifier, in_photos=False):
         self.key = key
         self.negatives = negatives
         self.classifier = classifier
+        self.in_photos = in_photos   # one of its examples is an empty scene: it may be found in those too
         self.seen = {}   # feature key -> signature that was scored
         self.hits = {}   # feature key -> score, at or above OWN_CUTOFF
 
@@ -162,6 +164,7 @@ class CharacterIndex:
         self.features = features
         self.head = head
         self.negatives = negatives
+        self._photos = character_photos.check_for(head.sha)  # None: not the model the check was made for
         self.log = log
         self._clock = clock
         self._build_lock = threading.Lock()
@@ -171,7 +174,7 @@ class CharacterIndex:
         self._current: Optional[_Published] = None
         self._records: Optional[CollectionRecords] = None
         self._counts = None                   # (key, (total, done, failed))
-        self._listed = {}                     # feature key -> (signature, {column: score}) for this head
+        self._listed = {}                     # feature key -> (signature, {column: score}, empty scene?) for this head
         self._own = {}                        # character id -> _OwnState
         self.builds = 0                       # views built (tests)
         self.last_loaded = 0                  # descriptions the last build loaded (tests)
@@ -236,18 +239,22 @@ class CharacterIndex:
         return counts
 
     def pending_paths(self, collection):
-        """The files whose descriptions are still to be made (a video once per frame); failed ones are left out."""
+        """(feature key, path) of the files whose descriptions are still to be made; failed ones are left out. A picture
+        gives one pair per copy, a video one pair (with the key of its first frame that is pending), however many of
+        its frames are pending."""
         records = self.records(collection)
         signatures = self.features.signatures()
+        seen_videos = set()
         for fkey, signature in records.keys.items():
             have = signatures.get(fkey)
             if have is not None and have[0] == signature:
                 continue
             for registry_key in records.copies.get(fkey, ()):
-                yield records.pictures[registry_key][0]
+                yield fkey, records.pictures[registry_key][0]
             owner = records.frame_of.get(fkey)
-            if owner is not None:
-                yield records.videos[owner[0]].path
+            if owner is not None and owner[0] not in seen_videos:
+                seen_videos.add(owner[0])
+                yield fkey, records.videos[owner[0]].path
 
     # ------------------------------------------------------------------ the view
 
@@ -323,7 +330,8 @@ class CharacterIndex:
                     scores.setdefault(ids[column], (LISTED_CUTOFF, LISTED_SINGLE_FRAME_CUTOFF, {}))[2][fkey] = score
         for character_id, state in self._own.items():
             if character_id in snapshot.own and state.hits:
-                kept = {k: s for k, s in state.hits.items() if k in present}
+                kept = {k: s for k, s in state.hits.items()
+                        if k in present and (state.in_photos or not self._is_empty_scene(k))}
                 if kept:
                     scores[character_id] = (OWN_CUTOFF, OWN_SINGLE_FRAME_CUTOFF, kept)
 
@@ -379,13 +387,14 @@ class CharacterIndex:
             state = self._own.get(character_id)
             if state is not None and state.key == key and state.negatives is self.negatives:
                 continue
-            classifier = self._fit(sorted(examples), sorted(removals))
-            if classifier is None:
+            fitted = self._fit(sorted(examples), sorted(removals))
+            if fitted is None:
                 self._own.pop(character_id, None)
             else:
-                self._own[character_id] = _OwnState(key, self.negatives, classifier)
+                self._own[character_id] = _OwnState(key, self.negatives, *fitted)
 
     def _fit(self, example_keys, removal_keys):
+        """(classifier, whether an example is an empty scene), None when it cannot be trained."""
         found, matrix = self.features.load(example_keys)
         if len(found) < OWN_MIN_EXAMPLES:
             return None  # a description vanished since the plan was made
@@ -395,10 +404,17 @@ class CharacterIndex:
             if len(removed):
                 counter = np.concatenate([counter, removed])
         try:
-            return train_own(matrix, counter)
+            return train_own(matrix, counter), bool(self._empty_scenes(matrix).any())
         except ValueError as e:
             self.log(f"[Characters] Could not train a character: {e}")
             return None
+
+    def _empty_scenes(self, matrix) -> np.ndarray:
+        return np.zeros(len(matrix), dtype=bool) if self._photos is None else self._photos.empty_scenes(matrix)
+
+    def _is_empty_scene(self, fkey) -> bool:
+        entry = self._listed.get(fkey)
+        return entry is not None and entry[2]
 
     def _score(self, present):
         """Loads the descriptions that the listed tags or an own classifier have not scored yet, once, and scores them."""
@@ -418,9 +434,9 @@ class CharacterIndex:
                 continue
             rows = [i for i, k in enumerate(keys) if k in listed_set]
             if rows:
-                tags = self.head.tags(matrix if len(rows) == len(keys) else matrix[rows])
-                for row, found in zip(rows, tags):
-                    self._listed[keys[row]] = (present[keys[row]], found if found else _NO_TAGS)
+                wanted_rows = matrix if len(rows) == len(keys) else matrix[rows]
+                for row, found, empty in zip(rows, self.head.tags(wanted_rows), self._empty_scenes(wanted_rows).tolist()):
+                    self._listed[keys[row]] = (present[keys[row]], found if found and not empty else _NO_TAGS, empty)
             asking = [cid for cid, need in own_need.items() if not need.isdisjoint(keys)]
             if not asking:
                 continue

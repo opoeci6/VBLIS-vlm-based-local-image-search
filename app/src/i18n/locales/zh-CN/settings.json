@@ -307,7 +307,8 @@
       "timeLeft": "大约还需 {{time}}",
       "queued": "正在等待查看你的图片。",
       "paused": "查看图片已暂停。可在任务队列中继续。",
-      "pending_other": "还有 {{formatted}} 张图片尚未查看。",
+      "pending_other": "还有 {{formatted}} 张图片和视频帧尚未查看。",
+      "unreachable_other": "有 {{formatted}} 张图片和视频帧无法查看，因为文件不存在或已更改。请重新连接所在的硬盘，或重新同步文件夹。",
       "start": "立即开始",
       "failed_other": "有 {{formatted}} 张图片无法读取。",
       "retryFailed": "重试"

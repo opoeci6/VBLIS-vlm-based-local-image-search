@@ -94,6 +94,9 @@ function TaggingInfo({ tagging, secondsLeft, isBusy, onStart, onRetryFailed }) {
   const pending = Number(tagging.pending) || 0;
   const failed = Number(tagging.failed) || 0;
   const working = state === 'queued' || state === 'running';
+  // No file of what is pending can be read now (an unplugged drive, changed files): starting would do nothing. An
+  // older backend does not say, which counts as reachable.
+  const unreachable = tagging.reachable === false;
   return (
     <div className="space-y-2.5" data-testid="anime-tagging">
       {state === 'running' && (
@@ -108,9 +111,15 @@ function TaggingInfo({ tagging, secondsLeft, isBusy, onStart, onRetryFailed }) {
       {state === 'queued' && <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">{t('animeCharacters.tagging.queued')}</p>}
       {state === 'paused' && <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">{t('animeCharacters.tagging.paused')}</p>}
       {!working && state !== 'paused' && pending > 0 && (
-        <div className="space-y-2">
-          <p className="text-xs text-neutral-700 dark:text-neutral-300">{t('animeCharacters.tagging.pending', { count: pending, formatted: formatNumber(pending) })}</p>
-          <button type="button" onClick={onStart} disabled={isBusy} className={secondaryButton}>{t('animeCharacters.tagging.start')}</button>
+        <div className="space-y-2" data-testid={unreachable ? 'anime-unreachable' : undefined}>
+          {unreachable ? (
+            <p className="text-xs text-neutral-700 dark:text-neutral-300">{t('animeCharacters.tagging.unreachable', { count: pending, formatted: formatNumber(pending) })}</p>
+          ) : (
+            <>
+              <p className="text-xs text-neutral-700 dark:text-neutral-300">{t('animeCharacters.tagging.pending', { count: pending, formatted: formatNumber(pending) })}</p>
+              <button type="button" onClick={onStart} disabled={isBusy} className={secondaryButton}>{t('animeCharacters.tagging.start')}</button>
+            </>
+          )}
         </div>
       )}
       {failed > 0 && (

@@ -9,6 +9,7 @@ method answers as if the feature did not exist. A failure in here must never fai
 filter panel: the callers catch it, log `[Characters] ...` and go on without characters."""
 import os
 import threading
+import time
 import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,6 +29,9 @@ FEATURES_FILE = "features.sqlite3"
 FEATURES_FOLDER = "characters"
 _ON = ("true", "1", "yes", "on")
 
+REACH_CACHE_SECONDS = 15.0   # how long the answer "can any pending file be made now" is kept (status is polled every 1.5 s)
+REACH_BUDGET_SECONDS = 1.0   # looking for a file takes longer than this (a slow drive): give up and answer yes
+
 GROUP_OWN = "own"
 GROUP_OTHER = "other"
 
@@ -45,8 +49,9 @@ def _name_key(name: str) -> str:
 
 
 class CharacterService:
-    def __init__(self, data_dir, cache_dir, model_manager, assets=None):
+    def __init__(self, data_dir, cache_dir, model_manager, assets=None, clock=time.monotonic):
         self.model_manager = model_manager
+        self._clock = clock
         self.store = CharacterStore(Path(data_dir) / STORE_FILE)
         self.assets = assets if assets is not None else CharacterAssets()
         self._features_path = Path(cache_dir) / FEATURES_FOLDER / FEATURES_FILE
@@ -59,6 +64,10 @@ class CharacterService:
         self._tag_idle = threading.Event()
         self._tag_idle.set()
         self._options_cache = None            # (key, groups)
+        self._changed_lock = threading.Lock()
+        self._changed = set()               # feature keys a tagging run found changed on disk (memory only)
+        self._changed_version = 0             # bumped when that set changes
+        self._reach_cache = None              # (key, time, answer) of _reachable
 
     # ------------------------------------------------------------------ state
 
@@ -103,6 +112,7 @@ class CharacterService:
                 self._index = CharacterIndex(self.store, self._features, bundle.head, bundle.negatives)
                 self._parts = bundle
                 self._options_cache = None
+                self._forget_changed()
             return bundle, self._features, self._index
 
     @property
@@ -160,6 +170,7 @@ class CharacterService:
                 self._features.close()
             self._features = self._index = self._parts = None
             self._options_cache = None
+            self._forget_changed()
         for suffix in ("", "-wal", "-shm"):
             try:
                 os.remove(str(self._features_path) + suffix)
@@ -174,6 +185,7 @@ class CharacterService:
             if self._index is not None:
                 self._index.reset()
             self._options_cache = None
+            self._forget_changed()
 
     def close(self):
         self.assets.cancel_download()
@@ -216,12 +228,32 @@ class CharacterService:
         total, done, failed = made[2].tagging_counts(collection)
         return max(0, total - done - failed)
 
-    def has_work(self, collection) -> bool:
-        """Whether a tagging task would get anywhere now: a description is missing and its file is there. False for
-        the pictures of an unplugged drive, which would be looked for at every start otherwise."""
-        made = self._make() if self.pending(collection) > 0 else None
+    def note_changed(self, key, changed: bool):
+        """Called by the tagging run for every file it looked at: `changed` says the file is there but no longer holds
+        what was indexed (a re-sync of its folder gives it another key). Such a key is not offered again (has_work,
+        status "reachable"); a run still scans it, and when it holds its content again the key leaves the set."""
+        with self._changed_lock:
+            if changed == (key in self._changed):
+                return
+            (self._changed.add if changed else self._changed.discard)(key)
+            self._changed_version += 1
+
+    def _forget_changed(self):
+        with self._changed_lock:
+            if self._changed:
+                self._changed.clear()
+                self._changed_version += 1
+        self._reach_cache = None
+
+    def _files_there(self, collection, seconds=None):
+        """Whether some pending description (not one of a changed file) has a file that is there now. None when
+        `seconds` ran out before an answer was found."""
+        made = self._make()
         if made is None:
             return False
+        with self._changed_lock:
+            changed = frozenset(self._changed)
+        end = None if seconds is None else self._clock() + seconds
         there = {}  # drive or folder -> is it there: a missing one is asked about once
 
         def is_there(folder):
@@ -229,11 +261,44 @@ class CharacterService:
                 there[folder] = os.path.isdir(folder)
             return there[folder]
 
-        for path in made[2].pending_paths(collection):
+        for key, path in made[2].pending_paths(collection):
+            if key in changed:
+                continue
+            if end is not None and self._clock() > end:
+                return None
             drive, folder = os.path.splitdrive(path)[0], os.path.dirname(path)
             if (not drive or is_there(drive + os.sep)) and is_there(folder) and os.path.isfile(path):
                 return True
         return False
+
+    def has_work(self, collection) -> bool:
+        """Whether a tagging task would get anywhere now: a description is missing and its file is there with the
+        content it was indexed with, as far as the last run knows. False for the pictures of an unplugged drive, which
+        would be looked for at every start otherwise, and for files a run found changed."""
+        if self.pending(collection) <= 0:
+            return False
+        return bool(self._files_there(collection))
+
+    def _reachable(self, collection, features) -> bool:
+        """False when descriptions are pending and none could be made now (see has_work). Kept for
+        REACH_CACHE_SECONDS per collection, collection version and feature store version, and given REACH_BUDGET_SECONDS
+        to look; a budget that ran out or any failure answers True (the old behaviour), so a status poll never fails
+        or stalls on it."""
+        version = getattr(collection, "version", None)
+        key = (collection.name, version, features.version, self._changed_version) if version is not None else None
+        now = self._clock()
+        cached = self._reach_cache
+        if key is not None and cached is not None and cached[0] == key and now - cached[1] < REACH_CACHE_SECONDS:
+            return cached[2]
+        try:
+            found = self._files_there(collection, REACH_BUDGET_SECONDS)
+            answer = True if found is None else bool(found)
+        except Exception as e:  # noqa: BLE001
+            print(f"[Characters] Could not look for the files of the pictures to look through: {e}")
+            answer = True
+        if key is not None:
+            self._reach_cache = (key, now, answer)
+        return answer
 
     def status(self, collection, reuse_stale=False) -> dict:
         """What GET /characters/status answers, without "task" (the route adds the task's state to "tagging").
@@ -242,7 +307,7 @@ class CharacterService:
         enabled = self.enabled
         out = {
             "enabled": enabled, "ready": False, "assets": self.assets.status(),
-            "tagging": {"total": 0, "done": 0, "failed": 0, "pending": 0, "state": "idle"},
+            "tagging": {"total": 0, "done": 0, "failed": 0, "pending": 0, "state": "idle", "reachable": True},
             "characters": 0, "tagged_files": 0, "own": [], "names": {}, "names_of": [], "problem": None,
         }
         if not enabled:
@@ -267,7 +332,12 @@ class CharacterService:
         view = EMPTY_VIEW
         if collection is not None:
             total, done, failed = index.tagging_counts(collection)
-            out["tagging"].update(total=total, done=done, failed=failed, pending=max(0, total - done - failed))
+            pending = max(0, total - done - failed)
+            out["tagging"].update(total=total, done=done, failed=failed, pending=pending)
+            # "reachable" says whether a tagging task could make any of the pending descriptions now; not looked at
+            # while a run is going on (it is making them) or when nothing is pending
+            if pending > 0 and not self.is_tagging:
+                out["tagging"]["reachable"] = self._reachable(collection, features)
             view = index.view(collection, reuse_stale=reuse_stale or self.is_tagging)
         out["characters"] = len(view.counts)
         out["tagged_files"] = len(view.characters_of)

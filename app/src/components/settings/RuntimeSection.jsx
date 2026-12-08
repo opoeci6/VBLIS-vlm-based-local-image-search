@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { DownloadSourceControl } from '../../runtime/DownloadSourceControl';
@@ -6,10 +6,22 @@ import { RuntimeProgress } from '../../runtime/RuntimeProgress';
 import { VARIANTS, errorText, variantName } from '../../runtime/runtimeText';
 import { useRuntimeState } from '../../runtime/useRuntimeState';
 import { Fact, cardClass, errorClass, primaryButton, secondaryButton } from './serverUi';
+import { cn } from '../../utils/cn';
 import { formatBytes } from '../../utils/formatters';
 import { SectionTitle } from './SectionTitle';
 
 const subtleClass = 'text-[11px] text-neutral-500 dark:text-neutral-400';
+
+// One action of the clean-up card: what it does on the left, its button on the right (below the text on a narrow
+// screen). The button names the text as its description through `hintId`.
+function ActionRow({ hint, hintId, children }) {
+  return (
+    <div className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <p id={hintId} className={cn(subtleClass, 'min-w-0')}>{hint}</p>
+      <div className="flex flex-col sm:flex-shrink-0">{children}</div>
+    </div>
+  );
+}
 
 function RuntimeSectionBody({ api }) {
   const { t } = useTranslation('runtime');
@@ -19,6 +31,8 @@ function RuntimeSectionBody({ api }) {
   const [isBusy, setIsBusy] = useState(false);
   // 'done' | 'failed' | null
   const [outcome, setOutcome] = useState(null);
+  const removeHintId = useId();
+  const repairHintId = useId();
 
   // The commands answer at once and work in the background: progress, failures and the end arrive as states.
   // Only the clean-up finishes within its call, so only it says Done.
@@ -120,13 +134,15 @@ function RuntimeSectionBody({ api }) {
       )}
 
       <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => run(() => api.removeUnused(), true)} disabled={isBusy || switching} className={secondaryButton}>{t('section.removeUnused')}</button>
-          <button type="button" onClick={() => run(() => api.repair())} disabled={isBusy || switching} className={secondaryButton}>{t('section.repair')}</button>
-          {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-neutral-500" aria-hidden="true" />}
+        <div className={cn(cardClass, 'space-y-0 divide-y divide-gray-200/80 dark:divide-neutral-800')}>
+          <ActionRow hint={t('section.removeUnusedHint')} hintId={removeHintId}>
+            <button type="button" onClick={() => run(() => api.removeUnused(), true)} disabled={isBusy || switching} aria-describedby={removeHintId} className={secondaryButton}>{t('section.removeUnused')}</button>
+          </ActionRow>
+          <ActionRow hint={t('section.repairHint')} hintId={repairHintId}>
+            <button type="button" onClick={() => run(() => api.repair())} disabled={isBusy || switching} aria-describedby={repairHintId} className={secondaryButton}>{t('section.repair')}</button>
+          </ActionRow>
         </div>
-        <p className={subtleClass}>{t('section.removeUnusedHint')}</p>
-        <p className={subtleClass}>{t('section.repairHint')}</p>
+        {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-neutral-500" aria-hidden="true" />}
         {outcome === 'done' && !showError && <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400" role="status">{t('section.done')}</p>}
         {outcome === 'failed' && <p className={errorClass} role="alert">{t('section.failed')}</p>}
       </div>

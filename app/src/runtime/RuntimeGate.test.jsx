@@ -1,6 +1,7 @@
-import { Profiler } from 'react';
+import { Profiler, useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import i18n from '../i18n';
 import { installRuntimeApi, makeRuntimeState } from '../test/runtimeFixtures';
 import { RuntimeGate } from './RuntimeGate';
 
@@ -22,6 +23,8 @@ describe('RuntimeGate without the runtime API', () => {
     render(<RuntimeGate><Child /></RuntimeGate>);
     expect(screen.getByTestId('app')).toBeTruthy();
     expect(screen.queryByTestId('runtime-shell')).toBeNull();
+    expect(screen.queryByTestId('runtime-switching')).toBeNull();
+    expect(screen.getByTestId('app').parentElement.hasAttribute('inert')).toBe(false);
   });
 
   it('passes through in an Electron window that has no runtime flow too', () => {
@@ -117,6 +120,106 @@ describe('RuntimeGate with the runtime API', () => {
     it('keeps the app on screen after a failed switch (running with an error)', async () => {
       await renderGate(makeRuntimeState({ phase: 'running', variant: 'cpu', backendRunning: true, error: { code: 'network', detail: '' } }));
       expect(await screen.findByTestId('app')).toBeTruthy();
+    });
+  });
+
+  describe('while the AI engine is switched', () => {
+    const CUDA_NAME = 'PyTorch CUDA (NVIDIA GTX 16 / RTX 20 series or newer)';
+    let mounts;
+    function Counter() {
+      const [count, setCount] = useState(0);
+      useEffect(() => { mounts += 1; }, []);
+      return <button type="button" data-testid="app" onClick={() => setCount(count + 1)}>clicked {count}</button>;
+    }
+    const renderCounter = async (state) => {
+      mounts = 0;
+      const helpers = installRuntimeApi(state);
+      render(<RuntimeGate><Counter /></RuntimeGate>);
+      await screen.findByTestId('app');
+      return helpers;
+    };
+    const wrapper = () => screen.getByTestId('app').parentElement;
+
+    it('covers the app that stays mounted, says what happens, and goes when the new engine runs', async () => {
+      const { emit } = await renderCounter(makeRuntimeState({ phase: 'running', variant: 'cpu', backendRunning: true }));
+      fireEvent.click(screen.getByTestId('app'));
+      expect(screen.getByTestId('app').textContent).toBe('clicked 1');
+      expect(screen.queryByTestId('runtime-switching')).toBeNull();
+      expect(wrapper().hasAttribute('inert')).toBe(false);
+      expect(wrapper().style.display).toBe('contents');
+
+      act(() => emit(makeRuntimeState({ phase: 'running', variant: 'cpu', backendRunning: true, switching: { variant: 'cuda', restart: false } })));
+      const layer = screen.getByTestId('runtime-switching');
+      expect(layer.className).toContain('z-[95]');
+      expect(layer.textContent).toContain(`Switching to ${CUDA_NAME}`);
+      expect(layer.textContent).toContain('VBLIS is restarting its AI engine. This can take up to a minute. Your index is kept.');
+      expect(within(layer).getByRole('status')).toBeTruthy();
+      expect(layer.querySelector('.animate-spin')).toBeTruthy();
+      // the app is still there, with its state, and the keyboard cannot reach it
+      expect(wrapper().hasAttribute('inert')).toBe(true);
+      expect(screen.getByTestId('app').textContent).toBe('clicked 1');
+
+      // the old engine is stopped (phase extracting, backend not running): the app is not replaced by the setup screen
+      act(() => emit(makeRuntimeState({ phase: 'extracting', variant: 'cpu', target: 'cuda', backendRunning: false, switching: { variant: 'cuda', restart: false } })));
+      expect(screen.queryByTestId('runtime-setup')).toBeNull();
+      expect(screen.queryByTestId('runtime-progress')).toBeNull();
+      expect(screen.getByTestId('runtime-switching')).toBeTruthy();
+
+      act(() => emit(makeRuntimeState({ phase: 'running', variant: 'cuda', backendRunning: true, switching: null })));
+      expect(screen.queryByTestId('runtime-switching')).toBeNull();
+      expect(wrapper().hasAttribute('inert')).toBe(false);
+      expect(screen.getByTestId('app').textContent).toBe('clicked 1');
+      expect(mounts).toBe(1);
+    });
+
+    it('has its own title for a restart of the same engine', async () => {
+      const { emit } = await renderCounter(makeRuntimeState({ phase: 'running', variant: 'cpu', backendRunning: true }));
+      act(() => emit(makeRuntimeState({ phase: 'running', variant: 'cpu', backendRunning: true, switching: { variant: 'cpu', restart: true } })));
+      const layer = screen.getByTestId('runtime-switching');
+      expect(layer.textContent).toContain('Restarting the AI engine');
+      expect(layer.textContent).not.toContain('Switching to');
+    });
+
+    it('is in Chinese too', async () => {
+      await i18n.changeLanguage('zh-CN');
+      try {
+        const { emit } = await renderCounter(makeRuntimeState({ phase: 'running', variant: 'cpu', backendRunning: true }));
+        act(() => emit(makeRuntimeState({ phase: 'running', variant: 'cpu', backendRunning: true, switching: { variant: 'cuda', restart: false } })));
+        expect(screen.getByTestId('runtime-switching').textContent).toContain('正在切换到 PyTorch CUDA');
+        act(() => emit(makeRuntimeState({ phase: 'running', variant: 'cpu', backendRunning: true, switching: { variant: 'cpu', restart: true } })));
+        expect(screen.getByTestId('runtime-switching').textContent).toContain('正在重新启动 AI 引擎');
+      } finally {
+        await i18n.changeLanguage('en');
+      }
+    });
+
+    it('does not mount the app again when the layer goes away without a pushed running state in between', async () => {
+      const { emit } = await renderCounter(makeRuntimeState({ phase: 'running', variant: 'cpu', backendRunning: true }));
+      act(() => emit(makeRuntimeState({ phase: 'running', variant: 'cpu', backendRunning: true, switching: { variant: 'cuda', restart: false } })));
+      act(() => emit(makeRuntimeState({ phase: 'running', variant: 'cuda', backendRunning: false, switching: null })));
+      expect(screen.queryByTestId('runtime-switching')).toBeNull();
+      expect(mounts).toBe(1);
+    });
+
+    it.each(['backend-exited', 'error'])('shows the screen of the phase "%s", not the layer', async (phase) => {
+      const { emit } = await renderCounter(makeRuntimeState({ phase: 'running', variant: 'cpu', backendRunning: true }));
+      act(() => emit(makeRuntimeState({
+        phase,
+        variant: 'cpu',
+        backendRunning: false,
+        error: { code: 'backend_exited', detail: '' },
+        exit: { code: 1, logTail: [] },
+        switching: { variant: 'cuda', restart: false },
+      })));
+      expect(screen.queryByTestId('runtime-switching')).toBeNull();
+      expect(screen.queryByTestId('app')).toBeNull();
+      expect(screen.getByTestId(phase === 'error' ? 'runtime-setup' : 'runtime-stopped')).toBeTruthy();
+    });
+
+    it('does not show the layer on the first install', async () => {
+      await renderGate(makeRuntimeState({ phase: 'extracting', target: 'cpu', switching: null }));
+      expect(await screen.findByTestId('runtime-progress')).toBeTruthy();
+      expect(screen.queryByTestId('runtime-switching')).toBeNull();
     });
   });
 

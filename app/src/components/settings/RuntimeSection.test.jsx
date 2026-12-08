@@ -128,6 +128,18 @@ describe('RuntimeSection', () => {
       expect(screen.queryByRole('status')).toBeNull();
     });
 
+    it('describes each button by its own hint, in one card', async () => {
+      await renderSection();
+      const describedBy = (name) => {
+        const button = screen.getByRole('button', { name });
+        return button.getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id)?.textContent).join(' ');
+      };
+      expect(describedBy('Remove unused files')).toBe('Deletes the engine files of the variants that are not in use.');
+      expect(describedBy('Repair')).toBe('Checks the installed files and downloads damaged ones again.');
+      const card = screen.getByRole('button', { name: 'Repair' }).closest('.divide-y');
+      expect(card).toBe(screen.getByRole('button', { name: 'Remove unused files' }).closest('.divide-y'));
+    });
+
     describe('a switch in progress', () => {
       const progress = { bytesDone: 524288000, bytesTotal: 1996488704, speedBps: 5242880, etaSeconds: 330, step: 'download', packKind: 'engine' };
       const SWITCHING = { ...RUNNING, phase: 'downloading', target: 'cuda', backendRunning: true, progress };

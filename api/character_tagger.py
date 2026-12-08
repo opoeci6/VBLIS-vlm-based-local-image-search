@@ -7,7 +7,8 @@ description yet one (anime_vit), and stores it in the FeatureStore.
 * Video frames come from the cached frame thumbnails (the ones made at indexing time; missing ones are made with
   extract_video_frames_batch).
 * A file that is not there (an unplugged drive) or changed since it was indexed is left for another time: no row,
-  no error, not counted. A file that cannot be
+  no error, not counted. One that is there but changed is told to the service (note_changed), which stops offering
+  to look through it until it holds its old content again or is indexed again. A file that cannot be
   read gets an error row and counts as failed; it is tried again only when it changes, or with the payload
   {"retry_failed": true}.
 * Decoding runs in a pool of threads with bounded look-ahead (about 4 batches of prepared pictures, 600 KB each); the
@@ -33,6 +34,7 @@ DEFAULT_BATCH = 16              # the flush size before the runner exists
 MAX_CONSECUTIVE_FAILURES = 8    # pictures in a row the runner cannot embed: it is the runner that is broken
 MAX_ERROR_TEXT = 300
 MISSING = object()              # the result of a file that is not there
+CHANGED = object()              # the result of a file that is there but no longer holds what was indexed
 
 
 class Item(NamedTuple):
@@ -59,12 +61,13 @@ def _holds(path, sha256, content_hash) -> bool:
 
 
 def _read(item: Item, content_hash):
-    """Pool worker: (pixels, None), (None, error text) or (None, MISSING)."""
+    """Pool worker: (pixels, None), (None, error text), (None, MISSING: no copy is there) or (None, CHANGED: a copy
+    is there, but none has the content it was indexed with)."""
     if item.error is not None:
         return None, item.error
     path = next((p for p in item.paths if _holds(p, item.sha256, content_hash)), None)
     if path is None:
-        return None, MISSING
+        return None, CHANGED if any(os.path.isfile(p) for p in item.paths) else MISSING
     try:
         image = open_image_upright(path)[0]
     except Exception as e:  # noqa: BLE001
@@ -270,7 +273,8 @@ def _run(service, indexer, task, collection, retry_failed):
             try:
                 for item, (pixels, error) in stream:
                     unflushed += 1
-                    if error is MISSING:
+                    service.note_changed(item.key, error is CHANGED)
+                    if error is MISSING or error is CHANGED:
                         state["missing"] += 1
                     elif pixels is None:
                         rows.append((item.key, item.signature, None, error))

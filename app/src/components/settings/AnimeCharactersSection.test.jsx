@@ -301,11 +301,46 @@ describe('AnimeCharactersSection', () => {
 
     it('offers to start when pictures are left and nothing runs', async () => {
       const { backend } = await renderSection(READY({ tagging: { state: 'idle', pending: 1 } }));
-      expect(screen.getByText("1 picture hasn't been looked through yet.")).toBeTruthy();
+      expect(screen.getByText("1 picture or video frame hasn't been looked through yet.")).toBeTruthy();
       backend.handlers['POST /characters/tag'] = () => respond(READY({ tagging: { state: 'queued', pending: 1 } }));
       press('Start now');
       expect(await screen.findByText('Waiting to look through your pictures.')).toBeTruthy();
       expect(backend.of('POST', '/characters/tag')[0].body).toEqual({ retry_failed: false });
+    });
+
+    it('says the plural for several pictures and frames', async () => {
+      await renderSection(READY({ tagging: { state: 'idle', pending: 10700, reachable: true } }));
+      expect(screen.getByText("10,700 pictures and video frames haven't been looked through yet.")).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Start now' })).toBeTruthy();
+    });
+
+    it('treats a backend that does not say whether the files are there as reachable', async () => {
+      await renderSection(READY({ tagging: { state: 'idle', pending: 2 } }));
+      expect(screen.getByText("2 pictures and video frames haven't been looked through yet.")).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Start now' })).toBeTruthy();
+      expect(screen.queryByTestId('anime-unreachable')).toBeNull();
+    });
+
+    it('says why nothing can be started when none of the files can be read', async () => {
+      await renderSection(READY({ tagging: { state: 'idle', pending: 10700, reachable: false } }));
+      expect(screen.getByTestId('anime-unreachable').textContent).toBe(
+        "10,700 pictures and video frames can't be looked through, because their files aren't there or have changed. Reconnect their drive, or re-sync their folder.",
+      );
+      expect(screen.queryByRole('button', { name: 'Start now' })).toBeNull();
+      cleanup();
+      await renderSection(READY({ tagging: { state: 'idle', pending: 1, reachable: false } }));
+      expect(screen.getByTestId('anime-unreachable').textContent).toBe(
+        "1 picture or video frame can't be looked through, because its file isn't there or has changed. Reconnect its drive, or re-sync its folder.",
+      );
+      expect(screen.queryByRole('button', { name: 'Start now' })).toBeNull();
+    });
+
+    it('does not show the unreachable message while the tagging waits, runs or is paused', async () => {
+      await renderSection(READY({ tagging: { state: 'queued', pending: 5, reachable: false } }));
+      expect(screen.queryByTestId('anime-unreachable')).toBeNull();
+      cleanup();
+      await renderSection(READY({ tagging: { state: 'paused', pending: 5, done: 3, total: 8, reachable: false } }));
+      expect(screen.queryByTestId('anime-unreachable')).toBeNull();
     });
 
     it('shows the pictures that could not be read, and tries them again', async () => {

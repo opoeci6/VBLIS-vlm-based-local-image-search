@@ -16,6 +16,16 @@ const makeTask = (type, extra = {}) => ({
 const renderCard = (task) =>
   render(<ActiveTaskCard task={task} onPause={vi.fn()} onResume={vi.fn()} onCancel={vi.fn()} />);
 
+describe('ActiveTaskCard', () => {
+  afterEach(cleanup);
+
+  // It lies in a blurred window: an endless animation there keeps the graphics card busy while the task runs.
+  it('does not animate a running task', () => {
+    const { container } = renderCard(makeTask('INDEX_FOLDERS'));
+    expect(container.innerHTML).not.toMatch(/animate-(pulse|spin|ping|bounce)/);
+  });
+});
+
 describe('ActiveTaskCard type icon', () => {
   afterEach(cleanup);
 
