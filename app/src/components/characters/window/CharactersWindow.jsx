@@ -12,13 +12,14 @@ import { useSession } from '../../../session/sessionContext';
 import {
   DEFAULT_SORT, DEFAULT_VIEW, SECTION_ALL, SECTION_OWN, SECTION_UNKNOWN, SORTS, VIEWS,
   buildSearchIndex, buildSections, buildSeriesSuggestions, filterCharacters, fold, indexSeries, limitSections,
-  listSeries, seriesSection, sortCharacters,
+  listSeries, nameOf, seriesLabel, seriesSection, sortCharacters,
 } from '../../../utils/characterList';
 import { MAX_CHARACTERS } from '../../../utils/characterNames';
 import { cn } from '../../../utils/cn';
 import { readJson, writeJson } from '../../../utils/storage';
 import { CharacterSections } from './CharacterCards';
 import { CharacterDetails } from './CharacterDetails';
+import { CharacterPicturesPage } from './CharacterPicturesPage';
 import { SectionMenu, SectionTabs } from './SectionNav';
 import { SelectionFooter } from './SelectionFooter';
 import { HiddenPage } from './HiddenPage';
@@ -45,12 +46,16 @@ const readPrefs = () => {
  *  - `startSection`: 'all', 'own' or 'unknown'
  *  - `selected`: the chosen characters (entries of useSearchFilters); `onToggle(character)`, `onClear()`
  *  - `onShow()`: run the search and close; `onLoaded(characters)`: after every load of the list
+ *  - `onOpenPicture(pictures, index, options)`: show a picture of a character full size over the window, stepping
+ *    through `pictures`. `options`: `canSetCover`, `isCover(picture)`, `onSetCover(picture)` (answers true when the
+ *    cover was set; a refusal is a toast already), `onClosed(lastPicture)` when the view is closed, and
+ *    `onCharactersChanged()` when the user corrected the characters of a picture in it.
  */
 export function CharactersWindow({ isOpen, ...props }) {
   return isOpen ? <WindowContent {...props} /> : null;
 }
 
-function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle, onClear, onShow, onLoaded, setToast }) {
+function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle, onClear, onShow, onLoaded, onOpenPicture, setToast }) {
   const { t, i18n } = useTranslation('characters');
   const language = i18n.language;
   const { isOwner, mode } = useSession();
@@ -62,6 +67,10 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
   const [prefs, setPrefs] = useState(readPrefs);
   const [detailsId, setDetailsId] = useState(null);
   const [groupId, setGroupId] = useState(null);
+  // The character whose page of all pictures is shown (in place of the list), and the picture last looked at on
+  // that page, which the belt of the same character starts on when the panel comes back.
+  const [picturesId, setPicturesId] = useState(null);
+  const [viewed, setViewed] = useState(null);
   // The page of the pictures the user hid (in Unrecognized)
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const scrollRef = useRef(null);
@@ -124,15 +133,20 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
     toggleRef.current = onToggle;
   });
   const handleToggle = useCallback((character) => toggleRef.current?.(character), []);
-  const handleDetails = useCallback((id) => setDetailsId(id), []);
+  const handleDetails = useCallback((id) => {
+    setViewed(null);
+    setDetailsId(id);
+  }, []);
   const charactersById = useMemo(() => new Map(list.characters.map((character) => [character.id, character])), [list.characters]);
   const detailed = detailsId ? charactersById.get(detailsId) : null;
+  const allPictures = picturesId ? charactersById.get(picturesId) : null;
 
   // ---- leaving and entering sections
   const goTo = (id) => {
     setSection(id);
     setFind('');
     setDetailsId(null);
+    setPicturesId(null);
     setGroupId(null);
     setHiddenOpen(false);
   };
@@ -144,6 +158,29 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
   const closeGroup = useCallback(() => setGroupId(null), []);
 
   const reloadList = list.reload;
+  // "All pictures" replaces the panel and the list; its arrow goes back to the panel of the same character.
+  const showAllPictures = useCallback(() => {
+    setViewed(null);
+    setPicturesId(detailsId);
+    setDetailsId(null);
+  }, [detailsId]);
+  const closePictures = useCallback(() => {
+    setDetailsId(picturesId);
+    setPicturesId(null);
+  }, [picturesId]);
+  const openPicture = useCallback((pictures, index, options) => {
+    onOpenPicture?.(pictures, index, {
+      ...options,
+      onSetCover: async (picture) => {
+        const result = await options.onSetCover(picture);
+        if (!result.ok) setToast?.({ message: result.text, type: 'error' });
+        return result.ok;
+      },
+      // Fixing the characters of a picture changes the counts (and what the pictures show)
+      onCharactersChanged: reloadList,
+    });
+  }, [onOpenPicture, reloadList, setToast]);
+  const pictureViewed = useCallback((picture) => setViewed({ id: picturesId, picture }), [picturesId]);
   const reloadUnknown = unknown.reload;
   const groupDone = useCallback(() => {
     setGroupId(null);
@@ -252,6 +289,18 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
               onRestored={reloadUnknown}
               setToast={setToast}
             />
+          ) : allPictures ? (
+            <CharacterPicturesPage
+              key={allPictures.id}
+              character={allPictures}
+              name={nameOf(allPictures, language)}
+              seriesText={seriesLabel(allPictures, model.seriesById, language)}
+              canEdit={canEdit}
+              onBack={closePictures}
+              onChanged={reloadList}
+              onOpenPicture={openPicture}
+              onViewed={pictureViewed}
+            />
           ) : (
             <>
               <WindowToolbar
@@ -299,7 +348,10 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
               canEdit={canEdit}
               onToggle={handleToggle}
               onClose={closeDetails}
-              onChanged={list.reload}
+              onChanged={reloadList}
+              onOpenPicture={openPicture}
+              onShowAll={showAllPictures}
+              startPicture={viewed?.id === detailed.id ? viewed.picture : null}
             />
           )}
         </div>

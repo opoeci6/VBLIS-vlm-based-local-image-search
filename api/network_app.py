@@ -98,7 +98,9 @@ ROUTE_TABLE = {
     ("POST", "/characters/own"): OWNER_ROUTE,
     ("PATCH", "/characters/own/{character_id}"): OWNER_ROUTE,
     ("POST", "/characters/own/{character_id}/delete"): OWNER_ROUTE,
+    ("GET", "/characters/{character_id}/pictures"): VIEWER_ROUTE,
     ("POST", "/characters/{character_id}/names"): OWNER_ROUTE,
+    ("POST", "/characters/{character_id}/cover"): OWNER_ROUTE,
     # The owner: server settings and accounts
     ("GET", "/server/settings"): OWNER_ROUTE,
     ("GET", "/server/accounts"): OWNER_ROUTE,

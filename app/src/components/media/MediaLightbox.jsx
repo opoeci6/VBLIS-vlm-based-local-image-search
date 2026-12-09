@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronLeft, ChevronRight, FolderOpen, X, Sparkles, Copy, ClipboardCopy, MapPin, ScanSearch, Video } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, FolderOpen, Image as ImageIcon, X, Sparkles, Copy, ClipboardCopy, MapPin, ScanSearch, Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { API_BASE } from '../../config';
 import { useBackdropDismiss } from '../../hooks/useBackdropDismiss';
@@ -38,8 +38,10 @@ const NAV_BUTTON = "flex h-10 w-10 flex-shrink-0 items-center justify-center rou
 /**
  * Full-screen view of one picture. `navItems` is the list it walks (previous / next, arrow keys, swipe); the
  * picture must be in it, and an item opened from the folder window (`isBrowsing`) has no navigation.
+ * `extraAction` is one more toolbar button of whoever opened the view: `{ label, onClick, done }`; a `done` one is
+ * shown as a disabled button with a check mark (the Characters window's "Use as cover" turns into "Cover").
  */
-export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiTheme, navItems, onShowCharacter, onCharactersChanged, onFindSimilar }) => {
+export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiTheme, navItems, onShowCharacter, onCharactersChanged, onFindSimilar, extraAction }) => {
   // `i18n` is destructured too: it re-renders on a language switch, and the place line is named in that language.
   const { t, i18n } = useTranslation('media');
   // The Windows app has a title bar of 2rem over the view; a browser has none.
@@ -301,6 +303,20 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
           </button>
           {/* Second row on a phone; inline before Close from sm up. Empty (hidden) when there is nothing to show. */}
           <div className="order-last flex basis-full flex-wrap items-center gap-2 empty:hidden sm:order-none sm:basis-auto sm:gap-4">
+            {extraAction && (
+              <button
+                type="button"
+                disabled={extraAction.done}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  extraAction.onClick?.();
+                }}
+                className={cn(TOOLBAR_BUTTON, extraAction.done && 'cursor-default opacity-70')}
+              >
+                {extraAction.done ? <Check className="w-4 h-4" aria-hidden="true" /> : <ImageIcon className="w-4 h-4" aria-hidden="true" />}
+                {extraAction.label}
+              </button>
+            )}
             {canFindSimilar && (
               <button
                 type="button"

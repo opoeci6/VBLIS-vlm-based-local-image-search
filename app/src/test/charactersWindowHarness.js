@@ -31,6 +31,7 @@ function Harness({ spies, initialSelected, startSection, session, readOnly }) {
         onClear: () => setSelected([]),
         onShow: spies.onShow,
         onLoaded: spies.onLoaded,
+        onOpenPicture: spies.onOpenPicture,
         setToast: spies.setToast,
       })
     )
@@ -38,7 +39,7 @@ function Harness({ spies, initialSelected, startSection, session, readOnly }) {
 }
 
 export const renderWindow = ({ session = DESKTOP_SESSION, readOnly = false, startSection = 'all', selected = [] } = {}) => {
-  const spies = { onClose: vi.fn(), onToggle: vi.fn(), onShow: vi.fn(), onLoaded: vi.fn(), setToast: vi.fn() };
+  const spies = { onClose: vi.fn(), onToggle: vi.fn(), onShow: vi.fn(), onLoaded: vi.fn(), onOpenPicture: vi.fn(), setToast: vi.fn() };
   const view = render(h(Harness, { spies, initialSelected: selected, startSection, session, readOnly }));
   return { ...spies, ...view };
 };

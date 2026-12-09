@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { ArrowLeft, Pencil, Trash2 } from 'lucide-react';
+import { ArrowLeft, LayoutGrid, Pencil, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SuggestInput } from '../../common/SuggestInput';
 import { useBackToClose } from '../../../hooks/useBackToClose';
@@ -9,11 +9,11 @@ import {
 } from '../../../utils/characterList';
 import { cn } from '../../../utils/cn';
 import { formatNumber } from '../../../utils/formatters';
-import { CharacterThumb } from './CharacterThumb';
 import { NamesField } from './NamesField';
+import { PictureBelt } from './PictureBelt';
 import { changeOwn, deleteOwn, setNames } from './characterRequests';
 import { dangerButton, errorText, iconButton, inputClass, mutedText, plainButton, primaryButton } from './windowStyles';
-import { useFailureText } from './windowText';
+import { useFailureText, usePhrases } from './windowText';
 
 const NONE = Object.freeze([]);
 
@@ -26,17 +26,20 @@ const Field = ({ id, label, hint, children }) => (
 );
 
 /**
- * The panel over the right part for one character: its picture, names and pictures, a button to add it to the search,
- * and, for whoever may edit, an Edit mode (name and series of the user's own character, the user's names for any
- * character) with Delete for an own one. Only what changed is sent. `onChanged()` runs after a request went through, so
- * the list is loaded again. Esc leaves the edit mode first, then the panel.
+ * The panel over the right part for one character: a belt of its pictures (PictureBelt), names and pictures, a button
+ * to add it to the search and one for all its pictures (`onShowAll()`), and, for whoever may edit, an Edit mode (name
+ * and series of the user's own character, the user's names for any character) with Delete for an own one. Only what
+ * changed is sent. `onChanged()` runs after a request went through, so the list is loaded again. Esc leaves the edit
+ * mode first, then the panel. `onOpenPicture` and `startPicture` are for the belt.
  */
 export function CharacterDetails({
   character, seriesById, seriesSuggestions, selected, full, canEdit, onToggle, onClose, onChanged,
+  onOpenPicture, onShowAll, startPicture,
 }) {
   const { t, i18n } = useTranslation('characters');
   const language = i18n.language;
   const failureText = useFailureText();
+  const phrases = usePhrases();
   const idBase = useId();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
@@ -129,11 +132,12 @@ export function CharacterDetails({
       aria-label={t('card.detailsOf', { name: shown })}
       className="absolute inset-0 z-20 flex flex-col border-l border-gray-200 bg-white shadow-2xl dark:border-neutral-800 dark:bg-neutral-900 sm:left-auto sm:w-[340px]"
     >
-      <div className="flex h-14 flex-shrink-0 items-center gap-2 border-b border-gray-100 pl-3 pr-14 dark:border-neutral-800">
+      <div className="flex min-h-14 flex-shrink-0 items-center gap-2 border-b border-gray-100 py-2 pl-3 pr-14 dark:border-neutral-800">
         <button type="button" onClick={onClose} aria-label={t('details.back')} title={t('details.back')} className={iconButton}>
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </button>
-        <h3 className="min-w-0 flex-1 truncate font-bold text-neutral-900 dark:text-white">{shown}</h3>
+        {/* A long name wraps: this is where all of it can be read */}
+        <h3 className="min-w-0 flex-1 break-words font-bold leading-snug text-neutral-900 dark:text-white">{shown}</h3>
         {canEdit && !editing && (
           <button type="button" onClick={startEditing} className={cn(plainButton, 'px-3')}>
             <Pencil className="h-4 w-4" aria-hidden="true" />
@@ -143,22 +147,35 @@ export function CharacterDetails({
       </div>
 
       <form onSubmit={save} className="custom-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-        <div className="mx-auto aspect-[3/4] w-44 overflow-hidden rounded-xl bg-gray-100 dark:bg-neutral-800">
-          <CharacterThumb preview={character.preview} />
-        </div>
-        <p className={cn('text-sm', mutedText)}>
+        <PictureBelt
+          character={character}
+          canEdit={canEdit}
+          onChanged={onChanged}
+          onOpenPicture={onOpenPicture}
+          onShowAll={onShowAll}
+          startPicture={startPicture}
+        />
+        <p className={cn('break-words text-sm', mutedText)}>
           {t('count.pictures', { count: character.count, formatted: formatNumber(character.count) })}
           {seriesText && ` · ${seriesText}`}
         </p>
         {!editing && (
-          <button
-            type="button"
-            onClick={() => onToggle(character)}
-            disabled={!selected && full}
-            className={cn(selected ? plainButton : primaryButton, 'w-full')}
-          >
-            {selected ? t('details.removeFromSearch') : t('details.addToSearch')}
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => onToggle(character)}
+              disabled={!selected && full}
+              className={cn(selected ? plainButton : primaryButton, 'w-full')}
+            >
+              {selected ? t('details.removeFromSearch') : t('details.addToSearch')}
+            </button>
+            {character.count >= 2 && (
+              <button type="button" onClick={onShowAll} className={cn(plainButton, 'w-full')}>
+                <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                {t('pictures.all', { pictures: phrases.pictures(character.count) })}
+              </button>
+            )}
+          </div>
         )}
 
         {editing && character.own && (

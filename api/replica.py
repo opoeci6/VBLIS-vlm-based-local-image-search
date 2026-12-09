@@ -98,6 +98,7 @@ BLOCKED_ROUTES = frozenset({
     ("POST", "/characters/fix"), ("POST", "/characters/own"), ("PATCH", "/characters/own/{character_id}"),
     ("POST", "/characters/own/{character_id}/delete"), ("POST", "/characters/{character_id}/names"),
     ("POST", "/characters/mark"), ("POST", "/characters/hide"), ("POST", "/characters/unhide"),
+    ("POST", "/characters/{character_id}/cover"),
 })
 CHECKED_ROUTES = frozenset({
     ("POST", "/queue/enqueue"), ("POST", "/queue/{task_id}/retry"),  # the task queue refuses indexing types

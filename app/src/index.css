@@ -466,3 +466,40 @@ body:has(.app-overlay) .terminal-progress-fill {
 .terminal-theme .select-option[data-active="true"] svg {
   stroke: var(--terminal-background) !important;
 }
+
+/* A long name (Marquee) scrolls to its end, waits, and scrolls back. It runs only while its card is hovered or has
+   keyboard focus: an endless animation inside a blurred overlay (`app-overlay`) would make the GPU redraw the blur
+   all the time. `--marquee-shift` (how far to move) and the duration are set by the component. */
+@keyframes marquee-slide {
+  0%, 18% { transform: translateX(0); }
+  82%, 100% { transform: translateX(var(--marquee-shift)); }
+}
+
+.marquee-run {
+  animation: marquee-slide 4s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-run {
+    animation: none;
+  }
+}
+
+/* The arrows and the "All pictures" tile of the pictures belt in the Characters window. Their colour is a class of
+   its own, not a bg-* class: the Terminal style turns every bg-* class into the solid page background, which would
+   hide the picture under the tile's text, and colours the arrows (buttons) itself. */
+.belt-arrow {
+  background: rgb(0 0 0 / 0.5);
+}
+
+.belt-arrow:hover {
+  background: rgb(0 0 0 / 0.75);
+}
+
+.belt-tile-dim {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.terminal-theme .belt-tile-dim {
+  background: var(--terminal-background);
+}

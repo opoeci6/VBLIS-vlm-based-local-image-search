@@ -565,10 +565,10 @@ def _registry_key(path, host=os.path):
 
 def _map_user_row(row, maps, flavor, host):
     """The row of characters/user.jsonl as this machine keeps it, or None when it can't be kept. Characters and
-    names pass as they are (the store checks them); a correction belongs to a file: its path is mapped, and a key
+    names pass as they are (the store checks them); a correction (or a cover) belongs to a file: its path is mapped, and a key
     made from a path (`key:` and `video:`) is made again from the mapped one (no mapped path, no row). A `sha256:`
     key names the content: its row is kept, with the path "" when the old one can't be mapped."""
-    if row.get("kind") != "fix":
+    if row.get("kind") not in ("fix", "cover"):
         return row if row.get("kind") in ("own", "name") else None
     new_path = map_path(row.get("path"), maps, flavor, host)
     key = row.get("file_key")

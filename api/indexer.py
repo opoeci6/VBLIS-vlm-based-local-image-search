@@ -2382,6 +2382,32 @@ class Indexer:
             result["taken_at"] = taken_by_id.get(result["id"])
         return {"results": results, "total": total}
 
+    def character_pictures(self, character_id, offset=0, limit=60):
+        """One page of the files that show a character, its preview first (CharacterService.pictures), in the shape of
+        search results (score None, score_kind "none"). `count` is all the character's files; a file that is gone is
+        left out of its page, so a page can be shorter than `limit`; `next_offset` is None after the last page.
+        With the feature off or not ready: {"available": False, ..., "results": []}. KeyError for an unknown
+        character. One read of the records of the page, not one per file."""
+        collection = self._search_collection() if self.characters.ready else None   # none made while it is off
+        page = self.characters.pictures(collection, character_id, offset, limit, reuse_stale=self._characters_stale())
+        out = {"available": page["available"], "id": character_id, "count": page["count"], "offset": offset,
+               "next_offset": None, "results": []}
+        if not page["available"]:
+            return out
+        if offset + limit < page["count"]:
+            out["next_offset"] = offset + limit
+        file_exists = _FileExistenceCache()
+        wanted = [record_id for record_id, path in page["entries"] if file_exists.isfile(path)]
+        metas = {}
+        for start in range(0, len(wanted), METADATA_GET_MAX):
+            fetched = collection.get(ids=wanted[start:start + METADATA_GET_MAX], include=["metadatas"])
+            for record_id, meta in zip(fetched.get("ids") or [], fetched.get("metadatas") or []):
+                if meta:
+                    metas[record_id] = meta
+        found = [(record_id, metas[record_id], None) for record_id in wanted if record_id in metas]
+        out["results"] = self._finish_results(collection, found, "none", file_exists) if found else []
+        return out
+
     @staticmethod
     def _attach_exact_copies(collection, formatted, head_ids, file_exists):
         """Adds `copies` to the image results of the head: the other indexed files with the same SHA-256 hash,
