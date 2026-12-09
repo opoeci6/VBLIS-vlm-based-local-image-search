@@ -45,6 +45,12 @@ class SearchRefQuery(BaseModel):
     min_score: float = Field(..., ge=0.0, le=1.0)
     filters: Optional[SearchFilters] = None
 
+class SearchSimilarQuery(BaseModel):
+    id: str = Field(..., min_length=1, max_length=4096)  # a record id, as the search results carry it
+    top_k: int = 50
+    min_score: float = Field(DEFAULT_IMAGE_MIN_SIMILARITY, ge=0.0, le=1.0)
+    filters: Optional[SearchFilters] = None
+
 class BrowseQuery(BaseModel):
     sort: Literal["newest", "oldest"] = "newest"
     top_k: Optional[int] = Field(None, ge=1)  # None: the whole library
@@ -102,6 +108,17 @@ def search_images_by_file(file: UploadFile = File(...), top_k: int = 50,
         raise HTTPException(status_code=410, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/search/similar")
+def search_similar_to_indexed(req: SearchSimilarQuery, auth: Auth = Depends(current_auth)):
+    check_place_filters(auth, req.filters)
+    try:
+        found = app_state.indexer.run_similar_search(req.id, req.top_k, req.min_score, filters=req.filters)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    if found is None:
+        raise HTTPException(status_code=404, detail="This picture is not in the index.")
+    return _json_response(hide_places(auth, found))
 
 @router.post("/search/ref")
 def search_again_by_ref(req: SearchRefQuery, auth: Auth = Depends(current_auth)):

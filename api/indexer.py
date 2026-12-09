@@ -1789,6 +1789,22 @@ class Indexer:
         results = self._ranked_search(collection, q.embedding, top_k, scorer, filters, record_filter, file_exists)
         return {"results": results, "query_ref": self._store_session(collection, "image", q.embedding, None, None)}
 
+    def run_similar_search(self, record_id: str, top_k: int = 50, min_score: float = DEFAULT_IMAGE_MIN_SIMILARITY,
+                           filters=None):
+        """A picture search with a picture (or video frame) of the index: its stored embedding is the query, so no
+        file is read and no model is needed. The picture itself is among the results. None when the index has no such
+        record."""
+        collection = self._search_collection()
+        embeddings = collection.get(ids=[record_id], include=["embeddings"]).get("embeddings")
+        if embeddings is None or len(embeddings) == 0:
+            return None
+        embedding = [float(x) for x in embeddings[0]]
+        scorer = make_scorer("image", None, min_score)
+        file_exists = _FileExistenceCache()
+        record_filter = self._compile_filters(filters, collection, file_exists)
+        results = self._ranked_search(collection, embedding, top_k, scorer, filters, record_filter, file_exists)
+        return {"results": results, "query_ref": self._store_session(collection, "image", embedding, None, None)}
+
     def search(self, query: str, top_k: int = 50, min_score: float = DEFAULT_TEXT_MIN_SCORE):
         return self.run_text_search(query, top_k, min_score)["results"]
 

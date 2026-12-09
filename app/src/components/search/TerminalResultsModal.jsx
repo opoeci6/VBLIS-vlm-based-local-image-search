@@ -15,7 +15,7 @@ import { SearchFiltersButton } from './filters/SearchFiltersButton';
 
 const NO_CHARACTERS = [];
 
-export const TerminalResultsModal = memo(function TerminalResultsModal({ showSearchResults, results, uiTheme, handleCloseSearchResults, imageSearchContext, query, videoGroups, visibleVideoGroups = videoGroups, onShowMoreVideos, imageResults, visibleImageResults, visibleResultsCount, setVisibleResultsCount, sentinelTerminalRef, setSelectedVideoGroup, setSelectedImage, filterChips, characters = NO_CHARACTERS, onRemoveCharacter, characterNotice = null, onSearchAsWords, onClearFilters, activeFilterCount = 0, filtersOpen = false, onToggleFilters, isBrowsing = false, browseSort = 'newest', onBrowseSortChange, browseTotal = null, showBrowseHint = false, onDismissBrowseHint }) {
+export const TerminalResultsModal = memo(function TerminalResultsModal({ showSearchResults, results, uiTheme, handleCloseSearchResults, imageSearchContext, query, videoGroups, visibleVideoGroups = videoGroups, onShowMoreVideos, imageResults, visibleImageResults, visibleResultsCount, setVisibleResultsCount, sentinelTerminalRef, scrollRef, setSelectedVideoGroup, setSelectedImage, filterChips, characters = NO_CHARACTERS, onRemoveCharacter, characterNotice = null, onSearchAsWords, onClearFilters, activeFilterCount = 0, filtersOpen = false, onToggleFilters, isBrowsing = false, browseSort = 'newest', onBrowseSortChange, browseTotal = null, showBrowseHint = false, onDismissBrowseHint }) {
   const { t, i18n } = useTranslation('search');
   // The characters of the search lead the chip row (the search box that holds them is under the console).
   const chips = useMemo(() => (characters.length === 0 ? filterChips : [
@@ -85,7 +85,7 @@ export const TerminalResultsModal = memo(function TerminalResultsModal({ showSea
           <CharacterNotice character={characterNotice.character} text={characterNotice.text} onSearchAsWords={onSearchAsWords} className="border-b border-white px-3 py-3 sm:px-5" />
         )}
 
-        <div className="custom-scrollbar min-h-0 overflow-y-auto p-3 sm:p-6">
+        <div ref={scrollRef} className="custom-scrollbar min-h-0 overflow-y-auto p-3 sm:p-6">
           {videoGroups.length > 0 && (
             <section className={imageResults.length > 0 ? 'mb-10' : ''}>
               <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white pb-3">

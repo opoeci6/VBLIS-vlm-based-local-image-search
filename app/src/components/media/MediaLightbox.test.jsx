@@ -41,6 +41,38 @@ describe('MediaLightbox', () => {
     expect(screen.getByText('/pics/a.jpg')).toBeTruthy();
   });
 
+  describe('Find similar', () => {
+    const button = () => screen.queryByRole('button', { name: 'Find similar' });
+
+    it('hands over the picture on screen', () => {
+      const onFindSimilar = vi.fn();
+      const item = imageResult({ id: 'rec-1' });
+      renderLightbox(item, { onFindSimilar });
+      fireEvent.click(button());
+      expect(onFindSimilar).toHaveBeenCalledWith(item);
+    });
+
+    it('is there for a picture of the folder window, but not for a video of it, which is no frame of the index', () => {
+      const onFindSimilar = vi.fn();
+      const { rerender, props } = renderLightbox({ path: '/p/a.jpg', media_type: 'image', isBrowsing: true }, { onFindSimilar });
+      expect(button()).toBeTruthy();
+      rerender(<MediaLightbox {...props} selectedImage={{ path: '/p/v.mp4', media_type: 'video', isBrowsing: true, timestamp_seconds: 1 }} />);
+      expect(button()).toBeNull();
+      rerender(<MediaLightbox {...props} selectedImage={{ id: 'video:x:1000', path: '/p/v.mp4', media_type: 'video', timestamp_seconds: 1 }} />);
+      expect(button()).toBeTruthy();
+    });
+
+    it('needs the permission to search with a picture', () => {
+      const may = (name) => name !== 'image_search';
+      render(
+        <SessionContext.Provider value={{ ...DESKTOP_SESSION, mode: 'network', may }}>
+          <MediaLightbox selectedImage={imageResult({ id: 'r' })} setSelectedImage={vi.fn()} setToast={vi.fn()} uiTheme="modern" onFindSimilar={vi.fn()} />
+        </SessionContext.Provider>
+      );
+      expect(button()).toBeNull();
+    });
+  });
+
   describe('the room of the picture', () => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     let observed;

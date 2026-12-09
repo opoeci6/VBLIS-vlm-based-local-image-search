@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronLeft, ChevronRight, FolderOpen, X, Sparkles, Copy, ClipboardCopy, MapPin, Video } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FolderOpen, X, Sparkles, Copy, ClipboardCopy, MapPin, ScanSearch, Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { API_BASE } from '../../config';
 import { useBackdropDismiss } from '../../hooks/useBackdropDismiss';
@@ -39,11 +39,11 @@ const NAV_BUTTON = "flex h-10 w-10 flex-shrink-0 items-center justify-center rou
  * Full-screen view of one picture. `navItems` is the list it walks (previous / next, arrow keys, swipe); the
  * picture must be in it, and an item opened from the folder window (`isBrowsing`) has no navigation.
  */
-export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiTheme, navItems, onShowCharacter, onCharactersChanged }) => {
+export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiTheme, navItems, onShowCharacter, onCharactersChanged, onFindSimilar }) => {
   // `i18n` is destructured too: it re-renders on a language switch, and the place line is named in that language.
   const { t, i18n } = useTranslation('media');
   // The Windows app has a title bar of 2rem over the view; a browser has none.
-  const { mode } = useSession();
+  const { mode, may } = useSession();
   const isOpen = Boolean(selectedImage);
   const close = useCallback(() => setSelectedImage(null), [setSelectedImage]);
   const backdropDismiss = useBackdropDismiss(close);
@@ -198,6 +198,9 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
     }
   };
 
+  // A video of the folder window is no frame of the index, so there is nothing to compare others with.
+  const canFindSimilar = Boolean(onFindSimilar) && may('image_search')
+    && (selectedImage.media_type !== 'video' || Boolean(selectedImage.id));
   // Other locations are links that reveal the file in Explorer. A browser has no Explorer: plain text there.
   const canShowInExplorer = Boolean(window.electronAPI?.openInExplorer);
   // An item from the library view (no query) has no score: show when it was taken instead.
@@ -298,6 +301,19 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
           </button>
           {/* Second row on a phone; inline before Close from sm up. Empty (hidden) when there is nothing to show. */}
           <div className="order-last flex basis-full flex-wrap items-center gap-2 empty:hidden sm:order-none sm:basis-auto sm:gap-4">
+            {canFindSimilar && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onFindSimilar(selectedImage);
+                }}
+                className={TOOLBAR_BUTTON}
+              >
+                <ScanSearch className="w-4 h-4" aria-hidden="true" />
+                {t('lightbox.findSimilar')}
+              </button>
+            )}
             {window.electronAPI && (
               <button
                 onClick={async (e) => {

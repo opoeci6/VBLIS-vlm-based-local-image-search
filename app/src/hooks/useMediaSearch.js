@@ -3,6 +3,8 @@ import { API_BASE } from '../config';
 import { annotateDuplicates, groupVideoResults, getImageResults, countSearchResults } from '../utils/searchResults';
 import { useProgressiveList } from './useProgressiveList';
 import { apiFetch } from '../utils/api';
+import { formatVideoTimestamp } from '../utils/formatters';
+import { getFileName } from '../utils/media';
 import { readJson, writeJson } from '../utils/storage';
 import i18n from '../i18n';
 
@@ -414,6 +416,43 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
     }
   };
 
+  // A picture search with a picture (or video frame) that is in the index: `item` as the full-size view shows it. The
+  // results on screen stay until the new ones are there, and after a failure. Resolves to whether it has new results.
+  const findSimilar = async (item) => {
+    const seq = beginSearch(true);
+    setIsSearching(true);
+    const topK = parseInt(maxResults) === 0 ? 20000 : parseInt(maxResults);
+    const imageMinScore = parseFloat(minSimilarity);
+    try {
+      // The record id of an image is its path: an item of the folder window has no id.
+      const res = await postJson('/search/similar', withCurrentFilters({ id: item.id ?? item.path, top_k: topK, min_score: imageMinScore }));
+      if (seq !== searchSeq.current) return false;
+      if (!res.ok) {
+        setToast({ message: i18n.t(res.status === 404 ? 'messages:mediaSearch.notInIndex' : 'messages:mediaSearch.findSimilarFailed'), type: 'error' });
+        return false;
+      }
+      const data = await res.json();
+      if (seq !== searchSeq.current) return false;
+      onSearchStart?.();
+      lastTextSearchBody.current = null;
+      setQuery('');
+      setHasSearched(true);
+      const name = getFileName(item.path);
+      setImageSearchContext(item.media_type === 'video' ? `${name} (${formatVideoTimestamp(item.timestamp_seconds)})` : name);
+      setVisibleResultsCount(80);
+      setVisibleVideoCount(VIDEO_GROUP_PAGE);
+      applyResults(data, { kind: 'image', topK, minScore: imageMinScore }, seq);
+      setShowSearchResults(true);
+      return true;
+    } catch (err) {
+      console.error(err);
+      if (seq === searchSeq.current) setToast({ message: i18n.t('messages:mediaSearch.findSimilarFailed'), type: 'error' });
+      return false;
+    } finally {
+      settleSearch(seq);
+    }
+  };
+
   const handleCloseSearchResults = useCallback(() => {
     lastTextSearchBody.current = null;
     cancelPendingSearches();
@@ -682,6 +721,7 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
     handleSearch,
     searchWith,
     handleImageDrop,
+    findSimilar,
     handleCloseSearchResults,
     handleClearImageSearch,
     clearResults,

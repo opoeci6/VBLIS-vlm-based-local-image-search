@@ -33,6 +33,7 @@ ROUTE_TABLE = {
     # Search and browse
     ("POST", "/search"): VIEWER_ROUTE,
     ("POST", "/search/image"): _VIEWER_IMAGE_SEARCH,
+    ("POST", "/search/similar"): _VIEWER_IMAGE_SEARCH,  # a search with a picture, like the one above
     ("POST", "/search/ref"): VIEWER_ROUTE,
     ("POST", "/search/video"): VIEWER_ROUTE,
     ("POST", "/browse"): VIEWER_ROUTE,

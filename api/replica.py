@@ -105,7 +105,7 @@ CHECKED_ROUTES = frozenset({
 })
 ALLOWED_ROUTES = {
     ("POST", "/search"): "reads", ("POST", "/search/image"): "reads", ("POST", "/search/ref"): "reads",
-    ("POST", "/search/video"): "reads", ("POST", "/browse"): "reads",
+    ("POST", "/search/similar"): "reads", ("POST", "/search/video"): "reads", ("POST", "/browse"): "reads",
     ("POST", "/index/export"): "reads the index (a copy may be copied on)",
     ("POST", "/index/cancel"): "stops a task", ("POST", "/models/download/cancel"): "stops a download",
     ("POST", "/models/unload"): "frees memory",

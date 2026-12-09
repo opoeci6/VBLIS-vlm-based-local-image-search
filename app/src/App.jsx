@@ -149,6 +149,7 @@ function App() {
     handleSearch,
     searchWith,
     handleImageDrop,
+    findSimilar,
     handleCloseSearchResults,
     handleClearImageSearch,
     refreshSearch,
@@ -167,7 +168,7 @@ function App() {
   // words search instead. It is shown only while the chips are those of that moment, and goes with the next search.
   const [exactNotice, setExactNotice] = useState(null);
   const latestSearch = useRef(null);
-  latestSearch.current = { query, isBrowsing, exactNotice };
+  latestSearch.current = { query, isBrowsing, isSearching, hasSearched, imageSearchContext, exactNotice, requestFilters, hasCharacters: charactersReady && characters.length > 0 };
   const pickCharacter = useCallback((character) => {
     setExactNotice(null);
     const { filters, status: pickStatus } = addCharacter(character);
@@ -196,20 +197,42 @@ function App() {
     const { query: typed, isBrowsing: browsing } = latestSearch.current;
     if (changed && filters === null && browsing && !typed.trim()) handleCloseSearchResults();
   }, [removeCharacter, handleCloseSearchResults]);
-  // The x of the search box: text, chips and results; the other filters stay.
+  // The x of the search box. With words and characters in it, only the words go: the library of those characters takes
+  // the place of a search for the words, ready for other words. Otherwise the text, the chips and the results go. The
+  // other filters always stay.
   const clearSearchBox = useCallback(() => {
+    const latest = latestSearch.current;
+    if (latest.query.trim() && latest.hasCharacters) {
+      const wordsSearched = latest.hasSearched && !latest.imageSearchContext && (latest.isSearching || !latest.isBrowsing);
+      if (!wordsSearched) {
+        setQuery('');
+        return;
+      }
+      setExactNotice(null);
+      searchWith('', latest.requestFilters);
+      return;
+    }
     setExactNotice(null);
     clearCharacters();
     handleCloseSearchResults();
-  }, [clearCharacters, handleCloseSearchResults]);
+  }, [clearCharacters, handleCloseSearchResults, searchWith, setQuery]);
+  // The page and the results console of the Terminal theme: a search started far down in the results begins at the top.
+  const pageRef = useRef(null);
+  const consoleScrollRef = useRef(null);
+  const scrollResultsToTop = useCallback(() => {
+    for (const ref of [pageRef, consoleScrollRef]) {
+      if (ref.current) ref.current.scrollTop = 0;
+    }
+  }, []);
   // From the full-size view: the library with that character only.
   const showCharacter = useCallback((character) => {
+    scrollResultsToTop();
     setSelectedImage(null);
     setSelectedVideoPath(null);
     setExactNotice(null);
     clearCharacters();
     searchWith('', addCharacter(character).filters);
-  }, [clearCharacters, addCharacter, searchWith]);
+  }, [clearCharacters, addCharacter, searchWith, scrollResultsToTop]);
   const handleSearchSubmit = (event) => {
     setExactNotice(null);
     return handleSearch(event);
@@ -320,6 +343,14 @@ function App() {
     setToast,
     refreshFolders: fetchIndexedFolders
   });
+  // From the full-size view: a picture search with the picture on screen, within the filters and characters that are set.
+  const showSimilar = async (item) => {
+    setSelectedImage(null);
+    setSelectedVideoPath(null);
+    handleCloseFolderContents();
+    setExactNotice(null);
+    if (await findSimilar(item)) scrollResultsToTop();
+  };
   const {
     cacheStats,
     isClearingThumbnails,
@@ -376,6 +407,7 @@ function App() {
 
   const content = (
     <div
+      ref={pageRef}
       className={cn(
         "isolate h-dvh w-full overflow-y-auto overflow-x-hidden font-sans flex flex-col items-center relative px-safe custom-scrollbar",
         // A browser has no title bar, so no room for one; it keeps out of a phone's notch instead.
@@ -480,7 +512,7 @@ function App() {
       <VideoGroupModal selectedVideoGroup={selectedVideoGroup} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} onFindMoreFrames={expandVideo} isFindingMoreFrames={Boolean(selectedVideoPath) && expandingVideoPath === selectedVideoPath} canFindMoreFrames={canExpandVideos} />
 
       {/* Lightbox Modal */}
-      <MediaLightbox selectedImage={selectedImage} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} navItems={lightboxItems} onShowCharacter={showCharacter} onCharactersChanged={setResultCharacters} />
+      <MediaLightbox selectedImage={selectedImage} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} navItems={lightboxItems} onShowCharacter={showCharacter} onCharactersChanged={setResultCharacters} onFindSimilar={showSimilar} />
 
       {/* Global toast notification system */}
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
@@ -528,7 +560,7 @@ function App() {
         <SearchResultsGrid results={results} uiTheme={uiTheme} videoGroups={videoGroups} visibleVideoGroups={visibleVideoGroups} onShowMoreVideos={showMoreVideos} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelRef={sentinelRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
 
         {/* Terminal Modal Console for Terminal theme */}
-        <TerminalResultsModal showSearchResults={showSearchResults} results={results} uiTheme={uiTheme} handleCloseSearchResults={handleCloseSearchResults} imageSearchContext={imageSearchContext} query={query} videoGroups={videoGroups} visibleVideoGroups={visibleVideoGroups} onShowMoreVideos={showMoreVideos} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelTerminalRef={sentinelTerminalRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} filterChips={filterChips} characters={characters} onRemoveCharacter={removeCharacterChip} characterNotice={characterNotice} onSearchAsWords={searchAsWords} onClearFilters={clearFilters} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
+        <TerminalResultsModal showSearchResults={showSearchResults} results={results} uiTheme={uiTheme} handleCloseSearchResults={handleCloseSearchResults} imageSearchContext={imageSearchContext} query={query} videoGroups={videoGroups} visibleVideoGroups={visibleVideoGroups} onShowMoreVideos={showMoreVideos} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelTerminalRef={sentinelTerminalRef} scrollRef={consoleScrollRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} filterChips={filterChips} characters={characters} onRemoveCharacter={removeCharacterChip} characterNotice={characterNotice} onSearchAsWords={searchAsWords} onClearFilters={clearFilters} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
       </main>
 
       {/* Background Task Queue Drawer (owner only: a viewer has no queue) */}

@@ -99,6 +99,7 @@ describe('App: finding pictures by anime character', () => {
       if (pathname === '/search' && method === 'POST') return json(textHits);
       if (pathname === '/search/ref' && method === 'POST') return json(textHits);
       if (pathname === '/search/image' && method === 'POST') return json(textHits);
+      if (pathname === '/search/similar' && method === 'POST') return json(textHits);
       if (pathname === '/browse' && method === 'POST') return json(libraryHits);
       if (pathname === '/search/filter-options') return json(filterOptions);
       if (pathname === '/characters/suggest') return json({ suggestions: await suggest(new URL(String(url)).searchParams.get('q')) });
@@ -271,6 +272,51 @@ describe('App: finding pictures by anime character', () => {
       expect(fetchMock.mock.calls.slice(before).filter(([url, init]) => ['/browse', '/search', '/search/ref'].includes(pathOf(url)) && init?.method === 'POST')).toHaveLength(0);
     });
 
+    it('the x keeps the chips while there are words, and shows their library again; the next x clears them', async () => {
+      await start();
+      await pick('mid', /Midori/);
+      await waitFor(() => expect(calls('/browse')).toHaveLength(1));
+      await textSearch('swimsuit');
+      expect(lastBody('/search')).toMatchObject({ query: 'swimsuit', filters: { characters: ['d:1'] } });
+
+      fireEvent.click(screen.getByLabelText('Clear search text'));
+      expect(input().value).toBe('');
+      expect(document.activeElement).toBe(input());
+      await waitFor(() => expect(calls('/browse')).toHaveLength(2));
+      expect(lastBody('/browse').filters).toEqual({ characters: ['d:1'] });
+      expect(chips()).toEqual(['Midori']);
+      await sleep(400);
+      expect(calls('/browse')).toHaveLength(2);
+      expect(calls('/search/ref')).toHaveLength(0);
+
+      fireEvent.click(screen.getByLabelText('Clear search text'));
+      expect(await screen.findByText('Ready to Search')).toBeTruthy();
+      expect(chips()).toEqual([]);
+    });
+
+    it('the x only empties the box when the words were not searched yet', async () => {
+      await start();
+      await pick('mid', /Midori/);
+      await waitFor(() => expect(screen.getAllByAltText('Result')).toHaveLength(1));
+      type('swim');
+      const before = fetchMock.mock.calls.length;
+
+      fireEvent.click(screen.getByLabelText('Clear search text'));
+      expect(input().value).toBe('');
+      expect(chips()).toEqual(['Midori']);
+      await sleep(400);
+      expect(screen.getAllByAltText('Result')).toHaveLength(1);
+      expect(fetchMock.mock.calls.slice(before).filter(([url]) => ['/browse', '/search', '/search/ref'].includes(pathOf(url)))).toHaveLength(0);
+    });
+
+    it('the x with words and no chips goes back to the start page', async () => {
+      await start();
+      await textSearch('swimsuit');
+      fireEvent.click(screen.getByLabelText('Clear search text'));
+      expect(await screen.findByText('Ready to Search')).toBeTruthy();
+      expect(calls('/browse')).toHaveLength(0);
+    });
+
     it('a character chosen in the Filters panel re-runs the search on screen with it, and is a chip in the box', async () => {
       await start();
       await textSearch('cat');
@@ -306,6 +352,26 @@ describe('App: finding pictures by anime character', () => {
       await waitFor(() => expect(calls('/browse')).toHaveLength(1));
       expect(lastBody('/browse').filters).toEqual({ characters: ['d:1', 'd:2'] });
       expect(calls('/search/ref')).toHaveLength(1);
+    });
+  });
+
+  describe('Find similar in the full-size view', () => {
+    it('closes the view, keeps the chips and shows the similar pictures from the top', async () => {
+      const { container } = await start();
+      await pick('mid', /Midori/);
+      await waitFor(() => expect(screen.getAllByAltText('Result')).toHaveLength(1));
+      const page = container.querySelector('.h-dvh');
+      page.scrollTop = 700;
+      fireEvent.click(screen.getByAltText('Result'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Find similar' }));
+
+      await waitFor(() => expect(screen.getAllByAltText('Result')).toHaveLength(2));
+      expect(lastBody('/search/similar')).toMatchObject({ id: '/photos/midori.jpg', filters: { characters: ['d:1'] } });
+      expect(screen.queryByAltText('Full size result')).toBeNull();
+      expect(screen.getByText('Visual Search')).toBeTruthy();
+      expect(screen.getByText('midori.jpg')).toBeTruthy();
+      expect(chips()).toEqual(['Midori']);
+      expect(page.scrollTop).toBe(0);
     });
   });
 

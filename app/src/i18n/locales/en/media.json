@@ -13,6 +13,7 @@
     "visualDetected_one": "Visual Duplicate (98.5%+ Similarity) detected in {{count}} other location",
     "visualDetected_other": "Visual Duplicate (98.5%+ Similarity) detected in {{count}} other locations",
     "alsoFoundAt": "Also found at:",
+    "findSimilar": "Find similar",
     "copyPath": "Copy path",
     "showPathInExplorer": "Show {{path}} in Explorer",
     "previous": "Previous picture",

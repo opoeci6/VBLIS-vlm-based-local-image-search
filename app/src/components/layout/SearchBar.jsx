@@ -73,7 +73,7 @@ export const SearchBar = ({
           type="button"
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
-            // With a search behind the box (results, or none found), clear the results too and go back to the main page
+            // With a search behind the box (results, or none found) or chips, the app decides what else goes besides the text
             if (clearsSearch && onClearSearch) onClearSearch();
             else setQuery('');
             searchInputRef.current?.focus();
