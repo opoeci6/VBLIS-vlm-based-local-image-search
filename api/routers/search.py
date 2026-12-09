@@ -10,7 +10,7 @@ import security
 from auth_context import Auth, current_auth
 from media_image import open_image_upright
 from routers.guards import check_place_filters, hide_place_options, hide_places
-from search_filters import SearchFilters
+from search_filters import MAX_CHARACTERS, CharacterId, SearchFilters
 from search_scoring import DEFAULT_TEXT_MIN_SCORE, DEFAULT_IMAGE_MIN_SIMILARITY
 from search_session import SearchSessionExpired
 
@@ -45,6 +45,12 @@ class SearchRefQuery(BaseModel):
     min_score: float = Field(..., ge=0.0, le=1.0)
     filters: Optional[SearchFilters] = None
 
+class SearchSimilarQuery(BaseModel):
+    id: str = Field(..., min_length=1, max_length=4096)  # a record id, as the search results carry it
+    top_k: int = 50
+    min_score: float = Field(DEFAULT_IMAGE_MIN_SIMILARITY, ge=0.0, le=1.0)
+    filters: Optional[SearchFilters] = None
+
 class BrowseQuery(BaseModel):
     sort: Literal["newest", "oldest"] = "newest"
     top_k: Optional[int] = Field(None, ge=1)  # None: the whole library
@@ -55,6 +61,8 @@ class SearchVideoQuery(BaseModel):
     query: Optional[str] = None  # used when the ref is unknown (e.g. expired)
     path: str
     min_score: Optional[float] = Field(None, ge=0.0, le=1.0)
+    # The character chips of the search: only the frames that show them come back (no min_score cut)
+    characters: list[CharacterId] = Field(default_factory=list, max_length=MAX_CHARACTERS)
 
     @model_validator(mode="after")
     def _needs_a_query(self):
@@ -101,6 +109,17 @@ def search_images_by_file(file: UploadFile = File(...), top_k: int = 50,
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@router.post("/search/similar")
+def search_similar_to_indexed(req: SearchSimilarQuery, auth: Auth = Depends(current_auth)):
+    check_place_filters(auth, req.filters)
+    try:
+        found = app_state.indexer.run_similar_search(req.id, req.top_k, req.min_score, filters=req.filters)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    if found is None:
+        raise HTTPException(status_code=404, detail="This picture is not in the index.")
+    return _json_response(hide_places(auth, found))
+
 @router.post("/search/ref")
 def search_again_by_ref(req: SearchRefQuery, auth: Auth = Depends(current_auth)):
     check_place_filters(auth, req.filters)
@@ -122,7 +141,8 @@ def search_filter_options(auth: Auth = Depends(current_auth)):
 @router.post("/search/video")
 def search_video_frames(req: SearchVideoQuery, auth: Auth = Depends(current_auth)):
     try:
-        return hide_places(auth, app_state.indexer.expand_video(req.path, req.min_score, req.query_ref, req.query),
+        return hide_places(auth, app_state.indexer.expand_video(req.path, req.min_score, req.query_ref, req.query,
+                                                                characters=req.characters or None),
                            key="frames")
     except SearchSessionExpired as e:
         raise HTTPException(status_code=410, detail=str(e))

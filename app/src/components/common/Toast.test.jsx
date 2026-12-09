@@ -18,6 +18,15 @@ describe('Toast', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('shows an action as a button that runs it and closes the toast', () => {
+    const onClose = vi.fn();
+    const onClick = vi.fn();
+    render(<Toast toast={{ message: 'Group hidden', type: 'success', action: { label: 'Undo', onClick } }} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('names its close button, and gives it a 40 px target on a phone', () => {
     render(<Toast toast={{ message: 'Oops', type: 'error' }} onClose={() => {}} />);
     const close = screen.getByRole('button', { name: 'Close' });

@@ -93,6 +93,11 @@ BLOCKED_ROUTES = frozenset({
     ("POST", "/index/clear"), ("POST", "/index/folder/delete"), ("POST", "/index/folders/batch-delete"),
     ("POST", "/index/folder/reindex"), ("POST", "/index/folders/batch-reindex"),
     ("POST", "/index/media-info/scan"),
+    # What the user made for the character search (own characters, names, fixes) is written by the owner of the
+    # index; a replica shows it as it was imported
+    ("POST", "/characters/fix"), ("POST", "/characters/own"), ("PATCH", "/characters/own/{character_id}"),
+    ("POST", "/characters/own/{character_id}/delete"), ("POST", "/characters/{character_id}/names"),
+    ("POST", "/characters/mark"), ("POST", "/characters/hide"), ("POST", "/characters/unhide"),
 })
 CHECKED_ROUTES = frozenset({
     ("POST", "/queue/enqueue"), ("POST", "/queue/{task_id}/retry"),  # the task queue refuses indexing types
@@ -101,7 +106,7 @@ CHECKED_ROUTES = frozenset({
 })
 ALLOWED_ROUTES = {
     ("POST", "/search"): "reads", ("POST", "/search/image"): "reads", ("POST", "/search/ref"): "reads",
-    ("POST", "/search/video"): "reads", ("POST", "/browse"): "reads",
+    ("POST", "/search/similar"): "reads", ("POST", "/search/video"): "reads", ("POST", "/browse"): "reads",
     ("POST", "/index/export"): "reads the index (a copy may be copied on)",
     ("POST", "/index/cancel"): "stops a task", ("POST", "/models/download/cancel"): "stops a download",
     ("POST", "/models/unload"): "frees memory",
@@ -110,6 +115,9 @@ ALLOWED_ROUTES = {
     ("POST", "/video/frames/batch-extract"): "this machine's cache",
     ("POST", "/settings/gpu"): "this machine's hardware",
     ("POST", "/settings/download-source"): "this machine's settings",
+    ("POST", "/characters/enabled"): "this machine's setting", ("POST", "/characters/download"): "this machine's files",
+    ("POST", "/characters/download/cancel"): "stops a download", ("POST", "/characters/remove"): "this machine's files",
+    ("POST", "/characters/tag"): "descriptions are this machine's cache, not the index",
     ("POST", "/queue/control"): "queue state", ("DELETE", "/queue/history"): "queue state",
     ("POST", "/queue/reorder"): "queue state", ("POST", "/queue/{task_id}/cancel"): "queue state",
     ("POST", "/queue/{task_id}/move"): "queue state", ("POST", "/queue/{task_id}/pause"): "queue state",

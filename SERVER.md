@@ -14,8 +14,10 @@ Everyone signs in with their own **account**: a name and a password. Each accoun
 | Search, browse, filters, full-size view | yes | yes |
 | Search with a picture | yes | if allowed for that account (on for a new account) |
 | Place names and the Place filter | yes | if allowed for that account (on for a new account) |
+| Find pictures by anime character (when an owner turned it on) | yes | yes |
 | Open or download original files | yes | if allowed for that account (off for a new account; otherwise a resized copy without location data is shown) |
 | Add, re-sync and remove folders | yes | no |
+| Turn anime characters on, correct them, teach new ones | yes | no |
 | Models, queue, caches, server settings, accounts | yes | no |
 
 Names have up to 32 letters or digits (any language) and may use `.`, `_` and `-`; upper and lower case count as the same name. Passwords have at least 8 characters. There can be several owners; at least one has to stay. Every account can change its own password under **Settings**.
@@ -170,7 +172,7 @@ Only one VBLIS backend can use a data folder at a time. Pointing the server at t
 
 A small machine (an Orange Pi or another single-board computer, a NAS, a server elsewhere) can search a library that the Windows app has indexed, without indexing anything itself. The PC writes its index into one file; the other machine imports it and serves it read-only.
 
-1. **On the PC:** in **Settings** → **Library**, choose **Export for another device** and pick where to save the file. It holds the index, the media details (dates, sizes, places), the list of indexed folders and, if you leave the box ticked, the thumbnails. It also holds the full paths of your files and where your photos were taken, so keep it private. With the app closed, `main.py export-index FILE` does the same.
+1. **On the PC:** in **Settings** → **Library**, choose **Export for another device** and pick where to save the file. It holds the index, the media details (dates, sizes, places), the list of indexed folders, what you use of the anime characters (your own characters, names and corrections, and what VBLIS needs to recognize the others without looking through the pictures again) and, if you leave the box ticked, the thumbnails. It also holds the full paths of your files and where your photos were taken, so keep it private. With the app closed, `main.py export-index FILE` does the same.
 2. **Put the pictures on the other machine** with the same folders below each indexed folder: a copy (`rsync -a` keeps the file times), an external drive, or a network share.
 3. **Import, with the server stopped.** Give one `--map` for each indexed folder of the PC, from its path on the PC to where it is now (`vblis` as in [Install on Linux](#install-on-linux)):
 
@@ -185,11 +187,11 @@ A small machine (an Orange Pi or another single-board computer, a NAS, a server 
 4. **Add an owner account if there is none, start the server, sign in, and download the model** the import names in **Settings**. Each model has its own index, so the copy needs the same model as the PC. A machine with 4 GB of memory cannot run so400m. Index the library with SigLIP 2 base or CLIP on the PC, and export that index.
 
 **What a copy does:**
-- **Works as usual:** search, browsing, filters, places, duplicates, and original files (as each account is allowed).
-- **Refused:** indexing, adding or removing folders, reading media details, clearing the index, and switching to another model. The interface hides these and shows where the copy came from.
+- **Works as usual:** search, browsing, filters, places, duplicates, and original files (as each account is allowed). Anime characters too, once an owner turns them on in **Settings** → **Models and GPU** (a download of about 173 MB).
+- **Refused:** indexing, adding or removing folders, reading media details, clearing the index, switching to another model, and changing the characters of a picture. The interface hides these and shows where the copy came from.
 - **Belongs to the machine itself:** accounts, sharing settings, the thumbnail cache and GPU settings.
 
-**To update the copy,** export again on the PC, stop the server and import the new file. It replaces the old copy.
+**To update the copy,** export again on the PC, stop the server and import the new file. It replaces the old copy, your characters and corrections included. Both machines need VBLIS v0.9.0 or newer when the PC uses anime characters: an older version refuses the file.
 
 **Two safeguards:**
 - `import-index` refuses a data folder that holds an index made in that folder, so a mistyped `--data-dir` can't overwrite your PC's own library. Add `--force` only to replace such an index on purpose.
@@ -280,4 +282,4 @@ The interface fits a phone's screen. The search buttons sit in a row under the s
 - Each browser keeps its own interface settings (theme, language, search sliders).
 - The server keeps working when no browser is open; indexing continues in the background.
 - Files and folders whose names aren't valid UTF-8 (possible on Linux) are skipped, by the folder picker and by indexing; the server log names the folder that holds them. Rename them to include them.
-- On Linux, indexing skips hidden folders (names starting with a dot), `@eaDir` (Synology thumbnails) and `lost+found`, and folder names that differ only in case are different folders.
+- Indexing skips hidden folders (names starting with a dot) inside the folders you add. On Linux it also skips `@eaDir` (Synology thumbnails) and `lost+found`, and folder names that differ only in case are different folders.

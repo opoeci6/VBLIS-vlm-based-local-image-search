@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, net, session, clipboard } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
-import { createServer } from 'node:net';
+import { createServer, connect as connectSocket } from 'node:net';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { resolveRuntimeConfig } from './runtime/config.js';
@@ -203,6 +203,20 @@ async function waitForPortFree(port, host, timeoutMs = 3000) {
   return true;
 }
 
+// One probe: does something accept connections on the port? (The runtime manager polls it after a backend start.)
+function isPortOpen(port, host, timeoutMs = 1000) {
+  return new Promise((resolve) => {
+    const socket = connectSocket({ port, host });
+    const finish = (open) => {
+      socket.destroy();
+      resolve(open);
+    };
+    socket.setTimeout(timeoutMs, () => finish(false));
+    socket.once('connect', () => finish(true));
+    socket.once('error', () => finish(false));
+  });
+}
+
 const notFound = () => new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain' } });
 
 // Serves app://vblis/<path> from RENDERER_DIST and nothing outside it
@@ -365,6 +379,7 @@ app.whenReady().then(async () => {
       pickFiles: pickRuntimeFiles,
       getGPUInfo: () => app.getGPUInfo('complete'),
       waitPortFree: () => waitForPortFree(API_PORT, API_HOST),
+      isPortOpen: () => isPortOpen(API_PORT, API_HOST),
     });
     registerRuntimeIpc({ handleTrusted, manager: runtime, getWindow: () => win, shell, clipboard });
   } else {

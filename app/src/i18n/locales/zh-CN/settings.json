@@ -73,7 +73,7 @@
       },
       "models": {
         "title": "模型与 GPU",
-        "description": "模型、硬件加速与批处理"
+        "description": "模型、动漫角色与硬件加速"
       },
       "library": {
         "title": "媒体库",
@@ -252,7 +252,7 @@
   },
   "export": {
     "title": "导出到其他设备",
-    "intro": "将此图库的索引复制到另一台电脑（例如小型 Linux 服务器），在那里无需重新建立索引即可搜索。文件包含索引、媒体详情（含图片位置信息）和缩略图，请妥善保管。",
+    "intro": "将此图库的索引复制到另一台电脑（例如小型 Linux 服务器），在那里无需重新建立索引即可搜索。文件包含索引、媒体详情（含图片位置信息和动漫角色）和缩略图，请妥善保管。",
     "loading": "正在检查可导出的内容……",
     "loadFailed": "无法检查可导出的内容。",
     "empty": "暂无可导出的内容：请先为文件夹建立索引。",
@@ -268,6 +268,66 @@
       "unknownModel": "该索引已不可用。请关闭设置后重新打开，再选择其他索引。",
       "noIndex": "暂无可导出的内容：请先为文件夹建立索引。",
       "failed": "无法开始导出。"
+    }
+  },
+  "animeCharacters": {
+    "title": "动漫角色",
+    "switchLabel": "按角色查找图片",
+    "intro": "VBLIS 能认出约 2,750 个热门动漫角色，让你按名字查找图片，还能学会你教给它的其他角色。",
+    "unavailable": "此版本暂不可用。",
+    "loading": "正在读取状态……",
+    "loadFailed": "无法读取此功能的状态。",
+    "brokenFiles": "已下载的文件无法使用。请在下方将其删除，然后重新启用以再次下载。",
+    "confirmEnable": {
+      "withSize": "要启用吗？VBLIS 会先下载 {{size}}，然后在后台查看你的图片。图片不会上传到任何地方。",
+      "noSize": "要启用吗？VBLIS 会先下载一些文件，然后在后台查看你的图片。图片不会上传到任何地方。",
+      "button": "下载并启用"
+    },
+    "download": {
+      "title": "正在下载角色文件",
+      "progressLabel": "下载进度",
+      "amount": "{{done}} / {{total}}",
+      "preparing": "正在准备……",
+      "speed": "{{speed}}/s",
+      "eta": "还需 {{time}}",
+      "missing": "角色文件尚未下载。",
+      "start": "下载",
+      "failed": "下载未完成。请检查网络连接后重试。",
+      "cancelled": "下载已取消。"
+    },
+    "summary": {
+      "characters": "已找到的角色",
+      "pictures": "有角色的图片"
+    },
+    "tagging": {
+      "running": "正在查看你的图片：{{done}} / {{total}}",
+      "progressLabel": "查看图片的进度",
+      "timeLeft": "大约还需 {{time}}",
+      "queued": "正在等待查看你的图片。",
+      "paused": "查看图片已暂停。可在任务队列中继续。",
+      "pending_other": "还有 {{formatted}} 张图片和视频帧尚未查看。",
+      "unreachable_other": "有 {{formatted}} 张图片和视频帧无法查看，因为文件不存在或已更改。请重新连接所在的硬盘，或重新同步文件夹。",
+      "start": "立即开始",
+      "failed_other": "有 {{formatted}} 张图片无法读取。",
+      "retryFailed": "重试"
+    },
+    "problem": {
+      "broken_file_moved": "保存你的角色的文件已损坏。VBLIS 已将它另存，并新建了一个。",
+      "newer_version": "你的角色由更新版本的 VBLIS 保存。请更新 VBLIS 后再使用。",
+      "unavailable": "目前无法打开或保存你的角色。",
+      "other": "保存的角色出现了问题。"
+    },
+    "files": {
+      "remove": "删除已下载的文件",
+      "hint": "它们占用 {{size}}。你创建的角色、起的名字和做的修正都会保留，以后可以重新下载这些文件。",
+      "hintNoSize": "你创建的角色、起的名字和做的修正都会保留，以后可以重新下载这些文件。",
+      "confirm": "要删除已下载的文件并停用此功能吗？你创建的角色、起的名字和做的修正都会保留。以后再启用时，VBLIS 需要重新查看所有图片。",
+      "confirmYes": "删除文件"
+    },
+    "errors": {
+      "notReady": "角色文件尚未就绪。",
+      "unavailable": "目前无法保存你的角色。",
+      "generic": "操作未成功。请重试。"
     }
   },
   "sharing": {

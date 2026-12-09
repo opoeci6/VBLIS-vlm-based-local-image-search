@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import i18n from '../../i18n';
 import { setNetworkModeForTests } from '../../config';
 import { resetBackToCloseForTests } from '../../hooks/useBackToClose';
+import { DESKTOP_SESSION, SessionContext } from '../../session/sessionContext';
 import { MediaLightbox } from './MediaLightbox';
 import { formatTakenDate } from '../../utils/formatters';
 
@@ -38,6 +39,94 @@ describe('MediaLightbox', () => {
     expect(img.getAttribute('src')).toBe(`${API}/image?path=%2Fpics%2Fa.jpg&size=full`);
     expect(screen.getByText('Match Score: 87%')).toBeTruthy();
     expect(screen.getByText('/pics/a.jpg')).toBeTruthy();
+  });
+
+  describe('Find similar', () => {
+    const button = () => screen.queryByRole('button', { name: 'Find similar' });
+
+    it('hands over the picture on screen', () => {
+      const onFindSimilar = vi.fn();
+      const item = imageResult({ id: 'rec-1' });
+      renderLightbox(item, { onFindSimilar });
+      fireEvent.click(button());
+      expect(onFindSimilar).toHaveBeenCalledWith(item);
+    });
+
+    it('is there for a picture of the folder window, but not for a video of it, which is no frame of the index', () => {
+      const onFindSimilar = vi.fn();
+      const { rerender, props } = renderLightbox({ path: '/p/a.jpg', media_type: 'image', isBrowsing: true }, { onFindSimilar });
+      expect(button()).toBeTruthy();
+      rerender(<MediaLightbox {...props} selectedImage={{ path: '/p/v.mp4', media_type: 'video', isBrowsing: true, timestamp_seconds: 1 }} />);
+      expect(button()).toBeNull();
+      rerender(<MediaLightbox {...props} selectedImage={{ id: 'video:x:1000', path: '/p/v.mp4', media_type: 'video', timestamp_seconds: 1 }} />);
+      expect(button()).toBeTruthy();
+    });
+
+    it('needs the permission to search with a picture', () => {
+      const may = (name) => name !== 'image_search';
+      render(
+        <SessionContext.Provider value={{ ...DESKTOP_SESSION, mode: 'network', may }}>
+          <MediaLightbox selectedImage={imageResult({ id: 'r' })} setSelectedImage={vi.fn()} setToast={vi.fn()} uiTheme="modern" onFindSimilar={vi.fn()} />
+        </SessionContext.Provider>
+      );
+      expect(button()).toBeNull();
+    });
+  });
+
+  describe('the room of the picture', () => {
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    let observed;
+
+    beforeEach(() => {
+      observed = [];
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(callback) { this.callback = callback; observed.push(this); }
+        observe(node) { this.node = node; }
+        disconnect() { this.node = null; }
+      });
+      HTMLElement.prototype.getBoundingClientRect = () => ({ height: 180.4 });
+    });
+    afterEach(() => {
+      HTMLElement.prototype.getBoundingClientRect = originalRect;
+      vi.unstubAllGlobals();
+    });
+
+    it('is what the text below leaves, and follows its height', () => {
+      const { container } = renderLightbox(imageResult());
+      expect(container.firstChild.style.getPropertyValue('--caption-height')).toBe('181px');
+      expect(screen.getByAltText('Full size result').className).toContain('var(--caption-height');
+      expect(observed[0].node.textContent).toContain('/pics/a.jpg');
+
+      HTMLElement.prototype.getBoundingClientRect = () => ({ height: 300 });
+      act(() => observed[0].callback());
+      expect(container.firstChild.style.getPropertyValue('--caption-height')).toBe('300px');
+    });
+
+    it('starts below the title bar in the Windows app, and never above the window', () => {
+      const { container } = renderLightbox(imageResult({ isDuplicate: true, duplicateType: 'exact', otherPaths: ['/x/a.jpg'] }));
+      const classes = container.firstChild.className.split(/\s+/);
+      expect(classes).toContain('sm:pt-14');
+      // Centering in a scrolling column pushes the top of tall content out of reach: the margins do it instead.
+      expect(classes).not.toContain('sm:justify-center');
+      expect(screen.getByAltText('Full size result').className.split(/\s+/)).toContain('sm:mt-auto');
+      expect(observed[0].node.className.split(/\s+/)).toContain('sm:mb-auto');
+    });
+
+    it('has no title bar to keep clear of in a browser', () => {
+      const { container } = render(
+        <SessionContext.Provider value={{ ...DESKTOP_SESSION, mode: 'network' }}>
+          <MediaLightbox selectedImage={imageResult()} setSelectedImage={vi.fn()} setToast={vi.fn()} uiTheme="modern" />
+        </SessionContext.Provider>
+      );
+      expect(container.firstChild.className.split(/\s+/)).toContain('sm:pt-6');
+      expect(container.firstChild.className.split(/\s+/)).not.toContain('sm:pt-14');
+    });
+
+    it('works without a ResizeObserver', () => {
+      vi.stubGlobal('ResizeObserver', undefined);
+      const { container } = renderLightbox(imageResult());
+      expect(container.firstChild.style.getPropertyValue('--caption-height')).toBe('181px');
+    });
   });
 
   it('labels similarity results as Similarity', () => {

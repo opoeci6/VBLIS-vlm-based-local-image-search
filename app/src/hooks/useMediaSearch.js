@@ -3,6 +3,8 @@ import { API_BASE } from '../config';
 import { annotateDuplicates, groupVideoResults, getImageResults, countSearchResults } from '../utils/searchResults';
 import { useProgressiveList } from './useProgressiveList';
 import { apiFetch } from '../utils/api';
+import { formatVideoTimestamp } from '../utils/formatters';
+import { getFileName } from '../utils/media';
 import { readJson, writeJson } from '../utils/storage';
 import i18n from '../i18n';
 
@@ -96,6 +98,10 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
   const filtersKey = filters ? JSON.stringify(filters) : '';
   const filtersKeyRef = useRef(filtersKey);
   filtersKeyRef.current = filtersKey;
+  // The filters key the current results are in step with. A change of the filters that differs from it re-runs the
+  // search; a search that was started with filters of its own (searchWith) sets it first, so the change that comes
+  // with it is not answered by a second request.
+  const appliedFiltersKey = useRef(filtersKey);
   const rerunForFiltersRef = useRef(null);
   const filterRerunTimer = useRef(null);
 
@@ -171,6 +177,11 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
 
   const withCurrentFilters = (body) => (filtersRef.current ? { ...body, filters: filtersRef.current } : body);
 
+  // `explicit` is undefined for the filters the search box was rendered with, else the filters of the request (null:
+  // none). A search for a chip just added from the search box has them before the render that brings them.
+  const withFilters = (body, explicit) => (explicit === undefined ? withCurrentFilters(body) : explicit ? { ...body, filters: explicit } : body);
+  const keyOf = (value) => (value ? JSON.stringify(value) : '');
+
   const cancelFilterRerun = useCallback(() => {
     if (filterRerunTimer.current) {
       clearTimeout(filterRerunTimer.current);
@@ -181,9 +192,13 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
   // Start a search-type request: drops a pending filter re-run and makes older responses stale.
   // `sameSearch`: the request repeats the search behind the current results (a filter re-run), so
   // the view still matches searchInfoRef if it fails.
-  const beginSearch = (sameSearch = false) => {
+  const beginSearch = (sameSearch = false, explicit = undefined) => {
     cancelFilterRerun();
     searchSeq.current += 1;
+    if (explicit !== undefined) {
+      filtersKeyRef.current = keyOf(explicit);
+      appliedFiltersKey.current = filtersKeyRef.current;
+    }
     pendingSearch.current = { seq: searchSeq.current, filtersKey: filtersKeyRef.current, sameSearch };
     return searchSeq.current;
   };
@@ -221,8 +236,8 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
   // Posts a text search with the current filters. Returns false when a newer search made the
   // response stale and it was dropped. Throws on an HTTP error (with `detail`, the backend's
   // message, when it sent one), so the caller can say what failed.
-  const postTextSearch = async (body, seq) => {
-    const res = await postJson('/search', withCurrentFilters(body));
+  const postTextSearch = async (body, seq, explicit) => {
+    const res = await postJson('/search', withFilters(body, explicit));
     if (seq !== searchSeq.current) return false;
     if (!res.ok) {
       const failure = await res.json().catch(() => null);
@@ -240,8 +255,8 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
   // Returns false when a newer request made the response stale and it was dropped. Throws on an
   // HTTP error, so the caller can say what failed.
   // The library is never limited: Max Results does not apply, so the request has no top_k.
-  const postBrowse = async (sort, seq) => {
-    const res = await postJson('/browse', withCurrentFilters({ sort }));
+  const postBrowse = async (sort, seq, explicit) => {
+    const res = await postJson('/browse', withFilters({ sort }, explicit));
     if (seq !== searchSeq.current) return false;
     if (!res.ok) throw new Error(`Browse failed with HTTP ${res.status}`);
     const data = await res.json();
@@ -292,9 +307,9 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
   }, []);
 
   // An empty Search shows the library, newest or oldest first, instead of doing nothing.
-  const startBrowse = async () => {
+  const startBrowse = async (explicit) => {
     onSearchStart?.();
-    const seq = beginSearch();
+    const seq = beginSearch(false, explicit);
     setIsSearching(true);
     setHasSearched(true);
     setImageSearchContext(null);
@@ -304,7 +319,7 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
     setQuery('');
     lastTextSearchBody.current = null;
     try {
-      if (await postBrowse(browseSort, seq)) setShowSearchResults(true);
+      if (await postBrowse(browseSort, seq, explicit)) setShowSearchResults(true);
     } catch (err) {
       console.error(err);
       if (seq === searchSeq.current) setToast({ message: i18n.t('messages:mediaSearch.libraryLoadFailed'), type: 'error' });
@@ -313,24 +328,25 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
     }
   };
 
-  const handleSearch = async (e) => {
-    e.preventDefault();
-    if (!query.trim()) {
-      await startBrowse();
+  // Runs the search for `text` (the library when it is blank). `explicit`: the filters of the request, when they are
+  // not the ones rendered yet.
+  const runSearch = async (text, explicit) => {
+    if (!text.trim()) {
+      await startBrowse(explicit);
       return;
     }
 
     onSearchStart?.();
-    const seq = beginSearch();
+    const seq = beginSearch(false, explicit);
     setIsSearching(true);
     setHasSearched(true);
     setImageSearchContext(null);
     setVisibleResultsCount(80);
     setVisibleVideoCount(VIDEO_GROUP_PAGE);
-    const body = { query, top_k: parseInt(maxResults) === 0 ? 20000 : parseInt(maxResults), min_score: parseFloat(minScore) };
+    const body = { query: text, top_k: parseInt(maxResults) === 0 ? 20000 : parseInt(maxResults), min_score: parseFloat(minScore) };
     lastTextSearchBody.current = body;
     try {
-      if (await postTextSearch(body, seq)) setShowSearchResults(true);
+      if (await postTextSearch(body, seq, explicit)) setShowSearchResults(true);
     } catch (err) {
       console.error(err);
       if (seq === searchSeq.current) setToast({ message: searchFailureMessage(err), type: 'error' });
@@ -338,6 +354,21 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
       settleSearch(seq);
     }
   };
+
+  const handleSearch = async (e) => {
+    e.preventDefault();
+    await runSearch(query);
+  };
+
+  // Stable. Runs a search for `query` (the library when blank) with the request filters `filters` instead of the
+  // rendered ones, and shows `query` in the box. For a change the search box makes to the filters (a character
+  // picked), which the search must not wait for: the filters change that comes with it re-runs nothing.
+  const searchWithRef = useRef(null);
+  searchWithRef.current = (text, explicit) => {
+    setQuery(text);
+    return runSearch(text, explicit ?? null);
+  };
+  const searchWith = useCallback((text, explicit) => searchWithRef.current(text, explicit), []);
 
   const handleImageDrop = async (file) => {
     if (!file.type.startsWith('image/')) {
@@ -380,6 +411,43 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
     } catch (err) {
       console.error(err);
       if (seq === searchSeq.current) setToast({ message: i18n.t('messages:mediaSearch.imageSearchFailed'), type: 'error' });
+    } finally {
+      settleSearch(seq);
+    }
+  };
+
+  // A picture search with a picture (or video frame) that is in the index: `item` as the full-size view shows it. The
+  // results on screen stay until the new ones are there, and after a failure. Resolves to whether it has new results.
+  const findSimilar = async (item) => {
+    const seq = beginSearch(true);
+    setIsSearching(true);
+    const topK = parseInt(maxResults) === 0 ? 20000 : parseInt(maxResults);
+    const imageMinScore = parseFloat(minSimilarity);
+    try {
+      // The record id of an image is its path: an item of the folder window has no id.
+      const res = await postJson('/search/similar', withCurrentFilters({ id: item.id ?? item.path, top_k: topK, min_score: imageMinScore }));
+      if (seq !== searchSeq.current) return false;
+      if (!res.ok) {
+        setToast({ message: i18n.t(res.status === 404 ? 'messages:mediaSearch.notInIndex' : 'messages:mediaSearch.findSimilarFailed'), type: 'error' });
+        return false;
+      }
+      const data = await res.json();
+      if (seq !== searchSeq.current) return false;
+      onSearchStart?.();
+      lastTextSearchBody.current = null;
+      setQuery('');
+      setHasSearched(true);
+      const name = getFileName(item.path);
+      setImageSearchContext(item.media_type === 'video' ? `${name} (${formatVideoTimestamp(item.timestamp_seconds)})` : name);
+      setVisibleResultsCount(80);
+      setVisibleVideoCount(VIDEO_GROUP_PAGE);
+      applyResults(data, { kind: 'image', topK, minScore: imageMinScore }, seq);
+      setShowSearchResults(true);
+      return true;
+    } catch (err) {
+      console.error(err);
+      if (seq === searchSeq.current) setToast({ message: i18n.t('messages:mediaSearch.findSimilarFailed'), type: 'error' });
+      return false;
     } finally {
       settleSearch(seq);
     }
@@ -519,7 +587,6 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
 
   // When the filters change, re-run the current search once the changes settle. A search still in
   // flight is not touched: when it settles it sees that its filters are out of date (settleSearch).
-  const appliedFiltersKey = useRef(filtersKey);
   useEffect(() => {
     if (appliedFiltersKey.current === filtersKey) return;
     appliedFiltersKey.current = filtersKey;
@@ -549,6 +616,20 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
     setQuery('');
   };
 
+  // Stable. The characters of a file were corrected in the full-size view: every result of that path (the frames of
+  // a video included, found or loaded later) shows the new list from now on. Other results keep their identity, and
+  // nothing changes at all when the path is not among the results.
+  const setResultCharacters = useCallback((path, characters) => {
+    const hasPath = (item) => item.path === path;
+    const withCharacters = (item) => (hasPath(item) ? { ...item, characters } : item);
+    setResults(previous => (previous.some(hasPath) ? previous.map(withCharacters) : previous));
+    setExpandedFramesByPath(previous => {
+      const entry = previous[path];
+      if (!entry?.frames) return previous;
+      return { ...previous, [path]: { ...entry, frames: entry.frames.map(withCharacters) } };
+    });
+  }, []);
+
   // Load every matching frame of one video ("Find more frames"). The search returns only a
   // handful of frames per video; this asks the backend for all frames above the search's minimum.
   const expandVideo = useCallback(async (path) => {
@@ -561,6 +642,7 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
     setExpandingVideoPath(path);
 
     const body = { path, min_score: info.minScore };
+    if (filtersRef.current?.characters?.length) body.characters = filtersRef.current.characters;
     if (info.queryRef) body.query_ref = info.queryRef;
     if (info.kind === 'text') body.query = info.query;
 
@@ -627,6 +709,7 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
     expandVideo,
     expandingVideoPath,
     canExpandVideos,
+    setResultCharacters,
     browseSort,
     setBrowseSort,
     isBrowsing,
@@ -636,7 +719,9 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
     sentinelRef,
     sentinelTerminalRef,
     handleSearch,
+    searchWith,
     handleImageDrop,
+    findSimilar,
     handleCloseSearchResults,
     handleClearImageSearch,
     clearResults,

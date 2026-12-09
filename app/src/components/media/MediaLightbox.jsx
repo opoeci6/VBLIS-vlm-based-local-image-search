@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronLeft, ChevronRight, FolderOpen, X, Sparkles, Copy, ClipboardCopy, MapPin, Video } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FolderOpen, X, Sparkles, Copy, ClipboardCopy, MapPin, ScanSearch, Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { API_BASE } from '../../config';
 import { useBackdropDismiss } from '../../hooks/useBackdropDismiss';
 import { useBackToClose } from '../../hooks/useBackToClose';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { useSession } from '../../session/sessionContext';
 import { cn } from '../../utils/cn';
 import { copyText, openInExplorer } from '../../utils/electron';
 import { formatBytes, formatTakenDate, formatVideoTimestamp } from '../../utils/formatters';
@@ -16,6 +17,7 @@ import { OriginalVideoPlayer } from './OriginalVideoPlayer';
 import { formatPlaceLine } from '../../utils/placeNames';
 import { formatScorePercent, hasScore, isSimilarityKind } from '../../utils/scoreLabel';
 import { OriginalLinks } from './OriginalLinks';
+import { LightboxCharacters } from '../characters/LightboxCharacters';
 
 // A tap that ends a swipe can still produce a click; it must not reach the backdrop and close the view.
 const SWIPE_CLICK_GUARD_MS = 400;
@@ -25,8 +27,10 @@ const isTypingTarget = (target) => {
   return Boolean(target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
 };
 
-// Look shared by the toolbar buttons. min-h-10 / min-w-10 keep every tap target at 40 px or more.
-const TOOLBAR_BUTTON = "min-h-10 px-4 py-2 bg-white/20 dark:bg-neutral-800/80 hover:bg-white/30 dark:hover:bg-neutral-700 text-white rounded-xl flex items-center gap-2 transition-all font-bold backdrop-blur-md border border-white/20 dark:border-neutral-700";
+// Look shared by the toolbar buttons: dark in both themes, because they lie over the picture, which can be white.
+const TOOLBAR_LOOK = "bg-neutral-800/80 hover:bg-neutral-700 text-white rounded-xl transition-all backdrop-blur-md border border-white/20";
+// min-h-10 / min-w-10 keep every tap target at 40 px or more.
+const TOOLBAR_BUTTON = cn(TOOLBAR_LOOK, "min-h-10 px-4 py-2 flex items-center gap-2 font-bold");
 
 // Previous / next: a button in the toolbar row on a phone, a large round button at the screen edge from sm up.
 const NAV_BUTTON = "flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/20 text-white transition-all disabled:cursor-default disabled:opacity-30 sm:fixed sm:top-1/2 sm:z-[90] sm:h-12 sm:w-12 sm:-translate-y-1/2 sm:rounded-full sm:bg-black/40 sm:backdrop-blur-md";
@@ -35,9 +39,11 @@ const NAV_BUTTON = "flex h-10 w-10 flex-shrink-0 items-center justify-center rou
  * Full-screen view of one picture. `navItems` is the list it walks (previous / next, arrow keys, swipe); the
  * picture must be in it, and an item opened from the folder window (`isBrowsing`) has no navigation.
  */
-export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiTheme, navItems }) => {
+export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiTheme, navItems, onShowCharacter, onCharactersChanged, onFindSimilar }) => {
   // `i18n` is destructured too: it re-renders on a language switch, and the place line is named in that language.
   const { t, i18n } = useTranslation('media');
+  // The Windows app has a title bar of 2rem over the view; a browser has none.
+  const { mode, may } = useSession();
   const isOpen = Boolean(selectedImage);
   const close = useCallback(() => setSelectedImage(null), [setSelectedImage]);
   const backdropDismiss = useBackdropDismiss(close);
@@ -54,6 +60,23 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
     setPlayKey(shownKey);
     setPlay('idle');
   }
+
+  // The characters of a file as the user last corrected them, by path, while the view is open: the picture's own
+  // `characters` come from the search and do not change, so going to the next picture and back would show the old
+  // list. Two items with the same path (frames of one video) share the entry.
+  const [correctedCharacters, setCorrectedCharacters] = useState(() => new Map());
+  const isOpenRef = useRef(isOpen);
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+    if (!isOpen) setCorrectedCharacters(previous => (previous.size === 0 ? previous : new Map()));
+  }, [isOpen]);
+  const handleCharactersChanged = useCallback((path, characters) => {
+    // The results get the new list in every case, also when the view was closed while the answer was on its way:
+    // opening the picture again must not show the old one.
+    onCharactersChanged?.(path, characters);
+    if (!isOpenRef.current) return;
+    setCorrectedCharacters(previous => new Map(previous).set(path, characters));
+  }, [onCharactersChanged]);
 
   const nav = useMemo(() => {
     if (!selectedImage || selectedImage.isBrowsing) return null;
@@ -117,6 +140,22 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
     };
   }, [isOpen]);
 
+  // The height of what stands below the picture: it differs from picture to picture (characters, copies, the place),
+  // and the picture gets the room that is left.
+  const [caption, setCaption] = useState(null);
+  const [captionHeight, setCaptionHeight] = useState(null);
+  const measureCaption = useCallback(() => {
+    if (caption) setCaptionHeight(Math.ceil(caption.getBoundingClientRect().height));
+  }, [caption]);
+  useLayoutEffect(() => {
+    if (!caption || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measureCaption);
+    observer.observe(caption);
+    return () => observer.disconnect();
+  }, [caption, measureCaption]);
+  // Another picture: before it is painted, not a frame later.
+  useLayoutEffect(measureCaption, [measureCaption, shownKey]);
+
   if (!(selectedImage)) return null;
 
   const onPointerDown = (event) => {
@@ -159,6 +198,9 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
     }
   };
 
+  // A video of the folder window is no frame of the index, so there is nothing to compare others with.
+  const canFindSimilar = Boolean(onFindSimilar) && may('image_search')
+    && (selectedImage.media_type !== 'video' || Boolean(selectedImage.id));
   // Other locations are links that reveal the file in Explorer. A browser has no Explorer: plain text there.
   const canShowInExplorer = Boolean(window.electronAPI?.openInExplorer);
   // An item from the library view (no query) has no score: show when it was taken instead.
@@ -171,11 +213,17 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
       : t('lightbox.visualDetected', { count: selectedImage.otherPaths.length }))
     : null;
 
-  // The picture and the player (poster) share the preview and the sizing.
+  // The picture and the player (poster) share the preview and the sizing. From sm up: the window without the title
+  // bar, the gaps (the overlay's padding and the caption's margin) and the caption, but never less than half of it;
+  // a caption that is taller still is scrolled to. The margin centers the two, and goes when there is no room to spare
+  // (justify-center would push the top of the picture out of the window, where it can't be scrolled to).
+  const hasTitleBar = mode !== 'network';
   const previewUrl = getMediaPreviewUrl(API_BASE, selectedImage, 'full');
   const previewClassName = cn(
-    "w-full max-w-full object-contain rounded-none shadow-2xl animate-in zoom-in-95 duration-300 sm:w-auto sm:rounded-lg",
-    selectedImage.isDuplicate ? "max-h-[calc(100dvh-8rem)] sm:max-h-[70dvh]" : "max-h-[calc(100dvh-8rem)] sm:max-h-[80dvh]"
+    "w-full max-w-full max-h-[calc(100dvh-8rem)] object-contain rounded-none shadow-2xl animate-in zoom-in-95 duration-300 transition-none sm:mt-auto sm:w-auto sm:flex-shrink-0 sm:rounded-lg",
+    hasTitleBar
+      ? "sm:max-h-[max(50dvh,calc(100dvh-6.5rem-var(--caption-height,20dvh)))]"
+      : "sm:max-h-[max(50dvh,calc(100dvh-4.5rem-var(--caption-height,20dvh)))]"
   );
 
   const handleCopyPath = async (e) => {
@@ -191,11 +239,13 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
   return (
     <div
       className={cn(
-        "app-overlay fixed inset-0 z-[80] flex flex-col items-center justify-start sm:justify-center bg-black/90 px-safe pb-safe sm:p-6 sm:py-8 overflow-y-auto touch-pan-y touch-pinch-zoom animate-in fade-in duration-200 custom-scrollbar",
+        "app-overlay fixed inset-0 z-[80] flex flex-col items-center justify-start bg-black/90 px-safe pb-safe sm:px-6 sm:pb-6 overflow-y-auto touch-pan-y touch-pinch-zoom animate-in fade-in duration-200 custom-scrollbar",
+        hasTitleBar ? "sm:pt-14" : "sm:pt-6",
         // A playing video would make the page behind be blurred again on every frame.
         play !== 'playing' && "backdrop-blur-md",
         hasNav && "sm:px-16"
       )}
+      style={captionHeight === null ? undefined : { '--caption-height': `${captionHeight}px` }}
       {...backdropDismiss}
       onPointerDown={onPointerDown}
       onPointerUp={(event) => endTouch(event, true)}
@@ -220,7 +270,7 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
                 <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6" aria-hidden="true" />
               </button>
               <span
-                className="flex min-h-10 min-w-[4.5rem] items-center justify-center px-2 text-sm font-bold tabular-nums text-white sm:rounded-xl sm:bg-black/40 sm:px-4"
+                className="flex min-h-10 min-w-[4.5rem] items-center justify-center px-2 text-sm font-bold tabular-nums text-white sm:rounded-xl sm:bg-neutral-800/80 sm:px-4"
                 aria-live="polite"
               >
                 {t('lightbox.position', { current: nav.position.index + 1, total: nav.position.total })}
@@ -245,12 +295,25 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
               close();
             }}
             aria-label={t('common:close')}
-            className="ml-auto flex min-h-10 min-w-10 items-center justify-center p-2 bg-white/20 dark:bg-neutral-800/80 hover:bg-white/30 dark:hover:bg-neutral-700 text-white rounded-xl transition-all backdrop-blur-md border border-white/20 dark:border-neutral-700 sm:order-last sm:ml-0"
+            className={cn(TOOLBAR_LOOK, "ml-auto flex min-h-10 min-w-10 items-center justify-center p-2 sm:order-last sm:ml-0")}
           >
             <X className="w-5 h-5" />
           </button>
           {/* Second row on a phone; inline before Close from sm up. Empty (hidden) when there is nothing to show. */}
           <div className="order-last flex basis-full flex-wrap items-center gap-2 empty:hidden sm:order-none sm:basis-auto sm:gap-4">
+            {canFindSimilar && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onFindSimilar(selectedImage);
+                }}
+                className={TOOLBAR_BUTTON}
+              >
+                <ScanSearch className="w-4 h-4" aria-hidden="true" />
+                {t('lightbox.findSimilar')}
+              </button>
+            )}
             {window.electronAPI && (
               <button
                 onClick={async (e) => {
@@ -299,7 +362,7 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
         />
       )}
 
-      <div className="mt-4 w-full px-4 pb-4 text-center sm:mt-6 sm:w-auto sm:px-0 sm:pb-0" onClick={(e) => e.stopPropagation()}>
+      <div ref={setCaption} className="mt-4 w-full px-4 pb-4 text-center sm:mb-auto sm:mt-6 sm:w-auto sm:flex-shrink-0 sm:px-0 sm:pb-0" onClick={(e) => e.stopPropagation()}>
         {play === 'failed' && (
           <p role="status" className="mb-2 text-sm font-medium text-amber-300">{t('originals.cannotPlay')}</p>
         )}
@@ -332,6 +395,14 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
             <span>{placeLine}</span>
           </p>
         )}
+        <LightboxCharacters
+          item={selectedImage}
+          characters={correctedCharacters.get(selectedImage.path) ?? selectedImage.characters}
+          onChanged={handleCharactersChanged}
+          onShowCharacter={onShowCharacter}
+          setToast={setToast}
+          uiTheme={uiTheme}
+        />
         {selectedImage.media_type === 'video' && (
           <p className={cn(
             "mb-3 inline-flex items-center gap-2 px-3.5 py-1 text-xs font-bold",

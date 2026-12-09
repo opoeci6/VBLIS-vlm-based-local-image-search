@@ -16,6 +16,7 @@ from transformers import AutoProcessor, AutoModel
 import gc
 import time
 import threading
+import fixed_prep
 import gpu_support
 from index_export import collection_name_for
 from engine_types import PreparedImage, TextQuery, ImageQuery  # noqa: F401 (re-exported)
@@ -441,9 +442,9 @@ class ModelManager:
     def prepare_image(self, image: Image.Image) -> PreparedImage:
         """Run the (CPU-only) processor for one image. Thread-safe: safe to call from worker threads.
 
-        For naflex processors the image is first resized with PIL to the exact size the processor would
-        pick itself. PIL's resize releases the GIL and the processor's own resize then becomes a plain
-        same-size copy, so the resulting tensors are bit-identical but much cheaper to produce.
+        The image is first resized with PIL to the exact size the processor would pick itself (naflex here, the
+        models with one size in fixed_prep). PIL's resize releases the GIL and the processor's own resize then becomes
+        a plain same-size copy, so the resulting tensors are bit-identical but much cheaper to produce.
         """
         # Atomic capture of model id and processor (the model itself is not kept alive by a worker)
         with self._lock:
@@ -466,7 +467,8 @@ class ModelManager:
                 if self._spatial_shape(inputs) != expected_shape:
                     inputs = processor(images=[rgb], return_tensors="pt")
             else:
-                inputs = processor(images=[rgb], return_tensors="pt")
+                resized = fixed_prep.exact_fixed_resize(processor, rgb)
+                inputs = processor(images=[rgb if resized is None else resized], return_tensors="pt")
             return PreparedImage(model_id, {k: v for k, v in inputs.items()})
         finally:
             # Only close intermediates created here, never the caller's image

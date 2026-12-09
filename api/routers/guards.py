@@ -43,8 +43,8 @@ def real_path_inside(path: str, roots) -> bool:
 
 
 def passes_skipped_folder(path: str, roots, is_folder: bool = False) -> bool:
-    """True when path lies below a folder that indexing never enters (on Linux: dot folders such as
-    .cache or .Trash-1000, @eaDir, lost+found), counted from the indexed folder that holds it."""
+    """True when path lies below a folder that indexing never enters (dot folders such as
+    .cache or .Trash-1000; on Linux also @eaDir, lost+found), counted from the indexed folder that holds it."""
     try:
         normalized = os.path.abspath(os.path.normpath(path))
         for root in roots:

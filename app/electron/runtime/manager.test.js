@@ -168,6 +168,7 @@ describe('start', () => {
       diskFreeBytes: expect.any(Number),
       installedPacksBytes: 0,
       backendRunning: false,
+      switching: null,
     });
     expect(fake.calls).toHaveLength(0); // no backend, nothing extracted
   });
@@ -423,6 +424,144 @@ describe('switching variants while the app runs', () => {
     second.cancel();
     await idle(second);
     expect(second.getState()).toMatchObject({ phase: 'running', variant: 'cpu', error: null, backendRunning: true });
+  });
+});
+
+describe('the switch screen (state.switching)', () => {
+  const switchingStates = (states) => states.filter((state) => state.switching);
+
+  // CPU is installed and running, the DirectML pack is on disk too (so switching to either needs no download);
+  // `open` says whether the backend's port accepts connections
+  async function installedBoth(extra = {}) {
+    const ports = { open: true, probes: 0, atStop: [], failStop: false };
+    const ref = {};
+    const ctx = await installCpu({
+      isPortOpen: async () => {
+        ports.probes += 1;
+        return ports.open;
+      },
+      waitPortFree: async () => {
+        if (ports.failStop) throw new Error('the port stays busy');
+        ports.atStop.push(ref.manager?.getState().switching ?? null);
+        return true;
+      },
+      switchPollMs: 5,
+      ...extra,
+    });
+    ref.manager = ctx.manager;
+    await ctx.manager.switchVariant('dml');
+    await idle(ctx.manager);
+    expect(ctx.manager.getState()).toMatchObject({ phase: 'running', variant: 'dml', switching: null });
+    ports.probes = 0;
+    ports.atStop.length = 0;
+    ctx.states.length = 0;
+    return { ...ctx, ports };
+  }
+
+  it('is set before the old backend stops and cleared once the new one answers, with no download', async () => {
+    const { server, manager, states, ports } = await installedBoth();
+    const requests = server.requests.length;
+    ports.open = false;
+    await manager.switchVariant('cpu');
+    await waitFor(() => ports.probes >= 2);
+    expect(manager.getState()).toMatchObject({ phase: 'running', variant: 'cpu', backendRunning: true, switching: { variant: 'cpu', restart: false } });
+    // the first state with the field still has the old engine, running
+    expect(switchingStates(states)[0]).toMatchObject({ variant: 'dml', backendRunning: true, switching: { variant: 'cpu', restart: false } });
+    expect(ports.atStop).toEqual([{ variant: 'cpu', restart: false }]);
+
+    ports.open = true;
+    await idle(manager);
+    expect(manager.getState()).toMatchObject({ phase: 'running', variant: 'cpu', backendRunning: true, switching: null });
+    expect(states.at(-1).switching).toBeNull();
+    expect(server.requests).toHaveLength(requests);
+    expect(states.filter((state) => state.switching).every((state) => state.phase !== 'error')).toBe(true);
+  });
+
+  it('is cleared when the new backend exits at once, and the stopped screen follows as before', async () => {
+    const { manager, states, ports } = await installedBoth();
+    ports.open = false;
+    fake.backendMode = 'exit:1';
+    await manager.switchVariant('cpu');
+    await idle(manager);
+    await waitFor(() => manager.getState().phase === 'backend-exited');
+    expect(manager.getState()).toMatchObject({ phase: 'backend-exited', backendRunning: false, switching: null, error: { code: 'backend_exited' }, exit: { code: 1 } });
+    expect(switchingStates(states).length).toBeGreaterThan(0);
+    expect(states.at(-1).switching).toBeNull();
+
+    // a restart from the stopped engine replaces nothing that ran: no layer
+    const seen = switchingStates(states).length;
+    fake.backendMode = 'run';
+    ports.open = true;
+    await manager.restartBackend();
+    await idle(manager);
+    expect(manager.getState()).toMatchObject({ phase: 'running', backendRunning: true });
+    expect(switchingStates(states)).toHaveLength(seen);
+  });
+
+  it('is cleared after the time limit when the port never answers', async () => {
+    const { manager, states, ports } = await installedBoth({ switchWaitMs: 150 });
+    ports.open = false;
+    await manager.switchVariant('cpu');
+    await idle(manager);
+    expect(ports.probes).toBeGreaterThan(1);
+    expect(manager.getState()).toMatchObject({ phase: 'running', variant: 'cpu', backendRunning: true, switching: null });
+    expect(switchingStates(states).length).toBeGreaterThan(0);
+    expect(states.at(-1).switching).toBeNull();
+  });
+
+  it('is not set on the first install or on a normal start', async () => {
+    const probe = vi.fn(async () => false);
+    const { manager, states } = await installCpu({ isPortOpen: probe });
+    expect(switchingStates(states)).toHaveLength(0);
+    manager.shutdown();
+    await waitFor(() => !manager.isBackendRunning());
+
+    const second = await create({ isPortOpen: probe });
+    await second.manager.start();
+    await waitFor(() => second.manager.getState().phase === 'running');
+    expect(switchingStates(second.states)).toHaveLength(0);
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it('calls a repair of the running variant a restart', async () => {
+    const { manager, states, ports } = await installedBoth();
+    await manager.repair();
+    await idle(manager);
+    expect(manager.getState()).toMatchObject({ phase: 'running', variant: 'dml', switching: null });
+    const seen = switchingStates(states);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((state) => state.switching.variant === 'dml' && state.switching.restart === true)).toBe(true);
+    expect(ports.probes).toBeGreaterThan(0);
+  });
+
+  it('calls a restart of the engine a restart', async () => {
+    const { manager, states } = await installedBoth();
+    await manager.restartBackend();
+    await idle(manager);
+    const seen = switchingStates(states);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((state) => state.switching.variant === 'dml' && state.switching.restart === true)).toBe(true);
+    expect(manager.getState().switching).toBeNull();
+  });
+
+  it('is never set when the download fails, and the app keeps running', async () => {
+    const { server, manager, states } = await installCpu();
+    server.routes[`/${m.packs['ort-dml'].parts[0].name}`].plan.push({ status: 404 });
+    await manager.switchVariant('dml');
+    await idle(manager);
+    expect(manager.getState()).toMatchObject({ phase: 'running', variant: 'cpu', backendRunning: true, error: { code: 'network' }, switching: null });
+    expect(switchingStates(states)).toHaveLength(0);
+  });
+
+  it('is cleared when something fails while the engine is replaced', async () => {
+    const { manager, states, ports } = await installedBoth();
+    ports.failStop = true; // the wait for the old engine's port to be free throws
+    await manager.switchVariant('cpu');
+    await idle(manager);
+    expect(manager.getState().switching).toBeNull();
+    expect(states.at(-1).switching).toBeNull();
+    expect(switchingStates(states).length).toBeGreaterThan(0);
+    expect(ports.probes).toBe(0);
   });
 });
 

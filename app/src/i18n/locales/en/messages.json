@@ -70,6 +70,8 @@
     "foundSimilar_one": "Found {{count}} similar media result.",
     "foundSimilar_other": "Found {{count}} similar media results.",
     "imageSearchFailed": "Failed to search by image.",
+    "findSimilarFailed": "Couldn't find similar pictures.",
+    "notInIndex": "This picture isn't in the index, so similar ones can't be found.",
     "filtersFailed": "Failed to apply the filters.",
     "searchExpired": "This search has expired. Please search again.",
     "moreFramesFailed": "Failed to load more frames.",

@@ -8,6 +8,7 @@ import { ReplicaContext } from '../../session/replicaContext';
 import { SessionContext } from '../../session/sessionContext';
 import { AccountsModal } from './AccountsModal';
 import { SettingsModal } from './SettingsModal';
+import { installBackend, makeStatus } from '../../test/animeCharactersFixtures';
 import { installRuntimeApi, makeRuntimeState } from '../../test/runtimeFixtures';
 
 const makeProps = (overrides = {}) => ({
@@ -662,7 +663,7 @@ describe('SettingsModal', () => {
       const expected = [
         ['Appearance', 'Theme style and language'],
         ['Search', 'Match scores and how many results to show'],
-        ['Models and GPU', 'Models, GPU acceleration and batching'],
+        ['Models and GPU', 'Models, anime characters and GPU acceleration'],
         ['Library', 'Thumbnails, export and the index'],
         ['Network sharing', 'Let browsers on your network open the library'],
       ];
@@ -688,7 +689,7 @@ describe('SettingsModal', () => {
       expect(pageIsOpen()).toBe(false);
       expect(nav.classList.contains('hidden')).toBe(false);
 
-      fireEvent.click(listItem('Models, GPU acceleration and batching'));
+      fireEvent.click(listItem('Models, anime characters and GPU acceleration'));
       expect(pageIsOpen()).toBe(true);
       expect(nav.classList.contains('hidden')).toBe(true);
       expect(nav.classList.contains('md:flex')).toBe(true);
@@ -802,5 +803,65 @@ describe('SettingsModal, AI engine section', () => {
     expect(screen.queryByText('Installed engine')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Remove unused files' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Models and GPU' })).toBeTruthy();
+  });
+});
+
+describe('SettingsModal, Anime characters section', () => {
+  let backend;
+  beforeEach(() => {
+    backend = installBackend(makeStatus({ characters: 31, tagged_files: 1204 }));
+    localStorage.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    setNetworkModeForTests(false);
+    resetBackToCloseForTests();
+    resetEscapeKeyForTests();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the section after the AI engine in Models and GPU, and reads its status', async () => {
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
+    expect(await screen.findByRole('switch', { name: 'Find pictures by character' })).toBeTruthy();
+    expect(screen.getByText('Anime characters')).toBeTruthy();
+    expect(backend.gets()).toHaveLength(1);
+  });
+
+  it('shows it to a network owner, in a browser without electronAPI', async () => {
+    setNetworkModeForTests(true);
+    renderAs(networkSession('owner'), { openRequest: { group: 'models' } });
+    expect(await screen.findByRole('switch', { name: 'Find pictures by character' })).toBeTruthy();
+  });
+
+  it('reads and polls nothing in the other groups, nor while Settings is closed', async () => {
+    backend.status = makeStatus({ tagging: { state: 'running', done: 1, total: 10, pending: 9 } });
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(<SettingsModal {...makeProps({ openRequest: { group: 'search' } })} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+      rerender(<SettingsModal {...makeProps({ showSettings: false, openRequest: { group: 'models' } })} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+      expect(backend.calls).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops polling when Settings is closed', async () => {
+    backend.status = makeStatus({ tagging: { state: 'running', done: 1, total: 10, pending: 9 } });
+    vi.useFakeTimers();
+    try {
+      const props = makeProps({ openRequest: { group: 'models' } });
+      const { rerender } = render(<SettingsModal {...props} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(backend.gets().length).toBeGreaterThanOrEqual(3);
+      rerender(<SettingsModal {...props} showSettings={false} />);
+      const reads = backend.gets().length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+      expect(backend.gets()).toHaveLength(reads);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

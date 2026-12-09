@@ -64,6 +64,8 @@
     "dropImage": "请拖放图片文件。",
     "foundSimilar_other": "找到 {{count}} 个相似的媒体结果。",
     "imageSearchFailed": "以图搜图失败。",
+    "findSimilarFailed": "无法查找相似图片。",
+    "notInIndex": "此图片不在索引中，无法查找相似图片。",
     "filtersFailed": "无法应用筛选。",
     "searchExpired": "此次搜索已过期，请重新搜索。",
     "moreFramesFailed": "无法加载更多帧。",

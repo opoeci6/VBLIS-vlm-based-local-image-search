@@ -8,6 +8,7 @@ from typing import Annotated, Callable, Literal, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from character_store import CHARACTER_ID_PATTERN
 from media_registry import MediaRegistry
 from places import PLACE_ID_PATTERN, place_matches
 
@@ -32,6 +33,7 @@ FORMAT_BY_EXTENSION = {ext: format_id for format_id, (_, _, exts) in FORMAT_GROU
 MAX_FOLDERS = 500
 MAX_FOLDER_LENGTH = 4096
 MAX_PLACES = 200
+MAX_CHARACTERS = 10
 MAX_MEGAPIXELS = 1000
 SQUARE_TOLERANCE = 0.01  # |w - h| <= 1% of the longer side counts as square
 
@@ -41,6 +43,8 @@ DuplicateKind = Literal["exact", "visual"]
 FolderPath = Annotated[str, StringConstraints(min_length=1, max_length=MAX_FOLDER_LENGTH)]
 # A place id of any level: "JP" (country), "JP.22" (region) or "JP.22.1857910" (city); see places.py
 PlaceId = Annotated[str, StringConstraints(pattern=PLACE_ID_PATTERN, max_length=40)]
+# An anime character: "d:<Danbooru tag id>" (listed) or "s:<32 hex>" (made by the user); see character_store.py
+CharacterId = Annotated[str, StringConstraints(pattern=CHARACTER_ID_PATTERN, max_length=40)]
 
 
 def _unique(values):
@@ -63,11 +67,21 @@ class SearchFilters(BaseModel):
     # Places (country, region or city ids) where the photo was taken, from its GPS position; an item passes when
     # it lies in any chosen place (a country includes its regions and cities). Files without GPS never pass.
     places: list[PlaceId] = Field(default_factory=list, max_length=MAX_PLACES)
+    # Anime characters; a file passes when it shows every chosen one (see character_index). Only counted after
+    # the duplicates are dropped, so a repeated id is no reason to refuse the request.
+    characters: list[CharacterId] = Field(default_factory=list)
 
-    @field_validator("orientations", "formats", "duplicates", "places")
+    @field_validator("orientations", "formats", "duplicates", "places", "characters")
     @classmethod
     def _dedupe(cls, values):
         return _unique(values)
+
+    @field_validator("characters")
+    @classmethod
+    def _few_characters(cls, values):
+        if len(values) > MAX_CHARACTERS:
+            raise ValueError(f"at most {MAX_CHARACTERS} characters")
+        return values
 
     @model_validator(mode="after")
     def _date_range_is_ordered(self):
@@ -84,24 +98,28 @@ class SearchFilters(BaseModel):
     @property
     def is_active(self) -> bool:
         return (self.media_type is not None or bool(self.folders) or bool(self.formats) or bool(self.duplicates)
-                or bool(self.places) or self.needs_facts)
+                or bool(self.places) or bool(self.characters) or self.needs_facts)
 
 
 def compile_filters(filters: Optional[SearchFilters], snapshot_fn: Callable,
                     duplicates_fn: Optional[Callable] = None,
-                    places_fn: Optional[Callable] = None) -> Optional["RecordFilter"]:
+                    places_fn: Optional[Callable] = None,
+                    characters_fn: Optional[Callable] = None) -> Optional["RecordFilter"]:
     """The RecordFilter of one search; None when there is nothing to filter. The registry snapshot is read
     once, and only when the filter needs per-file facts. `duplicates_fn()` is called once, and only when the
     filter asks for duplicates; it returns the predicate (path) -> bool that says whether an image has an
     existing exact copy / visual look-alike (the indexer builds it for the search). `places_fn()` is called
     once, and only when the filter asks for places; it returns the mapping registry key -> place id of the
-    files that have one (the indexer builds it from the registry snapshot)."""
+    files that have one (the indexer builds it from the registry snapshot). `characters_fn()` is called once, and
+    only when the filter asks for characters; it returns {character id: frozenset of the registry keys of the files
+    that show it}. Without it (or with an id missing from the mapping) nothing passes the character check."""
     if filters is None or not filters.is_active:
         return None
     facts = snapshot_fn().facts if filters.needs_facts else None
     duplicates = duplicates_fn() if filters.duplicates and duplicates_fn is not None else None
     place_ids = places_fn() if filters.places and places_fn is not None else None
-    return RecordFilter(filters, facts, duplicates, place_ids)
+    character_sets = characters_fn() if filters.characters and characters_fn is not None else None
+    return RecordFilter(filters, facts, duplicates, place_ids, character_sets)
 
 
 class RecordFilter:
@@ -109,13 +127,18 @@ class RecordFilter:
     answers are memoized and the facts are a snapshot). Checks run cheapest first."""
 
     def __init__(self, filters: SearchFilters, facts: Optional[Mapping] = None,
-                 duplicates: Optional[Callable[[str], bool]] = None, place_ids: Optional[Mapping[str, str]] = None):
+                 duplicates: Optional[Callable[[str], bool]] = None, place_ids: Optional[Mapping[str, str]] = None,
+                 character_sets: Optional[Mapping[str, frozenset]] = None):
         if filters.duplicates and duplicates is None:
             raise ValueError("A duplicates filter needs the duplicates predicate")
         self._duplicates = duplicates if filters.duplicates else None
         # Chosen place ids, and registry key -> place id; without the mapping (place names are off) nothing passes
         self._places = tuple(filters.places)
         self._place_ids = place_ids
+        # Chosen character ids, and id -> registry keys of its files; a file must be in every chosen set, and a
+        # missing set (the feature is off or failed) is an empty one
+        self._characters = tuple(filters.characters)
+        self._character_files = self._chosen_character_files(self._characters, character_sets)
         self._media_type = filters.media_type
         self._extensions = None
         if filters.formats:
@@ -129,6 +152,24 @@ class RecordFilter:
         self._facts = facts if facts is not None else {}
         self._keys = {}     # path -> registry key, computed once per path
         self._answers = {}  # (path, is_video) -> bool
+
+    @property
+    def characters(self) -> tuple:
+        """The chosen character ids."""
+        return self._characters
+
+    @staticmethod
+    def _chosen_character_files(characters, sets) -> Optional[list]:
+        if not characters:
+            return []
+        if not sets or any(cid not in sets for cid in characters):
+            return None
+        return [sets[cid] for cid in characters]
+
+    def character_files(self) -> Optional[list]:
+        """The sets of registry keys of the chosen characters, one per id; None when a set is missing (a character
+        filter that cannot match anything). An empty list without a character filter."""
+        return self._character_files
 
     def allows_path(self, path: str, is_video: bool) -> bool:
         answer_key = (path, is_video)
@@ -156,6 +197,10 @@ class RecordFilter:
         if self._places:
             place_id = self._place_ids.get(key) if self._place_ids else None
             if place_id is None or not any(place_matches(place_id, chosen) for chosen in self._places):
+                return False
+        if self._characters:
+            files = self._character_files
+            if files is None or any(key not in chosen for chosen in files):
                 return False
         if not self._needs_facts:
             return True
@@ -194,6 +239,7 @@ def empty_filter_options(registry_available: bool, places_available: bool = Fals
         "registry_available": registry_available,
         "duplicates": {"exact": 0, "visual": None},
         "places_available": places_available, "with_gps": 0, "places": [],
+        "characters_available": False, "character_count": 0,
     }
 
 
@@ -283,4 +329,7 @@ def filter_options(scan: Mapping, snapshot, selected_roots, registry_available: 
         "places_available": place_ids is not None,
         "with_gps": with_gps,
         "places": resolver.tree(place_counts) if place_ids is not None else [],
+        # What the Character filter needs is added by the indexer (characters.py), not counted here
+        "characters_available": False,
+        "character_count": 0,
     }

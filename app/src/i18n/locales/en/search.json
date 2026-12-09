@@ -89,5 +89,14 @@
     "clear": "Clear search text",
     "submit": "Search",
     "pickImage": "Search with a picture"
+  },
+  "characters": {
+    "suggestionsLabel": "Characters",
+    "chipsLabel": "Characters in this search",
+    "remove": "Remove {{name}}",
+    "pictures_one": "{{formatted}} picture",
+    "pictures_other": "{{formatted}} pictures",
+    "showing": "Showing pictures of {{name}}.",
+    "asWords": "Search “{{text}}” as words instead"
   }
 }

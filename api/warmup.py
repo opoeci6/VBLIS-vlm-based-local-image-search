@@ -1,6 +1,7 @@
 """Background warm-up of what the first library view, Filters panel and filtered search would otherwise build
 while the user waits: the cached metadata scan, the media registry snapshot, the place map and the exact-copy
-level. The look-alike level is only brought up to date here (read back from disk after a start, or updated after
+level. The character view of the anime character search is built too, when that search is ready. The look-alike
+level is only brought up to date here (read back from disk after a start, or updated after
 indexing), never built for the first time, so it costs nothing until the "Visual duplicates" filter was used with
 this collection.
 
@@ -93,12 +94,22 @@ class CacheWarmer:
             if indexer.places.available:
                 indexer.places.ids(indexer.media_registry.snapshot())
 
+        def characters():
+            # Builds the character view and the Filters panel's groups while nobody waits. Not for a library
+            # without the anime character search (False: the step is not reported), and not while tagging runs
+            # (its view is rebuilt from the new descriptions when the task ends: that run asks again)
+            service = getattr(indexer, "characters", None)
+            if service is None or getattr(indexer, "is_tagging_characters", False) or not service.ready:
+                return False
+            return bool(service.options(collection)["characters_available"])
+
         steps = (
             ("scan", lambda: collection.get(include=["metadatas"])),
             ("details", indexer.media_registry.snapshot),
             ("places", places),
             ("copies", lambda: indexer.duplicate_index.exact_level(collection)),
             ("look-alikes", lambda: indexer.duplicate_index.refresh_visual(collection)),
+            ("characters", characters),
         )
         for name, step in steps:
             if self._should_stop(collection):

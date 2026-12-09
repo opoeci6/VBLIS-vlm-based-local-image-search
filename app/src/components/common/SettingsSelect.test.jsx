@@ -66,4 +66,15 @@ describe('SettingsSelect', () => {
     fireEvent.click(button);
     expect(screen.queryByText('Beta')).toBeNull();
   });
+
+  it('opens and chooses with the keyboard, like a SelectMenu', () => {
+    const onChange = vi.fn();
+    render(<SettingsSelect value="a" onChange={onChange} options={options} />);
+    const button = screen.getByRole('button');
+    fireEvent.keyDown(button, { key: 'ArrowDown' });
+    fireEvent.keyDown(button, { key: 'ArrowDown' });
+    fireEvent.keyDown(button, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith('b');
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
 });

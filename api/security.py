@@ -129,7 +129,7 @@ def install(app, token: str) -> None:
     app.add_middleware(
         CORSMiddleware,
         allow_origin_regex=CORS_ORIGIN_REGEX,
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Content-Type", API_TOKEN_HEADER],
         allow_credentials=False,
     )

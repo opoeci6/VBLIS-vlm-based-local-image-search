@@ -7,7 +7,7 @@ import { useSession } from '../../session/sessionContext';
 
 // On a phone (below md) the header has three rows: the logo with the model chip on the left and the queue badge,
 // the menu and the gear on the right; the search box; the Filters, picture and Search buttons. From md up it is one row.
-export const AppHeader = ({ models, openSettings, queue, uiTheme, handleSearch, isSearching, searchInputRef, query, setQuery, activeFilterCount, filtersOpen, onToggleFilters, hasSearchResults = false, onClearSearch, onPickImage, theme, setTheme, setUiTheme }) => {
+export const AppHeader = ({ models, openSettings, queue, uiTheme, handleSearch, isSearching, searchInputRef, query, setQuery, activeFilterCount, filtersOpen, onToggleFilters, hasSearchResults = false, onClearSearch, onPickImage, characters, onPickCharacter, onExactCharacter, onRemoveCharacter, characterNotice, onSearchAsWords, theme, setTheme, setUiTheme }) => {
   const { t } = useTranslation('search');
   const { isOwner, mode } = useSession();
   return (
@@ -47,7 +47,7 @@ export const AppHeader = ({ models, openSettings, queue, uiTheme, handleSearch, 
       </div>
 
       <div className="order-3 w-full basis-full md:order-2 md:flex-1 md:basis-auto md:min-w-0 md:flex md:justify-center">
-        <SearchBar handleSearch={handleSearch} isSearching={isSearching} searchInputRef={searchInputRef} query={query} setQuery={setQuery} activeFilterCount={activeFilterCount} filtersOpen={filtersOpen} onToggleFilters={onToggleFilters} hasSearchResults={hasSearchResults} onClearSearch={onClearSearch} onPickImage={onPickImage} />
+        <SearchBar handleSearch={handleSearch} isSearching={isSearching} searchInputRef={searchInputRef} query={query} setQuery={setQuery} activeFilterCount={activeFilterCount} filtersOpen={filtersOpen} onToggleFilters={onToggleFilters} hasSearchResults={hasSearchResults} onClearSearch={onClearSearch} onPickImage={onPickImage} characters={characters} onPickCharacter={onPickCharacter} onExactCharacter={onExactCharacter} onRemoveCharacter={onRemoveCharacter} characterNotice={characterNotice} onSearchAsWords={onSearchAsWords} />
       </div>
 
       <div className="order-2 flex flex-shrink-0 items-center gap-2 md:order-3">

@@ -58,12 +58,13 @@ export const ActiveTaskCard = ({ task, onPause, onResume, onCancel, uiTheme = 'm
           </div>
         </div>
 
-        {/* Status Badge */}
+        {/* Status Badge. It does not pulse: the card lies in a blurred window, which an endless animation would make
+            the graphics card blur again on every frame for as long as the task runs. */}
         <span
           className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider border ${
             isPaused
               ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
-              : 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30 animate-pulse'
+              : 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30'
           }`}
         >
           {isPaused ? t('activeTask.paused') : t('activeTask.running')}
