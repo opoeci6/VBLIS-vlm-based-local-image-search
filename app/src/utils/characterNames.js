@@ -62,6 +62,26 @@ export function removeCharacter(selected, id) {
   return isCharacterSelected(selected, id) ? selected.filter(entry => entry.id !== id) : selected;
 }
 
+// The selection with the names as they are in `known` (every character there is), without the user's own characters that
+// no longer exist. Returns the same array when nothing changes.
+export function syncCharacters(selected, known) {
+  const byId = new Map(known.map(character => [character.id, character]));
+  let changed = false;
+  const next = [];
+  for (const entry of selected) {
+    const character = byId.get(entry.id);
+    if (!character && entry.own) {
+      changed = true;
+      continue;
+    }
+    const fresh = character ? toCharacterEntry(character) : entry;
+    const same = fresh.en === entry.en && fresh.zh === entry.zh && fresh.name === entry.name && fresh.own === entry.own;
+    if (!same) changed = true;
+    next.push(same ? entry : fresh);
+  }
+  return changed ? next : selected;
+}
+
 export function toggleCharacter(selected, character) {
   return isCharacterSelected(selected, character.id)
     ? removeCharacter(selected, character.id)

@@ -130,9 +130,11 @@ class CharacterView(NamedTuple):
     previews: Mapping[str, dict]          # character id -> {"path", "media_type", "timestamp_seconds"}
     counts: Mapping[str, int]             # character id -> number of files
     examples: Mapping[str, int]           # own character id -> usable examples (distinct descriptions)
+    scenes: frozenset = frozenset()       # registry keys of the pictures that are empty scenes and show no character
+    unknown: tuple = ()                   # (feature key, path) of the drawings whose copies show no character
 
 
-EMPTY_VIEW = CharacterView(_EMPTY, _EMPTY, _EMPTY, _EMPTY, _EMPTY, _EMPTY)
+EMPTY_VIEW = CharacterView(_EMPTY, _EMPTY, _EMPTY, _EMPTY, _EMPTY, _EMPTY, frozenset(), ())
 
 
 class _OwnState:
@@ -174,7 +176,8 @@ class CharacterIndex:
         self._current: Optional[_Published] = None
         self._records: Optional[CollectionRecords] = None
         self._counts = None                   # (key, (total, done, failed))
-        self._listed = {}                     # feature key -> (signature, {column: score}, empty scene?) for this head
+        self._listed = {}                     # feature key -> (signature, {column: score}, kind) for this head; the kind
+                                              # is PhotoCheck.kinds (0 without a PhotoCheck)
         self._own = {}                        # character id -> _OwnState
         self.builds = 0                       # views built (tests)
         self.last_loaded = 0                  # descriptions the last build loaded (tests)
@@ -336,7 +339,7 @@ class CharacterIndex:
                     scores[character_id] = (OWN_CUTOFF, OWN_SINGLE_FRAME_CUTOFF, kept)
 
         auto = {cid: self._auto_files(records, found, cutoff, single) for cid, (cutoff, single, found) in scores.items()}
-        return self._assemble(records, snapshot, auto, {cid: len(slot[0]) for cid, slot in plan.items()})
+        return self._assemble(records, snapshot, auto, {cid: len(slot[0]) for cid, slot in plan.items()}, present)
 
     def _own_plan(self, records, snapshot, signatures) -> dict:
         """{own character id: (examples, removals)}, each {feature key: signature}: the descriptions of the files the
@@ -412,9 +415,15 @@ class CharacterIndex:
     def _empty_scenes(self, matrix) -> np.ndarray:
         return np.zeros(len(matrix), dtype=bool) if self._photos is None else self._photos.empty_scenes(matrix)
 
-    def _is_empty_scene(self, fkey) -> bool:
+    def _kinds(self, matrix) -> np.ndarray:
+        return np.zeros(len(matrix), dtype=np.uint8) if self._photos is None else self._photos.kinds(matrix)
+
+    def _kind_of(self, fkey) -> int:
         entry = self._listed.get(fkey)
-        return entry is not None and entry[2]
+        return entry[2] if entry is not None else 0
+
+    def _is_empty_scene(self, fkey) -> bool:
+        return bool(self._kind_of(fkey) & character_photos.EMPTY_SCENE)
 
     def _score(self, present):
         """Loads the descriptions that the listed tags or an own classifier have not scored yet, once, and scores them."""
@@ -435,8 +444,9 @@ class CharacterIndex:
             rows = [i for i, k in enumerate(keys) if k in listed_set]
             if rows:
                 wanted_rows = matrix if len(rows) == len(keys) else matrix[rows]
-                for row, found, empty in zip(rows, self.head.tags(wanted_rows), self._empty_scenes(wanted_rows).tolist()):
-                    self._listed[keys[row]] = (present[keys[row]], found if found and not empty else _NO_TAGS, empty)
+                for row, found, kind in zip(rows, self.head.tags(wanted_rows), self._kinds(wanted_rows).tolist()):
+                    empty = kind & character_photos.EMPTY_SCENE
+                    self._listed[keys[row]] = (present[keys[row]], found if found and not empty else _NO_TAGS, kind)
             asking = [cid for cid, need in own_need.items() if not need.isdisjoint(keys)]
             if not asking:
                 continue
@@ -474,8 +484,9 @@ class CharacterIndex:
                 found[registry_key] = (max(per_frame.values()), tuple(sorted(per_frame)))
         return found
 
-    def _assemble(self, records, snapshot, auto, example_counts) -> CharacterView:
-        """The auto files with the user's fixes on top (a fix always wins), as a CharacterView."""
+    def _assemble(self, records, snapshot, auto, example_counts, present=_EMPTY) -> CharacterView:
+        """The auto files with the user's fixes on top (a fix always wins), as a CharacterView. `present`: the feature
+        keys whose descriptions exist (the kinds of pictures, hence `scenes` and `unknown`, come from those)."""
         valid = set(self.head.ids) | set(snapshot.own)
         manual = {}   # character id -> {registry key: (frame_ms, at)}
         removed = {}  # character id -> {registry key}
@@ -497,6 +508,7 @@ class CharacterIndex:
                     removed.setdefault(character_id, set()).update(registry_keys)
 
         files_of, per_file, frames_of, previews = {}, {}, {}, {}
+        chosen = {}  # character id -> (its automatic files, the files added by hand): what the preview is chosen from
         for character_id in set(auto) | set(manual):
             mine = dict(auto.get(character_id, _EMPTY))
             for registry_key in removed.get(character_id, ()):
@@ -525,12 +537,17 @@ class CharacterIndex:
                     video = records.videos[registry_key]
                     frames_of.setdefault(registry_key, {})[character_id] = frozenset(
                         video.frames[p].record_id for p in positions)
-            previews[character_id] = self._preview(records, mine, by_hand)
+            chosen[character_id] = (mine, by_hand)
+
+        # Needs the finished lists: a file that shows only this character comes before one that shows others too
+        for character_id, (mine, by_hand) in chosen.items():
+            previews[character_id] = self._preview(records, mine, by_hand, per_file)
 
         characters_of = {}
         for registry_key, found in per_file.items():
             found.sort(key=lambda t: (-t[0], t[1]))
             characters_of[registry_key] = tuple((cid, source) for _, cid, source in found)
+        scenes, unknown = self._kinds_of_pictures(records, present, characters_of)
         return CharacterView(
             MappingProxyType(files_of),
             MappingProxyType(characters_of),
@@ -538,14 +555,40 @@ class CharacterIndex:
             MappingProxyType(previews),
             MappingProxyType({cid: len(files) for cid, files in files_of.items()}),
             MappingProxyType(dict(example_counts)),
+            scenes,
+            unknown,
         )
 
-    @staticmethod
-    def _preview(records, mine, by_hand) -> dict:
-        """The best-scoring file of a character (a picture before a video); for hand-added ones the first."""
+    def _kinds_of_pictures(self, records, present, characters_of) -> tuple:
+        """(scenes, unknown) of a CharacterView: the pictures that are empty scenes and show no character, and the
+        drawings of somebody whose copies show no character (one entry per description, in the order of
+        records.copies). Videos are in neither."""
+        empty_scene, character = character_photos.EMPTY_SCENE, character_photos.CHARACTER
+        scenes, unknown = set(), []
+        for fkey, registry_keys in records.copies.items():
+            kind = self._kind_of(fkey) if fkey in present else 0
+            if not kind & (empty_scene | character):
+                continue
+            free = [k for k in registry_keys if k not in characters_of]
+            if kind & empty_scene:
+                scenes.update(free)
+            elif len(free) == len(registry_keys):
+                unknown.append((fkey, records.pictures[registry_keys[0]][0]))
+        return frozenset(scenes), tuple(unknown)
+
+    def _shows_somebody(self, records, registry_key) -> bool:
+        picture = records.pictures.get(registry_key)
+        return picture is not None and bool(self._kind_of(picture[1]) & character_photos.CHARACTER)
+
+    def _preview(self, records, mine, by_hand, per_file) -> dict:
+        """The best file of a character: a picture before a video, one that shows only this character before one that
+        shows others too, a drawing of somebody before a landscape with a small figure in it, then the best score; for
+        hand-added ones (none found by itself) the first, alone first."""
         best = None
         for registry_key, (score, positions) in mine.items():
-            rank = (positions is not None, -score, registry_key)  # a picture (False) sorts before a video
+            # False sorts first
+            rank = (positions is not None, len(per_file[registry_key]) > 1,
+                    not self._shows_somebody(records, registry_key), -score, registry_key)
             if best is None or rank < best[0]:
                 best = (rank, registry_key, positions)
         if best is not None:
@@ -554,7 +597,9 @@ class CharacterIndex:
                 return {"path": records.pictures[registry_key][0], "media_type": "image", "timestamp_seconds": None}
             video = records.videos[registry_key]
             return {"path": video.path, "media_type": "video", "timestamp_seconds": video.frames[positions[0]].seconds}
-        registry_key, (frame_ms, _) = min(by_hand.items(), key=lambda item: (item[1][1], item[0]))
+        registry_key, (frame_ms, _) = min(
+            by_hand.items(), key=lambda item: (len(per_file[item[0]]) > 1, not self._shows_somebody(records, item[0]),
+                                               item[1][1], item[0]))
         video = records.videos.get(registry_key)
         if video is None:
             return {"path": records.pictures[registry_key][0], "media_type": "image", "timestamp_seconds": None}

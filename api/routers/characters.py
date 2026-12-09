@@ -13,7 +13,7 @@ import threading
 import time
 from typing import Annotated, Literal, Optional
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Body, Depends, Path, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
@@ -35,6 +35,9 @@ CharacterIdPath = Annotated[str, Path(pattern=CHARACTER_ID_PATTERN, max_length=4
 _Text = Annotated[str, StringConstraints(max_length=1000)]  # the store trims and limits names; this stops huge bodies
 _NewName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_NAME_LENGTH)]
 _Series = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_NAME_LENGTH)]
+_PicturePath = Annotated[str, StringConstraints(min_length=1, max_length=5000)]
+GroupIdPath = Annotated[str, Path(max_length=64)]   # a text that is no group id is a group that is not there
+MAX_MARKED = 2000                                    # pictures named or hidden by one request
 
 
 # ---------------------------------------------------------------- errors
@@ -197,6 +200,27 @@ class NamesRequest(BaseModel):
     names: list[_Text] = Field(max_length=200)
 
 
+class MarkRequest(BaseModel):
+    paths: list[_PicturePath] = Field(min_length=1, max_length=MAX_MARKED)
+    character_id: Optional[str] = Field(None, pattern=CHARACTER_ID_PATTERN, max_length=40)
+    name: Optional[_NewName] = None
+    series: _Series = ""
+
+    @model_validator(mode="after")
+    def _one_of_the_two(self):
+        if (self.character_id is None) == (self.name is None):
+            raise ValueError("give either character_id or name")
+        return self
+
+
+class HideRequest(BaseModel):
+    paths: list[_PicturePath] = Field(min_length=1, max_length=MAX_MARKED)
+
+
+class UnhideRequest(BaseModel):
+    paths: Optional[list[_PicturePath]] = Field(None, min_length=1, max_length=MAX_MARKED)  # None: every one
+
+
 # ---------------------------------------------------------------- status, switch, download, remove, tagging
 
 @router.get("/characters/status")
@@ -295,6 +319,46 @@ def suggest(q: str = Query(""), limit: int = Query(8, ge=1, le=20), all: int = Q
         return {"suggestions": []}
 
 
+def _collection():
+    """The collection the Characters window reads or writes. None while the feature is off or its files are not there:
+    the service then answers the empty form (or refuses with not_ready) and no collection is made for it."""
+    indexer = app_state.indexer
+    return indexer._search_collection() if indexer.characters.ready else None
+
+
+@router.get("/characters/list")
+@_answers()
+def list_characters():
+    """Every character with its pictures and the series, for the Characters window (viewers too)."""
+    indexer = app_state.indexer
+    return indexer.characters.listing(_collection(), reuse_stale=indexer.is_indexing)
+
+
+# The Unrecognized routes come before the ones with a character id in the path
+@router.get("/characters/unknown")
+@_answers()
+def get_unknown():
+    indexer = app_state.indexer
+    return indexer.characters.unknown(_collection(), reuse_stale=indexer.is_indexing)
+
+
+@router.get("/characters/unknown/hidden")
+@_answers()
+def get_hidden():
+    """The pictures the user hid from Unrecognized, in groups, to show them again."""
+    return app_state.indexer.characters.hidden_groups(_collection())
+
+
+@router.get("/characters/unknown/{group_id}")
+@_answers()
+def get_unknown_group(group_id: GroupIdPath):
+    indexer = app_state.indexer
+    try:
+        return indexer.characters.unknown_group(_collection(), group_id, reuse_stale=indexer.is_indexing)
+    except KeyError:
+        return _failure(404, "That group is not there any more.", "not_found")
+
+
 # ---------------------------------------------------------------- writing (owner only; blocked on a replica)
 
 @router.post("/characters/fix", dependencies=[Depends(require_writable)])
@@ -340,3 +404,24 @@ def delete_own(character_id: CharacterIdPath):
 def set_names(character_id: CharacterIdPath, req: NamesRequest):
     app_state.indexer.characters.set_names(character_id, req.names)
     return {"ok": True}
+
+
+@router.post("/characters/mark", dependencies=[Depends(require_writable)])
+@_answers(bad_value_status=404)
+def mark(req: MarkRequest):
+    """Names pictures (the ones of a group of Unrecognized) as one character: an existing one or a new one."""
+    return app_state.indexer.characters.mark(_collection(), req.paths, character_id=req.character_id, name=req.name,
+                                             series=req.series)
+
+
+@router.post("/characters/hide", dependencies=[Depends(require_writable)])
+@_answers()
+def hide(req: HideRequest):
+    return app_state.indexer.characters.hide(_collection(), req.paths)
+
+
+@router.post("/characters/unhide", dependencies=[Depends(require_writable)])
+@_answers()
+def unhide(req: Optional[UnhideRequest] = Body(None)):
+    """Shows the hidden pictures again: the ones named, or all of them without a body."""
+    return app_state.indexer.characters.unhide(_collection(), None if req is None else req.paths)

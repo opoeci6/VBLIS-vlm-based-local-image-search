@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 // server's own text), else a general one. `t` is the translate function of the settings namespace.
 export const failureText = (t, failure) => {
   switch (failure?.code) {
-    case 'duplicate_name': return t('animeCharacters.errors.duplicateName');
     case 'not_ready': return t('animeCharacters.errors.notReady');
     case 'unavailable': return t('animeCharacters.errors.unavailable');
     default: return failure?.message || t('animeCharacters.errors.generic');

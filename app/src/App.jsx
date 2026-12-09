@@ -33,6 +33,7 @@ import { SearchResultsGrid } from './components/search/SearchResultsGrid';
 import { TerminalResultsModal } from './components/search/TerminalResultsModal';
 import { FolderContentsModal } from './components/folders/FolderContentsModal';
 import { SettingsModal } from './components/settings/SettingsModal';
+import { CharactersWindow } from './components/characters/window/CharactersWindow';
 import { FolderPickerModal } from './components/folders/FolderPickerModal';
 import { HttpWarningBanner } from './components/status/HttpWarningBanner';
 import { apiFetch } from './utils/api';
@@ -107,7 +108,9 @@ function App() {
     characters,
     addCharacter,
     removeCharacter,
+    toggleCharacter,
     clearCharacters,
+    syncCharacters,
     detailsFilterActive,
     missingDetails,
     readDetailsNow
@@ -233,6 +236,31 @@ function App() {
     clearCharacters();
     searchWith('', addCharacter(character).filters);
   }, [clearCharacters, addCharacter, searchWith, scrollResultsToTop]);
+  // The Characters window: null while it is closed, else where it was opened from ('filters' or 'settings'). Settings
+  // stays open under it; the Filters panel makes room and comes back when the window is closed.
+  const [charactersWindow, setCharactersWindow] = useState(null);
+  const { open: openFilters, close: closeFilters } = searchFilters;
+  const openCharactersFromFilters = useCallback(() => {
+    closeFilters();
+    setCharactersWindow('filters');
+  }, [closeFilters]);
+  const openCharactersFromSettings = useCallback(() => setCharactersWindow('settings'), []);
+  const closeCharactersWindow = useCallback(() => {
+    if (charactersWindow === 'filters') openFilters();
+    setCharactersWindow(null);
+  }, [charactersWindow, openFilters]);
+  // "Show pictures" in the window: the search box's words (the library without any) within the chosen characters.
+  const showChosenCharacters = () => {
+    setCharactersWindow(null);
+    setShowSettings(false);
+    setExactNotice(null);
+    scrollResultsToTop();
+    searchWith(query, requestFilters);
+  };
+  // Finding characters was turned off while the window was open
+  useEffect(() => {
+    if (!charactersReady) setCharactersWindow(null);
+  }, [charactersReady]);
   const handleSearchSubmit = (event) => {
     setExactNotice(null);
     return handleSearch(event);
@@ -480,6 +508,18 @@ function App() {
         handleRebuildVideoThumbnails={handleRebuildVideoThumbnails}
         isTriggeringRebuildThumbnails={isTriggeringRebuildThumbnails}
         setToast={setToast}
+        onOpenCharacters={openCharactersFromSettings}
+      />
+
+      <CharactersWindow
+        isOpen={charactersWindow !== null && charactersReady}
+        onClose={closeCharactersWindow}
+        selected={characters}
+        onToggle={toggleCharacter}
+        onClear={clearCharacters}
+        onShow={showChosenCharacters}
+        onLoaded={syncCharacters}
+        setToast={setToast}
       />
 
       {showFolderPicker && !readOnly && (
@@ -496,7 +536,7 @@ function App() {
       <HttpWarningBanner />
 
       {/* Search filters panel (floats under the header) */}
-      <SearchFiltersPanel filters={searchFilters} indexedFolders={indexedFolders} />
+      <SearchFiltersPanel filters={searchFilters} indexedFolders={indexedFolders} onChooseCharacters={openCharactersFromFilters} />
 
       {/* Global Status Bar */}
       <IndexingStatusBar status={status} queue={queue} setToast={setToast} openSettings={openSettings} isCancellingIndexing={isCancellingIndexing} handleCancelIndexing={handleCancelIndexing} />

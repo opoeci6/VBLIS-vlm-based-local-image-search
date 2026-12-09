@@ -277,8 +277,6 @@
     "unavailable": "此版本暂不可用。",
     "loading": "正在读取状态……",
     "loadFailed": "无法读取此功能的状态。",
-    "save": "保存",
-    "readOnlyEmpty": "这里没有内容。此媒体库是只读副本。",
     "brokenFiles": "已下载的文件无法使用。请在下方将其删除，然后重新启用以再次下载。",
     "confirmEnable": {
       "withSize": "要启用吗？VBLIS 会先下载 {{size}}，然后在后台查看你的图片。图片不会上传到任何地方。",
@@ -319,34 +317,6 @@
       "unavailable": "目前无法打开或保存你的角色。",
       "other": "保存的角色出现了问题。"
     },
-    "own": {
-      "title": "你的角色",
-      "empty": "你还没有创建角色。创建方法：全屏打开一张图片，然后选择“添加角色”。",
-      "pictures_other": "{{formatted}} 张图片",
-      "needMore": "已有 {{examples}} / {{needed}} 个示例：再添加 {{missing}} 个，VBLIS 才能找出其他图片。",
-      "rename": "重命名 {{name}}",
-      "delete": "删除 {{name}}",
-      "nameLabel": "名称",
-      "seriesLabel": "系列（可选）",
-      "deleteConfirm": "要删除“{{name}}”吗？图片本身不会被删除。",
-      "deleteYes": "删除"
-    },
-    "names": {
-      "title": "你给角色起的名字",
-      "intro": "给角色起一个别名，比如昵称。之后用这个名字也能找到它的图片。",
-      "empty": "你还没有添加名字。",
-      "add": "添加名字",
-      "pickPlaceholder": "查找角色",
-      "edit": "编辑 {{name}} 的名字",
-      "remove": "移除 {{name}} 的名字",
-      "removeConfirm": "要移除你给 {{name}} 起的名字吗？",
-      "removeYes": "移除",
-      "editorTitle": "{{name}} 的名字",
-      "inputLabel": "新名字",
-      "addOne": "添加",
-      "removeOne": "移除名字 {{name}}",
-      "limit": "每个角色最多可以有 {{max}} 个名字。"
-    },
     "files": {
       "remove": "删除已下载的文件",
       "hint": "它们占用 {{size}}。你创建的角色、起的名字和做的修正都会保留，以后可以重新下载这些文件。",
@@ -355,7 +325,6 @@
       "confirmYes": "删除文件"
     },
     "errors": {
-      "duplicateName": "你已经有同名的角色了。",
       "notReady": "角色文件尚未就绪。",
       "unavailable": "目前无法保存你的角色。",
       "generic": "操作未成功。请重试。"

@@ -33,8 +33,8 @@ const postJson = async (route, body) => {
 
 /**
  * The anime characters of the picture in the full-size view, with the owner's buttons to correct them. Renders
- * nothing while finding characters is off, for an item that is not an indexed result, and for a viewer when
- * there is nothing to see. `characters` is the list to show; `onChanged(path, list)` is called with the file's
+ * nothing while finding characters is off, for an item that is not an indexed result, and when there is nothing to
+ * see for a viewer or in a photo of a place or a thing (`item.no_character`). `characters` is the list to show; `onChanged(path, list)` is called with the file's
  * new list after every answer, for the path the request was made for (not the one on screen by then).
  */
 export const LightboxCharacters = ({ item, characters, onChanged, onShowCharacter, setToast, uiTheme }) => {
@@ -115,7 +115,7 @@ export const LightboxCharacters = ({ item, characters, onChanged, onShowCharacte
   if (!ready || !item || item.isBrowsing || recordId === undefined || recordId === null) return null;
   const list = Array.isArray(characters) ? characters : NO_CHARACTERS;
   const canEdit = isOwner && !readOnly;
-  if (!canEdit && list.length === 0) return null;
+  if (list.length === 0 && (!canEdit || item.no_character === true)) return null;
 
   const base = { record_id: recordId, path };
   const pendingIds = [...busy]

@@ -84,11 +84,6 @@
     "unavailable": "地点不可用"
   },
   "character": {
-    "yours": "我的角色",
-    "other": "其他",
-    "find": "在列表中查找",
-    "noMatch": "没有匹配的角色。",
-    "none": "你的图片里还没有找到角色。",
     "limit": "最多可选 {{max}} 个角色。"
   },
   "format": {

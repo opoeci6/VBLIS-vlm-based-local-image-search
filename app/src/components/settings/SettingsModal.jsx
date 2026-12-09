@@ -40,7 +40,7 @@ const SectionWrapper = ({ children }) => (
   <div className="py-6 first:pt-0 last:pb-0 empty:hidden">{children}</div>
 );
 
-export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiTheme, gpuSettings, status, isSwitchingGpu, handleToggleGpu, handleUpdatePerformanceSettings, models, pendingModel, handleUnloadModel, isUnloadingModel, handleModelSwitch, isSwitchingModel, setPendingModel, handleDownloadModel, handleCancelDownload, showConfirmDeleteModel, setShowConfirmDeleteModel, deleteIndexWithModel, setDeleteIndexWithModel, handleDeleteModel, isDeletingModel, minScore, setMinScore, minSimilarity, setMinSimilarity, maxResults, setMaxResults, resetSearchTuning, showConfirmClear, setShowConfirmClear, handleClearCache, isClearing, cacheStats, showConfirmClearThumbnails, setShowConfirmClearThumbnails, handleClearThumbnailCache, isClearingThumbnails, handleRebuildVideoThumbnails, isTriggeringRebuildThumbnails, setToast, openRequest }) => {
+export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiTheme, gpuSettings, status, isSwitchingGpu, handleToggleGpu, handleUpdatePerformanceSettings, models, pendingModel, handleUnloadModel, isUnloadingModel, handleModelSwitch, isSwitchingModel, setPendingModel, handleDownloadModel, handleCancelDownload, showConfirmDeleteModel, setShowConfirmDeleteModel, deleteIndexWithModel, setDeleteIndexWithModel, handleDeleteModel, isDeletingModel, minScore, setMinScore, minSimilarity, setMinSimilarity, maxResults, setMaxResults, resetSearchTuning, showConfirmClear, setShowConfirmClear, handleClearCache, isClearing, cacheStats, showConfirmClearThumbnails, setShowConfirmClearThumbnails, handleClearThumbnailCache, isClearingThumbnails, handleRebuildVideoThumbnails, isTriggeringRebuildThumbnails, setToast, openRequest, onOpenCharacters }) => {
   const { t } = useTranslation('settings');
   // A viewer only gets the groups that are about their own browser: appearance, search and their account.
   const { isOwner, mode } = useSession();
@@ -179,8 +179,8 @@ export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiThe
           </SectionWrapper>,
           // The AI engine of the packaged Windows app (nothing, and so an empty hidden wrapper, elsewhere)
           <SectionWrapper key="runtime"><RuntimeSection /></SectionWrapper>,
-          // Finding pictures by anime character: turned on here, with its download, progress and the user's own lists
-          <SectionWrapper key="anime-characters"><AnimeCharactersSection uiTheme={uiTheme} /></SectionWrapper>,
+          // Finding pictures by anime character: turned on here, with its download and progress
+          <SectionWrapper key="anime-characters"><AnimeCharactersSection uiTheme={uiTheme} onOpenCharacters={onOpenCharacters} /></SectionWrapper>,
           <SectionWrapper key="models">
             <ModelManagementSection
               models={models}

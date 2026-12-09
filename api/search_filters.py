@@ -239,7 +239,7 @@ def empty_filter_options(registry_available: bool, places_available: bool = Fals
         "registry_available": registry_available,
         "duplicates": {"exact": 0, "visual": None},
         "places_available": places_available, "with_gps": 0, "places": [],
-        "characters_available": False, "characters": [],
+        "characters_available": False, "character_count": 0,
     }
 
 
@@ -329,7 +329,7 @@ def filter_options(scan: Mapping, snapshot, selected_roots, registry_available: 
         "places_available": place_ids is not None,
         "with_gps": with_gps,
         "places": resolver.tree(place_counts) if place_ids is not None else [],
-        # The Character filter's groups are added by the indexer (character_index), not counted here
+        # What the Character filter needs is added by the indexer (characters.py), not counted here
         "characters_available": False,
-        "characters": [],
+        "character_count": 0,
     }

@@ -140,6 +140,14 @@ describe('the character line: who sees what', () => {
     expect(names()).toEqual(['Add character']);
   });
 
+  it('shows nothing on a photo of a place or a thing, unless it has a character', () => {
+    const { unmount } = open({ items: [{ ...C, no_character: true }, B] });
+    expect(group()).toBeNull();
+    unmount();
+    open({ items: [{ ...A, no_character: true }, B] });
+    expect(names()).toEqual(['Midori', 'Mine', 'Add character']);
+  });
+
   it('shows a viewer the characters but no buttons to change them', () => {
     open({ owner: false });
     expect(names()).toEqual(['Midori', 'Mine']);
@@ -471,7 +479,7 @@ describe('errors', () => {
   it.each([
     ['duplicate_name', 'You already have a character with that name.'],
     ['not_ready', "Finding characters isn't ready yet. Try again in a moment."],
-    ['unavailable', "Finding characters isn't available in this version yet."],
+    ['unavailable', "Your characters can't be saved right now. Try again in a moment."],
     ['other_code', "Couldn't change the characters. Try again."],
   ])('has one sentence for a 409 %s', async (code, message) => {
     failWith(409, { detail: 'x', code });

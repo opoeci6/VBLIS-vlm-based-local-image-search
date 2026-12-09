@@ -17,6 +17,8 @@ from character_head import FEATURE_DIM
 
 PERSON_FLOOR = 0.7
 SCENE_FLOOR = 0.5
+EMPTY_SCENE = 1   # the bits of PhotoCheck.kinds
+CHARACTER = 2
 
 
 def _logit(score: float) -> float:
@@ -29,16 +31,26 @@ class PhotoCheck:
         self._person = np.asarray(person, dtype=np.float32)
         self._scene = np.asarray(scene, dtype=np.float32)
 
-    def empty_scenes(self, features) -> np.ndarray:
-        """[N] bool for [N,768] descriptions: True for a photo or a landscape without a person. A description that is
-        not usable (NaN, infinite, all zero) is False."""
+    def kinds(self, features) -> np.ndarray:
+        """[N] uint8 for [N,768] descriptions: bit EMPTY_SCENE for a photo or a landscape without a person, bit CHARACTER
+        for a person that is not in a photo or a landscape (a drawing of somebody). A description that is not usable
+        (NaN, infinite, all zero) is 0."""
         rows = np.asarray(features, dtype=np.float32)
         usable = np.isfinite(rows).all(axis=1) & rows.any(axis=1)
         if not usable.all():
             rows = np.where(usable[:, None], rows, 0.0).astype(np.float32, copy=False)
         person = (rows @ self._person[:, :FEATURE_DIM].T + self._person[:, FEATURE_DIM]).max(axis=1)
         scene = (rows @ self._scene[:, :FEATURE_DIM].T + self._scene[:, FEATURE_DIM]).max(axis=1)
-        return usable & (person < _logit(PERSON_FLOOR)) & (scene >= _logit(SCENE_FLOOR))
+        person, scene = person >= _logit(PERSON_FLOOR), scene >= _logit(SCENE_FLOOR)
+        out = np.zeros(len(rows), dtype=np.uint8)
+        out[usable & ~person & scene] = EMPTY_SCENE
+        out[usable & person & ~scene] = CHARACTER
+        return out
+
+    def empty_scenes(self, features) -> np.ndarray:
+        """[N] bool for [N,768] descriptions: True for a photo or a landscape without a person. A description that is
+        not usable (NaN, infinite, all zero) is False."""
+        return (self.kinds(features) & EMPTY_SCENE) != 0
 
 
 def check_for(sha: str):

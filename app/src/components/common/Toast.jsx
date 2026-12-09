@@ -2,6 +2,7 @@ import { CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../../utils/cn';
 
+// `toast`: { message, type, action? }. An action ({ label, onClick }) is a button before the x; using it closes the toast.
 export const Toast = ({ toast, onClose }) => {
   const { t } = useTranslation();
   return (
@@ -23,6 +24,18 @@ export const Toast = ({ toast, onClose }) => {
         <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0" />
       )}
       <span className="text-sm font-semibold flex-1 min-w-0 break-words">{toast.message}</span>
+      {toast.action && (
+        <button
+          type="button"
+          onClick={() => {
+            toast.action.onClick();
+            onClose();
+          }}
+          className="-my-2 min-h-10 flex-shrink-0 rounded-lg px-3 text-sm font-bold underline-offset-2 hover:underline sm:my-0 sm:min-h-0 sm:py-1"
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button onClick={() => onClose()} aria-label={t('common:close')} className={cn(
         "sm:ml-2 -my-2 -mr-2 sm:my-0 sm:mr-0 flex h-10 w-10 sm:h-auto sm:w-auto items-center justify-center transition-colors flex-shrink-0 sm:p-1 rounded-lg hover:bg-white/10",
         toast.type === 'success'

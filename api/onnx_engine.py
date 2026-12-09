@@ -28,6 +28,7 @@ from PIL import Image
 
 import dml_probe
 import dxgi_adapters
+import fixed_prep
 import naflex_prep
 import paths
 from engine_types import PreparedImage, TextQuery, ImageQuery  # noqa: F401 (re-exported)
@@ -610,8 +611,8 @@ class OnnxModelManager:
     def prepare_image(self, image: Image.Image) -> PreparedImage:
         """Run the (CPU-only) processor for one image. Thread-safe: safe to call from worker threads.
 
-        For naflex models the image is first resized with PIL to the exact size the processor would pick itself
-        (the same pre-resize as the PyTorch engine). PIL's resize releases the GIL and the processor's own resize
+        The image is first resized with PIL to the exact size the processor would pick itself (naflex_prep, fixed_prep;
+        the same pre-resize as the PyTorch engine). PIL's resize releases the GIL and the processor's own resize
         becomes a plain same-size copy, so the resulting arrays are identical but much cheaper to produce."""
         # Atomic capture of model id, model and processor
         with self._lock:
@@ -636,7 +637,8 @@ class OnnxModelManager:
                 if _spatial_shape(inputs) != expected_shape:
                     inputs = processor(images=[rgb], return_tensors="np")
             else:
-                inputs = processor(images=[rgb], return_tensors="np")
+                resized = fixed_prep.exact_fixed_resize(processor, rgb)
+                inputs = processor(images=[rgb if resized is None else resized], return_tensors="np")
             return PreparedImage(model_id, self._vision_inputs(model, inputs))
         finally:
             # Only close intermediates created here, never the caller's image

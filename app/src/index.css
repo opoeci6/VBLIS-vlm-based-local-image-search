@@ -454,3 +454,15 @@ body:has(.app-overlay) .terminal-progress-fill {
 .terminal-theme .char-option[aria-selected="true"] svg {
   stroke: var(--terminal-background) !important;
 }
+
+/* The highlighted row of a SelectMenu or SuggestInput list: inverted, like a pressed terminal button. */
+.terminal-theme .select-option[data-active="true"],
+.terminal-theme .select-option[data-active="true"] * {
+  background-color: var(--terminal-foreground) !important;
+  color: var(--terminal-background) !important;
+  -webkit-text-fill-color: var(--terminal-background) !important;
+}
+
+.terminal-theme .select-option[data-active="true"] svg {
+  stroke: var(--terminal-background) !important;
+}

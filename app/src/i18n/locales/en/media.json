@@ -37,7 +37,7 @@
     "looksForMore": "VBLIS now looks for more pictures of {{name}}.",
     "errorDuplicateName": "You already have a character with that name.",
     "errorNotReady": "Finding characters isn't ready yet. Try again in a moment.",
-    "errorUnavailable": "Finding characters isn't available in this version yet.",
+    "errorUnavailable": "Your characters can't be saved right now. Try again in a moment.",
     "errorGeneric": "Couldn't change the characters. Try again."
   },
   "originals": {

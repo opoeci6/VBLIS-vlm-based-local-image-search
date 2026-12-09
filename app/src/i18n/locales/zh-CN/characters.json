@@ -1,0 +1,143 @@
+{
+  "window": {
+    "title": "角色"
+  },
+  "nav": {
+    "label": "要显示的角色",
+    "menuLabel": "作品",
+    "all": "全部",
+    "own": "你的角色",
+    "unknown": "未识别",
+    "series": "作品",
+    "searching": "搜索结果"
+  },
+  "toolbar": {
+    "search": "查找角色或作品",
+    "clearSearch": "清除搜索",
+    "sort": "排序",
+    "view": "显示方式"
+  },
+  "sort": {
+    "most": "图片最多",
+    "fewest": "图片最少",
+    "az": "名称 A 到 Z",
+    "za": "名称 Z 到 A"
+  },
+  "view": {
+    "grid": "网格",
+    "list": "列表"
+  },
+  "sections": {
+    "found": "VBLIS 识别的",
+    "noSeries": "无作品"
+  },
+  "count": {
+    "pictures_other": "{{formatted}} 张图片",
+    "groups_other": "{{formatted}} 组"
+  },
+  "card": {
+    "details": "详情",
+    "detailsOf": "{{name}} 的详情",
+    "yours": "你的"
+  },
+  "list": {
+    "loading": "正在加载角色",
+    "failed": "无法加载角色。",
+    "refreshFailed": "无法刷新角色列表。",
+    "unavailable": "角色查找尚未就绪，请稍后再试。"
+  },
+  "empty": {
+    "all": "VBLIS 还没有在你的图片中找到角色。",
+    "own": "你还没有角色。",
+    "ownHint": "要添加角色，请在图片上选择“添加角色”，或在“未识别”中为一组图片命名。",
+    "search": "没有名为“{{text}}”的角色。"
+  },
+  "footer": {
+    "chosen": "已选的角色",
+    "remove": "移除 {{name}}",
+    "together": "同时出现在一张图片中",
+    "limit": "最多可选 {{max}} 个角色。",
+    "clear": "清除",
+    "show": "显示图片"
+  },
+  "details": {
+    "back": "返回",
+    "edit": "编辑",
+    "addToSearch": "加入搜索",
+    "removeFromSearch": "从搜索中移除",
+    "otherNames": "其他名称",
+    "noOtherNames": "没有其他名称",
+    "yourNames": "你给这个角色起的名字",
+    "yourNamesHint": "按回车键添加名字。你可以用其中任何一个名字搜索。",
+    "noYourNames": "暂无",
+    "nameLabel": "名称",
+    "seriesLabel": "作品（可选）",
+    "seriesHint": "同一作品的角色会列在一起。",
+    "seriesPlaceholder": "无",
+    "newSeries": "新作品“{{name}}”",
+    "save": "保存",
+    "delete": "删除角色",
+    "deleteConfirm": "删除“{{name}}”？你的图片会保留，只会去掉图片上的这个名字。",
+    "deleteYes": "删除",
+    "needMore": "已有 {{current}}/{{needed}} 张图片，再添加 {{missing}} 张，VBLIS 就能找到其他图片。",
+    "taught_other": "VBLIS 已学习 {{formatted}} 张图片。"
+  },
+  "names": {
+    "add": "添加",
+    "remove": "移除 {{name}}",
+    "limit": "最多可添加 {{max}} 个名字。"
+  },
+  "errors": {
+    "duplicateName": "已有同名的角色。",
+    "notReady": "角色查找尚未就绪，请稍后再试。",
+    "unavailable": "暂时无法保存你的角色，请稍后再试。",
+    "notFound": "找不到这些图片，它们可能已经变化。",
+    "generic": "无法完成更改，请重试。"
+  },
+  "unknown": {
+    "loading": "正在查找可分组的图片",
+    "failed": "无法加载未识别的图片。",
+    "empty": "目前没有可命名的图片组。VBLIS 找到更多无法命名的角色图片时，会显示在这里。",
+    "intro": "这些图片里有 VBLIS 叫不出名字的角色。它把看起来相似的放在了一起：{{pictures}}，共 {{groups}}。为一组命名后，VBLIS 会找到该角色的更多图片。",
+    "hidden_other": "已隐藏 {{formatted}} 张图片。",
+    "name": "命名",
+    "openGroup": "打开这一组（{{pictures}}）",
+    "backToGroups": "返回图片组",
+    "groupTitle_other": "{{formatted}} 张相似的图片",
+    "groupHint": "勾选显示同一角色的图片。最有把握的已经勾选。",
+    "hide": "隐藏这组",
+    "hiddenToast": "已隐藏这组图片",
+    "loadingGroup": "正在加载图片",
+    "failedGroup": "无法加载这组图片。",
+    "picture": "图片 {{number}}",
+    "whoPlaceholder": "这是谁？",
+    "seriesPlaceholder": "作品（可选）",
+    "takeBack": "不选 {{name}}，重新选择",
+    "nameButton_other": "为 {{formatted}} 张图片命名",
+    "nothingTicked": "未勾选图片",
+    "needFive": "有 {{needed}} 张或更多图片时，VBLIS 就能自己找到其余的。",
+    "addedTo_other": "已将 {{formatted}} 张图片添加到 {{name}}",
+    "created": "已添加 {{name}}。VBLIS 开始查找更多 {{name}} 的图片。",
+    "createdNeedMore_other": "已添加 {{name}}。再有 {{count}} 张图片，VBLIS 就能自己找到其余的。",
+    "groupGone": "这组图片已发生变化，下面是现在的图片组。",
+    "seeHidden": "查看已隐藏的图片",
+    "undo": "撤销",
+    "restoredToast": "这组图片已恢复。"
+  },
+  "button": {
+    "choose": "选择角色",
+    "change": "更改",
+    "count_other": "你的图片中有 {{formatted}} 个角色"
+  },
+  "hidden": {
+    "title": "已隐藏的图片",
+    "hint": "你从“未识别”中隐藏的图片，按外观分组。重新显示一组后即可为它命名。",
+    "loading": "正在加载已隐藏的图片",
+    "failed": "无法加载已隐藏的图片。",
+    "empty": "没有已隐藏的图片。",
+    "others": "其他：{{pictures}}",
+    "showAgain": "重新显示",
+    "showAll": "全部重新显示",
+    "shown_other": "{{formatted}} 张图片已回到“未识别”中。"
+  }
+}

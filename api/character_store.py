@@ -52,6 +52,10 @@ _MIGRATIONS = (
         ) WITHOUT ROWID""",
         "CREATE INDEX fixes_by_character ON fixes (character_id)",
     ),
+    (
+        # Pictures the user hid from Unrecognized (the Characters window)
+        "CREATE TABLE hidden (file_key TEXT PRIMARY KEY, at REAL NOT NULL) WITHOUT ROWID",
+    ),
 )
 
 
@@ -111,6 +115,7 @@ class StoreSnapshot(NamedTuple):
     own: Mapping[str, OwnCharacter]
     names: Mapping[str, tuple]  # character id -> the user's extra names, in order
     fixes: Mapping[str, Mapping[str, Fix]]  # file key -> {character id: Fix}
+    hidden: frozenset = frozenset()  # file keys of the pictures hidden from Unrecognized
 
 
 _EMPTY = MappingProxyType({})
@@ -203,6 +208,7 @@ class CharacterStore(SqliteFile):
                     fix_rows = conn.execute(
                         "SELECT file_key, character_id, verdict, frame_ms, path, at FROM fixes"
                     ).fetchall()
+                    hidden_rows = conn.execute("SELECT file_key FROM hidden").fetchall()
                 except sqlite3.Error as e:
                     if self._set_aside_if_broken(e):
                         # What was read before is gone with the file: no old snapshot comes back
@@ -221,6 +227,7 @@ class CharacterStore(SqliteFile):
                 MappingProxyType(own),
                 MappingProxyType({key: tuple(value) for key, value in names.items()}),
                 MappingProxyType({key: MappingProxyType(value) for key, value in fixes.items()}),
+                frozenset(row[0] for row in hidden_rows),
             )
             self._snapshot = snapshot
             return snapshot
@@ -391,6 +398,53 @@ class CharacterStore(SqliteFile):
                          "VALUES (?, ?, ?, ?, ?, ?)", (file_key, character_id, verdict, frame_ms, path, time.time()))
 
         self._write(work)
+
+    def set_fixes(self, rows, character_id, verdict):
+        """set_fix for many files at once, in ONE transaction: all of them or none. rows = [(file_key, path,
+        frame_ms)]; verdict 1 or -1 only. The same checks as set_fix; a bad row, or an own character that does not
+        exist (KeyError), changes nothing."""
+        rows = list(rows)
+        if not _is_character_id(character_id):
+            raise ValueError(f"not a character id: {character_id!r}")
+        if isinstance(verdict, bool) or verdict not in (1, -1):
+            raise ValueError("the verdict must be 1 or -1")
+        for key, path, frame_ms in rows:
+            _check_fix(key, character_id, verdict, frame_ms)
+            if not isinstance(path, str) or len(path) > MAX_KEY_LENGTH:
+                raise ValueError("the path must be text")
+
+        def work(conn):
+            self._require_character(conn, character_id)
+            now = time.time()
+            conn.executemany("INSERT OR REPLACE INTO fixes (file_key, character_id, verdict, frame_ms, path, at) "
+                             "VALUES (?, ?, ?, ?, ?, ?)",
+                             [(key, character_id, verdict, frame_ms, path, now) for key, path, frame_ms in rows])
+
+        self._write(work)
+
+    def hide(self, file_keys):
+        """Hides pictures from Unrecognized (hidden stays hidden). ValueError for something that is no file key;
+        nothing is written then."""
+        file_keys = list(file_keys)
+        for key in file_keys:
+            if not _is_file_key(key):
+                raise ValueError(f"not a file key: {key!r}")
+        now = time.time()
+        self._write(lambda conn: conn.executemany("INSERT OR IGNORE INTO hidden (file_key, at) VALUES (?, ?)",
+                                                  [(key, now) for key in file_keys]))
+
+    def unhide(self, file_keys):
+        """Shows these pictures in Unrecognized again (one that is not hidden is no error). ValueError for something
+        that is no file key; nothing is written then."""
+        file_keys = list(file_keys)
+        for key in file_keys:
+            if not _is_file_key(key):
+                raise ValueError(f"not a file key: {key!r}")
+        self._write(lambda conn: conn.executemany("DELETE FROM hidden WHERE file_key = ?", [(key,) for key in file_keys]))
+
+    def unhide_all(self):
+        """Shows every hidden picture in Unrecognized again."""
+        self._write(lambda conn: conn.execute("DELETE FROM hidden"))
 
     # ------------------------------------------------------------------ import
 

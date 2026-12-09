@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_CHARACTERS, addCharacter, characterName, characterOtherName, isCharacterSelected, removeCharacter, seriesLine,
-  seriesName, toCharacterEntry, toggleCharacter,
+  seriesName, syncCharacters, toCharacterEntry, toggleCharacter,
 } from './characterNames';
 
 const MIDORI = { id: 'd:1', en: 'Midori', zh: '才羽绿', name: null, own: false };
@@ -69,5 +69,12 @@ describe('the selection', () => {
     expect(removeCharacter(one, 'd:2')).toBe(one);
     const full = Array.from({ length: MAX_CHARACTERS }, (_, i) => ({ ...MIDORI, id: `d:${i}` }));
     expect(addCharacter(full, OWN)).toBe(full);
+  });
+
+  it('follows the names of the characters there are, and drops deleted ones of the user', () => {
+    const selected = [MIDORI, OWN, UNTRANSLATED];
+    expect(syncCharacters(selected, [NAMED, { ...OWN, name: 'Atri', count: 3 }])).toEqual([NAMED, { ...OWN, name: 'Atri' }, UNTRANSLATED]);
+    expect(syncCharacters(selected, [MIDORI])).toEqual([MIDORI, UNTRANSLATED]);
+    expect(syncCharacters(selected, [MIDORI, OWN])).toBe(selected);
   });
 });

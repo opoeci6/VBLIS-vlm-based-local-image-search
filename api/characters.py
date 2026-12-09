@@ -7,19 +7,20 @@ no file and imports neither torch nor onnxruntime; the catalogue, the head and t
 Off means off: while `enabled` is False nothing is downloaded, read, tagged, attached or offered, and every read
 method answers as if the feature did not exist. A failure in here must never fail a search, an indexing run or the
 filter panel: the callers catch it, log `[Characters] ...` and go on without characters."""
+import hashlib
 import os
 import threading
 import time
 import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Mapping, NamedTuple, Optional
 
 from character_assets import CharacterAssets
 from character_features import FeatureStore
 from character_head import OWN_MIN_EXAMPLES
+from character_groups import SURE, LookAlikes
 from character_index import CharacterIndex, EMPTY_VIEW, frame_ms_of
-from character_catalog import normalize
 from character_store import CharacterStore, file_key
 from media_registry import MediaRegistry
 
@@ -32,8 +33,8 @@ _ON = ("true", "1", "yes", "on")
 REACH_CACHE_SECONDS = 15.0   # how long the answer "can any pending file be made now" is kept (status is polled every 1.5 s)
 REACH_BUDGET_SECONDS = 1.0   # looking for a file takes longer than this (a slow drive): give up and answer yes
 
-GROUP_OWN = "own"
-GROUP_OTHER = "other"
+GROUP_PREVIEW = 4   # pictures a group shows in the list of Unrecognized
+OTHERS = "others"   # the id of the hidden pictures that are in no group
 
 
 class NotReady(RuntimeError):
@@ -46,6 +47,16 @@ class DuplicateName(ValueError):
 
 def _name_key(name: str) -> str:
     return unicodedata.normalize("NFKC", name).casefold()
+
+
+class _UnknownGroup(NamedTuple):
+    id: str
+    members: tuple   # (feature key, path, sure) of every picture, the most typical first
+
+
+class _UnknownGroups(NamedTuple):
+    summary: dict                      # what GET /characters/unknown answers
+    by_id: Mapping[str, _UnknownGroup]
 
 
 class CharacterService:
@@ -63,7 +74,10 @@ class CharacterService:
         self._tag_runs = 0
         self._tag_idle = threading.Event()
         self._tag_idle.set()
-        self._options_cache = None            # (key, groups)
+        self._listing_cache = None            # (view, bundle, store version, listing)
+        self._groups_lock = threading.Lock()  # one computation of the look-alike groups at a time
+        self._look_alikes = None              # (bundle, LookAlikes)
+        self._groups_cache = None             # (view, bundle, store version, _UnknownGroups)
         self._changed_lock = threading.Lock()
         self._changed = set()               # feature keys a tagging run found changed on disk (memory only)
         self._changed_version = 0             # bumped when that set changes
@@ -111,7 +125,8 @@ class CharacterService:
                 self._features = FeatureStore(self._features_path, bundle.head.sha)
                 self._index = CharacterIndex(self.store, self._features, bundle.head, bundle.negatives)
                 self._parts = bundle
-                self._options_cache = None
+                self._listing_cache = None
+                self._groups_cache = None
                 self._forget_changed()
             return bundle, self._features, self._index
 
@@ -169,7 +184,8 @@ class CharacterService:
             if self._features is not None:
                 self._features.close()
             self._features = self._index = self._parts = None
-            self._options_cache = None
+            self._listing_cache = None
+            self._groups_cache = None
             self._forget_changed()
         for suffix in ("", "-wal", "-shm"):
             try:
@@ -184,7 +200,8 @@ class CharacterService:
         with self._lock:
             if self._index is not None:
                 self._index.reset()
-            self._options_cache = None
+            self._listing_cache = None
+            self._groups_cache = None
             self._forget_changed()
 
     def close(self):
@@ -382,12 +399,15 @@ class CharacterService:
 
     def attach(self, results, collection, reuse_stale=False):
         """Adds result["characters"] (the character, then "source": "auto" or "you") to every result whose file
-        shows any; touches nothing but the result dicts it was given. A search never waits for a view that another
+        shows any, and result["no_character"] = True to every result whose file is a photo or a landscape that shows
+        none; touches nothing but the result dicts it was given. A search never waits for a view that another
         request is building: it gets the last one."""
         got = self._view(collection, reuse_stale, wait=False)
-        if got is None or not got[0].characters_of:
+        if got is None:
             return
         view, bundle = got
+        if not view.characters_of and not view.scenes:
+            return
         snapshot = self.store.snapshot()
         for result in results:
             path = result.get("path") if isinstance(result, dict) else None
@@ -396,64 +416,89 @@ class CharacterService:
             characters = self._characters_of(view, path, snapshot, bundle.catalog)
             if characters:
                 result["characters"] = characters
+            elif view.scenes and MediaRegistry.key_for(path) in view.scenes:
+                result["no_character"] = True
 
     def options(self, collection, reuse_stale=False) -> dict:
-        """{"characters_available", "characters"}: the groups of the Character filter (see the build spec)."""
+        """{"characters_available", "character_count"}: what the Filters panel needs to offer the characters; the
+        count is the number of characters `listing` lists."""
         got = self._view(collection, reuse_stale)
         if got is None:
-            return {"characters_available": False, "characters": []}
+            return {"characters_available": False, "character_count": 0}
         view, bundle = got
-        snapshot = self.store.snapshot()
-        cached = self._options_cache
+        listing = self._listing_of(view, bundle, self.store.snapshot())
+        return {"characters_available": True, "character_count": len(listing["characters"])}
+
+    def listing(self, collection, reuse_stale=False) -> dict:
+        """What GET /characters/list answers: every character with its files (listed ones with at least one) and the
+        user's own ones, the series they are in, and every series of the catalogue (docs/characters-window-spec.md)."""
+        got = self._view(collection, reuse_stale)
+        if got is None:
+            return {"available": False, "characters": [], "series": [], "all_series": []}
+        return self._listing_of(got[0], got[1], self.store.snapshot())
+
+    def _listing_of(self, view, bundle, snapshot) -> dict:
+        cached = self._listing_cache
         # The view and the bundle by identity (the cache holds them, so an address is never reused)
         if cached is None or cached[0] is not view or cached[1] is not bundle or cached[2] != snapshot.version:
-            cached = self._options_cache = (view, bundle, snapshot.version, self._groups(view, bundle.catalog, snapshot))
-        return {"characters_available": True, "characters": cached[3]}
+            cached = self._listing_cache = (view, bundle, snapshot.version,
+                                            self._build_listing(view, bundle.catalog, snapshot))
+        return cached[3]
 
-    def _groups(self, view, catalog, snapshot) -> list:
-        series_of_text = {}
+    @staticmethod
+    def _build_listing(view, catalog, snapshot) -> dict:
+        series_of_text = {}  # normalised English or Chinese name of a catalogue series -> its tag
         for tag, entry in catalog.series.items():
             for text in (entry["en"], entry["zh"]):
                 if text:
-                    series_of_text.setdefault(normalize(text, catalog.t2s), tag)
-        members = {}  # group id -> [character id]
-        for cid in view.counts:
-            if cid in snapshot.own:
-                continue
-            listed = catalog.characters.get(cid)
-            if listed is None:
-                continue
-            for tag in listed.series or (GROUP_OTHER,):
-                members.setdefault(tag, []).append(cid)
-        for cid, own in snapshot.own.items():
-            tag = series_of_text.get(normalize(own.series, catalog.t2s)) if own.series.strip() else None
-            members.setdefault(tag or GROUP_OWN, []).append(cid)
-
-        def character(cid):
-            item = self._describe(cid, snapshot, catalog)
-            item["count"] = view.counts.get(cid, 0)
-            item["preview"] = view.previews.get(cid)
-            return item
+                    series_of_text.setdefault(catalog.normalize(text), tag)
+        made_up = {}  # "own:<normalised text>" -> the text of the first spelling
+        in_series = set()
+        rows = []
 
         def sort_name(item):
             return (item["name"] or item["zh"] or item["en"] or "").casefold()
 
-        groups = []
-        for tag, cids in members.items():
-            items = sorted((character(cid) for cid in cids), key=lambda c: (-c["count"], sort_name(c)))
-            files = set()
-            for cid in cids:
-                files |= view.files_of.get(cid, frozenset())
-            if tag == GROUP_OWN:
-                head = {"id": GROUP_OWN, "kind": "own", "en": "Your characters", "zh": None}
-            elif tag == GROUP_OTHER:
-                head = {"id": GROUP_OTHER, "kind": "other", "en": "Other", "zh": None}
+        def add(character_id, listed, own):
+            mine = snapshot.names.get(character_id, ())
+            if own is None:
+                series = list(listed.series)
             else:
-                head = {"id": tag, "kind": "series", "en": catalog.series[tag]["en"], "zh": catalog.series[tag]["zh"]}
-            groups.append({**head, "count": len(files), "characters": items})
-        rank = {"own": 0, "series": 1, "other": 2}
-        groups.sort(key=lambda g: (rank[g["kind"]], -g["count"], (g["zh"] or g["en"]).casefold()))
-        return groups
+                text, series = own.series.strip(), []
+                key = catalog.normalize(text)
+                if key:
+                    tag = series_of_text.get(key)
+                    if tag is None:
+                        tag = "own:" + key
+                        made_up.setdefault(tag, text)
+                    series = [tag]
+            in_series.update(series)
+            rows.append({
+                "id": character_id,
+                "en": None if own else listed.en, "zh": None if own else listed.zh,
+                "name": own.name if own else (mine[0] if mine else None), "own": own is not None,
+                "count": view.counts.get(character_id, 0), "preview": view.previews.get(character_id),
+                "series": series, "names": [] if own else list(listed.names), "mine": list(mine),
+                "series_text": own.series if own else None,
+                "examples": view.examples.get(character_id, 0) if own else None,
+                "needed": OWN_MIN_EXAMPLES if own else None,
+            })
+
+        for character_id in view.counts:
+            listed = catalog.characters.get(character_id)
+            if listed is not None and character_id not in snapshot.own:
+                add(character_id, listed, None)
+        for character_id, own in snapshot.own.items():
+            add(character_id, None, own)
+        rows.sort(key=lambda c: (-c["count"], sort_name(c), c["id"]))
+
+        series = [{"id": tag, "en": catalog.series[tag]["en"], "zh": catalog.series[tag]["zh"], "own": False}
+                  for tag in in_series if tag in catalog.series]
+        series += [{"id": tag, "en": text, "zh": None, "own": True} for tag, text in made_up.items()]
+        series.sort(key=lambda s: (s["en"].casefold(), s["id"]))
+        all_series = sorted(({"en": e["en"], "zh": e["zh"]} for e in catalog.series.values()),
+                            key=lambda s: (s["en"].casefold(), s["zh"] or ""))
+        return {"available": True, "characters": rows, "series": series, "all_series": all_series}
 
     def suggest(self, collection, query, limit=8, include_unused=False, reuse_stale=False) -> list:
         """Characters whose name matches `query`, best first (Catalog.suggest) with the user's names and own
@@ -466,6 +511,107 @@ class CharacterService:
         snapshot = self.store.snapshot()
         return bundle.catalog.suggest(query, view.counts, own=list(snapshot.own.values()), user_names=snapshot.names,
                                       limit=limit, include_unused=include_unused)
+
+    # ------------------------------------------------------------------ Unrecognized
+
+    def _groups_of(self, collection, reuse_stale=False) -> Optional["_UnknownGroups"]:
+        """The look-alike groups of the pictures that show a character VBLIS can't name; None when the feature is not
+        ready. Kept per view and store version; made under a lock, so two requests never do the work twice. Neither
+        the index's build lock nor the store's lock is held while it is made."""
+        got = self._view(collection, reuse_stale)
+        features = self.features
+        if got is None or features is None:
+            return None
+        view, bundle = got
+        snapshot = self.store.snapshot()
+
+        def fresh(cached):
+            return (cached is not None and cached[0] is view and cached[1] is bundle
+                    and cached[2] == snapshot.version)
+
+        cached = self._groups_cache
+        if fresh(cached):
+            return cached[3]
+        with self._groups_lock:
+            cached = self._groups_cache
+            if fresh(cached):
+                return cached[3]
+            made = self._make_groups(view, snapshot, features, self._look_alikes_of(bundle))
+            self._groups_cache = (view, bundle, snapshot.version, made)
+            return made
+
+    def _look_alikes_of(self, bundle) -> LookAlikes:
+        """The LookAlikes of the bundle, made once (about 0.4 s). Called under _groups_lock."""
+        if self._look_alikes is None or self._look_alikes[0] is not bundle:
+            self._look_alikes = (bundle, LookAlikes(bundle.head.weight, bundle.negatives))
+        return self._look_alikes[1]
+
+    @staticmethod
+    def _make_groups(view, snapshot, features, look_alikes) -> "_UnknownGroups":
+        entries = {key: path for key, path in view.unknown if key not in snapshot.hidden}
+        keys, matrix = features.load(entries)   # a description that vanished since the view was built is left out
+        found = look_alikes.groups(matrix) if len(keys) else []
+        groups = []
+        for group in found:
+            members = tuple((keys[row], entries[keys[row]], bool(closeness >= SURE))
+                            for row, closeness in zip(group.rows.tolist(), group.closeness.tolist()))
+            groups.append(_UnknownGroup("g" + hashlib.sha1(members[0][0].encode("utf-8")).hexdigest()[:16], members))
+        grouped = sum(len(group.members) for group in groups)
+        summary = {
+            "pictures": len(entries), "grouped": grouped, "hidden": len(view.unknown) - len(entries),
+            "groups": [{"id": group.id, "count": len(group.members),
+                        "pictures": [{"path": path, "media_type": "image"}
+                                     for _, path, _ in group.members[:GROUP_PREVIEW]]} for group in groups],
+        }
+        return _UnknownGroups(summary, {group.id: group for group in groups})
+
+    def unknown(self, collection, reuse_stale=False) -> dict:
+        """What GET /characters/unknown answers: the groups of look-alikes among the pictures that show a character
+        VBLIS can't name (the hidden ones left out), largest first. The empty form while the feature is not ready."""
+        made = self._groups_of(collection, reuse_stale)
+        if made is None:
+            return {"pictures": 0, "grouped": 0, "hidden": 0, "groups": []}
+        return made.summary
+
+    def hidden_groups(self, collection) -> dict:
+        """What GET /characters/unknown/hidden answers: the pictures the user hid that Unrecognized would show otherwise,
+        as groups of look-alikes (largest first), then the rest in one entry with the id OTHERS. Each entry lists all its
+        pictures, so that it can be shown again as it is. Hidden pictures are few: this is made at every request. The
+        empty form while the feature is not ready."""
+        got = self._view(collection)
+        features = self.features
+        if got is None or features is None:
+            return {"pictures": 0, "groups": []}
+        view, bundle = got
+        hidden = self.store.snapshot().hidden
+        entries = {key: path for key, path in view.unknown if key in hidden}
+        keys, matrix = features.load(entries)
+        with self._groups_lock:
+            look_alikes = self._look_alikes_of(bundle)
+        found = look_alikes.groups(matrix) if len(keys) else []
+        groups, grouped = [], set()
+        for group in found:
+            members = [keys[row] for row in group.rows.tolist()]
+            grouped.update(members)
+            groups.append({"id": "h" + hashlib.sha1(members[0].encode("utf-8")).hexdigest()[:16], "count": len(members),
+                           "pictures": [{"path": entries[key], "media_type": "image"} for key in members]})
+        rest = [key for key in entries if key not in grouped]  # a picture whose description vanished is here too
+        if rest:
+            groups.append({"id": OTHERS, "count": len(rest),
+                           "pictures": [{"path": entries[key], "media_type": "image"} for key in rest]})
+        return {"pictures": len(entries), "groups": groups}
+
+    def unknown_group(self, collection, group_id, reuse_stale=False) -> dict:
+        """What GET /characters/unknown/{id} answers: all the pictures of a group, the most typical first. NotReady
+        while the feature is not; KeyError when there is no such group (any more)."""
+        self._require_ready()
+        made = self._groups_of(collection, reuse_stale)
+        group = made.by_id.get(group_id) if made is not None else None
+        if group is None:
+            raise KeyError(group_id)
+        return {"id": group.id, "count": len(group.members),
+                "pictures": [{"id": path, "path": path, "media_type": "image", "sure": sure}
+                             for _, path, sure in group.members]}
 
     # ------------------------------------------------------------------ writing
 
@@ -571,3 +717,77 @@ class CharacterService:
         """Replaces the user's extra names of a character (CharacterStore.set_names)."""
         self._require_enabled()
         self.store.set_names(character_id, names)
+
+    # ------------------------------------------------------------------ naming and hiding whole groups
+
+    def _pictures_of(self, collection, paths) -> dict:
+        """{feature key: path} of the pictures of the collection that these paths name (copies share a key; a path that
+        is no picture of the collection is skipped). Reads the file table, never Chroma per path."""
+        if collection is None:
+            raise ValueError("There is no active index.")
+        pictures = self.index.records(collection).pictures
+        found = {}
+        for path in paths:
+            entry = pictures.get(MediaRegistry.key_for(path)) if isinstance(path, str) and path else None
+            if entry is not None:
+                found.setdefault(entry[1], entry[0])
+        return found
+
+    def mark(self, collection, paths, character_id=None, name=None, series="") -> dict:
+        """Marks pictures as showing a character, all in one write: an existing one (`character_id`) or a new one of
+        the user's own (`name`, `series`), exactly one of the two. Paths that are no picture of the collection are
+        skipped; ValueError when none is left, for an unknown character and when both or neither is given
+        (DuplicateName for a taken name). Returns {"marked", "character", "own"}. When the write fails, a character that
+        was created for it is deleted again."""
+        bundle = self._require_ready()
+        if (character_id is None) == (name is None):
+            raise ValueError("Give either a character or a name.")
+        found = self._pictures_of(collection, paths)
+        if not found:
+            raise ValueError("None of these pictures is in the library.")
+        created = None
+        if character_id is not None:
+            self._check_character(character_id, bundle)
+        else:
+            self._check_name(name)
+            character_id = created = self.store.create_own(name, series)
+        try:
+            self.store.set_fixes([(key, path, None) for key, path in found.items()], character_id, 1)
+        except BaseException:
+            if created is not None:
+                try:
+                    self.store.delete_own(created)
+                except Exception as e:  # noqa: BLE001
+                    print(f"[Characters] Could not take back the new character after a failed write: {e!r}")
+            raise
+        return {"marked": len(found),
+                "character": self._describe(character_id, self.store.snapshot(), bundle.catalog),
+                "own": self.own_summary(collection, character_id)}
+
+    def hide(self, collection, paths) -> dict:
+        """Hides pictures from Unrecognized; returns {"hidden": how many pictures are hidden now}."""
+        self._require_ready()
+        found = self._pictures_of(collection, paths)
+        if found:
+            self.store.hide(found)
+        return {"hidden": self._hidden_count(collection)}
+
+    def unhide(self, collection, paths=None) -> dict:
+        """Shows hidden pictures in Unrecognized again: these (a path that is no picture of the collection is skipped),
+        or every one without `paths`. Returns {"hidden": how many pictures are hidden now}."""
+        self._require_ready()
+        if paths is None:
+            self.store.unhide_all()
+            return {"hidden": 0}
+        found = self._pictures_of(collection, paths)
+        if found:
+            self.store.unhide(found)
+        return {"hidden": self._hidden_count(collection)}
+
+    def _hidden_count(self, collection) -> int:
+        """The hidden pictures that Unrecognized would otherwise show (as GET /characters/unknown counts them)."""
+        got = self._view(collection)
+        if got is None:
+            return 0
+        hidden = self.store.snapshot().hidden
+        return sum(1 for key, _ in got[0].unknown if key in hidden)

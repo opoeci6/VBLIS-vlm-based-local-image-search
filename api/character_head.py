@@ -94,6 +94,11 @@ class ListedHead:
     def __len__(self) -> int:
         return len(self.ids)
 
+    @property
+    def weight(self) -> np.ndarray:
+        """The head's rows [K,768] float32. Read only: the array is shared."""
+        return self._weight
+
     def tags(self, features, cutoff: float = LISTED_CUTOFF) -> list:
         """Per row: {column: score} of the columns at or above the cutoff. Works in chunks, so a 100,000-row input
         never allocates a 100,000 x 2,751 matrix. float16 or float32; a NaN, infinite or all-zero row has no tags."""

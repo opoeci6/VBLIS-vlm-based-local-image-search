@@ -10,7 +10,7 @@ VBLIS is a powerful, privacy-focused local image search application that uses ad
 ## Features
 
 - **Semantic Search**: Search your images and videos using natural language (e.g., "sunset at the beach" or "a cat sitting on a laptop").
-- **Image-to-Image Search**: Find similar images by uploading or dragging an image into the search bar.
+- **Image-to-Image Search**: Find similar images by dragging an image into the window, or with **Find similar** on any picture you have open.
 - **Video Search**: Videos are searched by their frames. Each video counts as one result and brings its best-matching frames; **Find more frames** shows the rest. Videos recorded in portrait on a phone are shown and searched upright.
 - **Browse the Library**: Press Search with an empty box to see everything you've indexed, sorted by the date taken, newest or oldest first.
 - **Search Filters**: Narrow any search, or the library view, to images or videos, chosen folders, a date range, a place, orientation, file format, a minimum resolution, or duplicates.
@@ -79,10 +79,10 @@ For a server on Linux or in Docker, follow [SERVER.md](SERVER.md) instead. The r
 7. **Result Filtering**: In the settings you can adjust how many results to display (a video counts as one result and brings its best frames; open it and use **Find more frames** to see all of its matching frames) and two minimums: a **match score** for text searches (with SigLIP models, how sure the model is that a result fits your words) and a **similarity** for image searches (how visually close a result is to the dropped image). VBLIS remembers these three settings; **Reset to defaults** restores them. The library view always shows everything.
 8. **Search Filters**: The **Filters** button next to the search bar narrows any search to images or videos, chosen folders, a date range (the date a photo or video was taken, or the file's modified date when it has none), a place (a country or region, or a region or city inside it, from the GPS data of the file), orientation, file format, a minimum resolution, and duplicates (exact copies or images that look alike). Changing a filter updates the current results right away. Date, place, orientation and resolution come from media details that VBLIS reads while indexing; for folders indexed with an older version, use **Read details now** in the Filters panel. Places are matched to the nearest known town or city without boundary data, so a photo taken close to a border or in a suburb can be named after the neighbouring place.
 9. **Anime Characters**: Turn on **Find pictures by character** in the settings (**Models and GPU** → **Anime characters**). VBLIS downloads about 173 MB once and looks through your pictures in the background; new pictures follow by themselves.
-   - **Find a character:** type a name and pick the suggestion (or press Enter on the full name). Pick a second character to see both together, and add words to rank those pictures ("playing games"). The Filters panel lists every character found, by series.
+   - **Find a character:** type a name and pick the suggestion (or press Enter on the full name). Pick a second character to see both together, and add words to rank those pictures ("playing games"). **Choose characters** in the Filters panel shows every character found, with pictures, by series.
    - **Correct a picture:** open it full size and use the × next to a name, or **Add character**.
-   - **Teach it a character that isn't on the list:** **Add character** → type the name → **Create**. After 5 pictures, VBLIS looks for more by itself; removing a wrong one teaches it too.
-   - **Nicknames:** add your own names for any character in the same settings.
+   - **Teach it a character that isn't on the list:** open **Choose characters** → **Unrecognized**. VBLIS has put pictures that look alike into groups; tick the right ones and type a name. Or open any picture → **Add character** → **Create**. After 5 pictures, VBLIS looks for more by itself; removing a wrong one teaches it too.
+   - **Nicknames and series:** in the same window, open a character's details and choose **Edit**.
 10. **Model Management**: You can download, switch, and delete models in the settings.
 11. **Index and Cache Management**: You can clear the index and cache in the settings (**Library**).
 12. **Language**: Choose English or Simplified Chinese in the settings, or let VBLIS follow Windows. Searching works best with English queries; in Chinese, use common words.

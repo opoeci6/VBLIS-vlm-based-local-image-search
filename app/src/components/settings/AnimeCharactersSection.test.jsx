@@ -6,35 +6,13 @@ import { ReplicaContext } from '../../session/replicaContext';
 import { MIB, OFF, installBackend, makeStatus, respond } from '../../test/animeCharactersFixtures';
 import { AnimeCharactersSection } from './AnimeCharactersSection';
 
-// slice I's picker is replaced by a stub: it passes on what the section gives it and "picks" Midori on a click.
-vi.mock('../characters/CharacterPicker', () => ({
-  CharacterPicker: ({ onPick, onCancel, excludeIds, placeholder, disabled }) => (
-    <div data-testid="picker" data-exclude={(excludeIds ?? []).join(',')}>
-      <input aria-label={placeholder} disabled={disabled} />
-      <button type="button" onClick={() => onPick({ id: 'd:1', en: 'Midori', zh: '才羽绿', name: null, own: false })}>pick Midori</button>
-      <button type="button" onClick={onCancel}>close picker</button>
-    </div>
-  ),
-}));
-
-const MINA = `s:${'a'.repeat(32)}`;
-const RIN = `s:${'b'.repeat(32)}`;
-const MINA_PATH = `/characters/own/${encodeURIComponent(MINA)}`;
-const RIN_PATH = `/characters/own/${encodeURIComponent(RIN)}`;
-
-const OWN = [
-  { id: MINA, name: 'Mina', series: 'My Show', count: 12, examples: 6, needed: 5 },
-  { id: RIN, name: 'Rin', series: '', count: 3, examples: 3, needed: 5 },
-];
-const MIDORI = { id: 'd:1', en: 'Midori', zh: '才羽绿', name: 'Mimi', own: false, names: ['Mimi', 'Green'] };
-
 const READY = (extra = {}) => makeStatus({ characters: 31, tagged_files: 1204, ...extra });
 
-const renderSection = async (status, { readOnly = false, uiTheme = 'modern' } = {}) => {
+const renderSection = async (status, { readOnly = false, uiTheme = 'modern', onOpenCharacters } = {}) => {
   const backend = installBackend(status);
   const view = render(
     <ReplicaContext.Provider value={{ readOnly, replica: null }}>
-      <AnimeCharactersSection uiTheme={uiTheme} />
+      <AnimeCharactersSection uiTheme={uiTheme} onOpenCharacters={onOpenCharacters} />
     </ReplicaContext.Provider>
   );
   await screen.findByRole('switch');
@@ -376,265 +354,21 @@ describe('AnimeCharactersSection', () => {
       expect(screen.queryByTestId('anime-problem')).toBeNull();
     });
 
-    it('shows nothing of the lists or the summary while the files are still coming', async () => {
-      await renderSection(makeStatus({ ready: false, assets: { state: 'downloading', total_bytes: 10, current_bytes: 1 }, own: OWN }));
-      expect(screen.queryByTestId('anime-own')).toBeNull();
-      expect(screen.queryByTestId('anime-names')).toBeNull();
+    it('shows neither the summary nor the button of the Characters window while the files are still coming', async () => {
+      await renderSection(makeStatus({ ready: false, assets: { state: 'downloading', total_bytes: 10, current_bytes: 1 } }));
+      expect(screen.queryByRole('button', { name: /Choose characters/ })).toBeNull();
       expect(screen.queryByTestId('anime-summary')).toBeNull();
     });
   });
 
-  describe('your characters', () => {
-    it('lists them with their series and how many pictures or examples they have', async () => {
-      await renderSection(READY({ own: OWN }));
-      const list = screen.getByTestId('anime-own');
-      expect(within(list).getByText('Mina')).toBeTruthy();
-      expect(within(list).getByText('My Show')).toBeTruthy();
-      expect(within(list).getByText('12 pictures')).toBeTruthy();
-      expect(within(list).getByText('Rin')).toBeTruthy();
-      expect(within(list).getByText('3 of 5 examples: add 2 more so VBLIS can find others.')).toBeTruthy();
-    });
-
-    it('says how to make one when there is none', async () => {
-      await renderSection(READY());
-      expect(screen.getByTestId('anime-own').textContent).toContain(
-        "You haven't made a character yet. To make one, open a picture full size and choose Add character."
-      );
-    });
-
-    it('renames in place: name and series, then reads the list again', async () => {
-      const { backend } = await renderSection(READY({ own: OWN }));
-      backend.handlers[`PATCH ${MINA_PATH}`] = () => {
-        backend.status = READY({ own: [{ ...OWN[0], name: 'Mina 2', series: 'New Show' }, OWN[1]] });
-        return respond({ ok: true });
-      };
-      press('Rename Mina');
-      const name = screen.getByLabelText('Name');
-      expect(name.value).toBe('Mina');
-      expect(document.activeElement).toBe(name);
-      // nothing changed yet: nothing to save
-      expect(screen.getByRole('button', { name: 'Save' }).disabled).toBe(true);
-      fireEvent.change(name, { target: { value: '  Mina 2 ' } });
-      fireEvent.change(screen.getByLabelText('Series (optional)'), { target: { value: 'New Show' } });
-      press('Save');
-      expect(await screen.findByText('Mina 2')).toBeTruthy();
-      expect(backend.of('PATCH', MINA_PATH)[0].body).toEqual({ name: 'Mina 2', series: 'New Show' });
-      expect(screen.queryByLabelText('Name')).toBeNull();
-      expect(screen.getByText('New Show')).toBeTruthy();
-    });
-
-    it('does not save an empty name', async () => {
-      await renderSection(READY({ own: OWN }));
-      press('Rename Mina');
-      fireEvent.change(screen.getByLabelText('Name'), { target: { value: '   ' } });
-      expect(screen.getByRole('button', { name: 'Save' }).disabled).toBe(true);
-    });
-
-    it('says when the name is taken, and stays in the editor', async () => {
-      const { backend } = await renderSection(READY({ own: OWN }));
-      backend.handlers[`PATCH ${MINA_PATH}`] = () => respond({ detail: 'duplicate', code: 'duplicate_name' }, 409);
-      press('Rename Mina');
-      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Rin' } });
-      press('Save');
-      const alert = await screen.findByRole('alert');
-      expect(alert.textContent).toBe('You already have a character with that name.');
-      expect(screen.getByLabelText('Name').value).toBe('Rin');
-      expect(screen.getByRole('button', { name: 'Save' }).disabled).toBe(false);
-    });
-
-    it('leaves the editor with Cancel or Esc without closing anything else', async () => {
-      const { backend } = await renderSection(READY({ own: OWN }));
-      press('Rename Mina');
-      press('Cancel');
-      expect(screen.queryByLabelText('Name')).toBeNull();
-      press('Rename Mina');
-      escape();
-      expect(screen.queryByLabelText('Name')).toBeNull();
-      expect(screen.getByText('Mina')).toBeTruthy();
-      expect(backend.of('PATCH', MINA_PATH)).toHaveLength(0);
-    });
-
-    it('deletes after a question that says the pictures stay', async () => {
-      const { backend } = await renderSection(READY({ own: OWN }));
-      backend.handlers[`POST ${RIN_PATH}/delete`] = () => {
-        backend.status = READY({ own: [OWN[0]] });
-        return respond({ ok: true });
-      };
-      press('Delete Rin');
-      const confirm = screen.getByTestId('anime-own-delete-confirm');
-      expect(confirm.textContent).toContain('Delete Rin? The pictures themselves stay.');
-      // the focus starts on Cancel, so a stray Enter does no harm
-      expect(document.activeElement).toBe(within(confirm).getByRole('button', { name: 'Cancel' }));
-      press('Cancel', within(confirm));
-      expect(screen.queryByTestId('anime-own-delete-confirm')).toBeNull();
-      expect(backend.of('POST', `${RIN_PATH}/delete`)).toHaveLength(0);
-
-      press('Delete Rin');
-      press('Delete', within(screen.getByTestId('anime-own-delete-confirm')));
-      await waitFor(() => expect(screen.queryByText('Rin')).toBeNull());
-      expect(backend.of('POST', `${RIN_PATH}/delete`)).toHaveLength(1);
-      expect(screen.getByText('Mina')).toBeTruthy();
-    });
-
-    it('cancels the question with Esc', async () => {
-      await renderSection(READY({ own: OWN }));
-      press('Delete Rin');
-      escape();
-      expect(screen.queryByTestId('anime-own-delete-confirm')).toBeNull();
-    });
-
-    it('shows why a delete failed', async () => {
-      const { backend } = await renderSection(READY({ own: OWN }));
-      backend.handlers[`POST ${RIN_PATH}/delete`] = () => respond({ detail: 'x', code: 'unavailable' }, 409);
-      press('Delete Rin');
-      press('Delete', within(screen.getByTestId('anime-own-delete-confirm')));
-      expect((await screen.findByRole('alert')).textContent).toBe("Your characters can't be saved right now.");
-    });
-  });
-
-  describe('your names for characters', () => {
-    it('lists them under the name the character has anyway, not under the name given', async () => {
-      await renderSection(READY({ names_of: [MIDORI], names: { 'd:1': ['Mimi', 'Green'] } }));
-      const list = screen.getByTestId('anime-names');
-      expect(within(list).getByText('Midori')).toBeTruthy();
-      expect(within(list).getByText('Mimi · Green')).toBeTruthy();
-    });
-
-    it('says when there is none', async () => {
-      await renderSection(READY());
-      expect(screen.getByTestId('anime-names').textContent).toContain("You haven't added any names yet.");
-    });
-
-    it('adds names: pick a character, type names, save', async () => {
-      const { backend } = await renderSection(READY({ own: OWN }));
-      backend.handlers['POST /characters/d%3A1/names'] = () => {
-        backend.status = READY({ own: OWN, names_of: [{ ...MIDORI, names: ['Mido', 'Greenie'] }] });
-        return respond({ ok: true });
-      };
-      press('Add names');
-      // the characters the user made are not offered here
-      expect(screen.getByTestId('picker').getAttribute('data-exclude')).toBe(`${MINA},${RIN}`);
-      expect(screen.getByLabelText('Find a character')).toBeTruthy();
-      press('pick Midori');
-      expect(screen.queryByTestId('picker')).toBeNull();
-      const editor = screen.getByTestId('anime-names-editor');
-      expect(within(editor).getByText('Names for Midori')).toBeTruthy();
-      const input = within(editor).getByLabelText('Add a name');
-      expect(document.activeElement).toBe(input);
-      expect(within(editor).getByRole('button', { name: 'Save' }).disabled).toBe(true);
-
-      fireEvent.change(input, { target: { value: ' Mido ' } });
-      fireEvent.keyDown(input, { key: 'Enter' });
-      expect(input.value).toBe('');
-      // a name still in the field when Save is pressed counts too
-      fireEvent.change(input, { target: { value: 'Greenie' } });
-      press('Save', within(editor));
-      await waitFor(() => expect(screen.queryByTestId('anime-names-editor')).toBeNull());
-      expect(backend.of('POST', '/characters/d%3A1/names')[0].body).toEqual({ names: ['Mido', 'Greenie'] });
-      expect(screen.getByText('Mido · Greenie')).toBeTruthy();
-    });
-
-    it('starts from the names a character has when it is picked again', async () => {
-      await renderSection(READY({ names_of: [MIDORI] }));
-      press('Add names');
-      press('pick Midori');
-      const editor = screen.getByTestId('anime-names-editor');
-      expect(within(editor).getByText('Mimi')).toBeTruthy();
-      expect(within(editor).getByText('Green')).toBeTruthy();
-    });
-
-    it('closes the picker with its cancel, without an editor', async () => {
-      await renderSection(READY());
-      press('Add names');
-      press('close picker');
-      expect(screen.queryByTestId('picker')).toBeNull();
-      expect(screen.queryByTestId('anime-names-editor')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Add names' })).toBeTruthy();
-    });
-
-    it('edits: removes one name and saves the rest', async () => {
-      const { backend } = await renderSection(READY({ names_of: [MIDORI] }));
-      backend.handlers['POST /characters/d%3A1/names'] = () => respond({ ok: true });
-      press('Edit names of Midori');
-      const editor = screen.getByTestId('anime-names-editor');
-      press('Remove the name Mimi', within(editor));
-      press('Save', within(editor));
-      await waitFor(() => expect(backend.of('POST', '/characters/d%3A1/names')).toHaveLength(1));
-      expect(backend.of('POST', '/characters/d%3A1/names')[0].body).toEqual({ names: ['Green'] });
-    });
-
-    it('ignores a name that is there already, whatever its case', async () => {
-      await renderSection(READY({ names_of: [MIDORI] }));
-      press('Edit names of Midori');
-      const editor = screen.getByTestId('anime-names-editor');
-      const input = within(editor).getByLabelText('Add a name');
-      fireEvent.change(input, { target: { value: 'mimi' } });
-      fireEvent.keyDown(input, { key: 'Enter' });
-      expect(within(editor).getAllByRole('listitem')).toHaveLength(2);
-      expect(input.value).toBe('');
-      expect(within(editor).getByRole('button', { name: 'Save' }).disabled).toBe(true);
-    });
-
-    it('does not take Enter that confirms what an input method composed', async () => {
-      await renderSection(READY({ names_of: [MIDORI] }));
-      press('Edit names of Midori');
-      const editor = screen.getByTestId('anime-names-editor');
-      const input = within(editor).getByLabelText('Add a name');
-      fireEvent.change(input, { target: { value: 'みどり' } });
-      fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
-      fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
-      expect(within(editor).getAllByRole('listitem')).toHaveLength(2);
-      expect(input.value).toBe('みどり');
-      fireEvent.keyDown(input, { key: 'Enter' });
-      expect(within(editor).getAllByRole('listitem')).toHaveLength(3);
-    });
-
-    it('stops at 20 names', async () => {
-      const many = Array.from({ length: 20 }, (_, index) => `Name ${index}`);
-      await renderSection(READY({ names_of: [{ ...MIDORI, names: many }] }));
-      press('Edit names of Midori');
-      const editor = screen.getByTestId('anime-names-editor');
-      expect(within(editor).getByLabelText('Add a name').disabled).toBe(true);
-      expect(within(editor).getByText('A character can have up to 20 names.')).toBeTruthy();
-    });
-
-    it('leaves the editor with Cancel or Esc', async () => {
-      const { backend } = await renderSection(READY({ names_of: [MIDORI] }));
-      press('Edit names of Midori');
-      press('Cancel');
-      expect(screen.queryByTestId('anime-names-editor')).toBeNull();
-      press('Edit names of Midori');
-      escape();
-      expect(screen.queryByTestId('anime-names-editor')).toBeNull();
-      expect(backend.of('POST', '/characters/d%3A1/names')).toHaveLength(0);
-    });
-
-    it('shows why a save failed, and stays in the editor', async () => {
-      const { backend } = await renderSection(READY({ names_of: [MIDORI] }));
-      backend.handlers['POST /characters/d%3A1/names'] = () => respond({ detail: 'x', code: 'unavailable' }, 409);
-      press('Edit names of Midori');
-      const editor = screen.getByTestId('anime-names-editor');
-      fireEvent.change(within(editor).getByLabelText('Add a name'), { target: { value: 'Extra' } });
-      press('Save', within(editor));
-      expect((await within(editor).findByRole('alert')).textContent).toBe("Your characters can't be saved right now.");
-    });
-
-    it('removes all the names of a character after a question', async () => {
-      const { backend } = await renderSection(READY({ names_of: [MIDORI] }));
-      backend.handlers['POST /characters/d%3A1/names'] = () => {
-        backend.status = READY();
-        return respond({ ok: true });
-      };
-      press('Remove names of Midori');
-      const confirm = screen.getByTestId('anime-names-remove-confirm');
-      expect(confirm.textContent).toContain('Remove your names for Midori?');
-      press('Cancel', within(confirm));
-      expect(backend.of('POST', '/characters/d%3A1/names')).toHaveLength(0);
-      press('Remove names of Midori');
-      press('Remove', within(screen.getByTestId('anime-names-remove-confirm')));
-      await waitFor(() => expect(screen.queryByText('Mimi · Green')).toBeNull());
-      expect(backend.of('POST', '/characters/d%3A1/names')[0].body).toEqual({ names: [] });
-    });
+  it('opens the Characters window, on a read-only copy of a library too', async () => {
+    for (const readOnly of [false, true]) {
+      const onOpenCharacters = vi.fn();
+      await renderSection(READY(), { readOnly, onOpenCharacters });
+      press(/Choose characters.*31 characters in your pictures/);
+      expect(onOpenCharacters).toHaveBeenCalledTimes(1);
+      cleanup();
+    }
   });
 
   describe('the downloaded files', () => {
@@ -677,32 +411,19 @@ describe('AnimeCharactersSection', () => {
   });
 
   describe('on a read-only copy of a library', () => {
-    it('lets the switch, the download and the tagging work, and the two lists only be read', async () => {
-      const { backend } = await renderSection(READY({
-        own: OWN, names_of: [MIDORI], tagging: { state: 'idle', failed: 2 },
-      }), { readOnly: true });
-      expect(screen.getByText('Mina')).toBeTruthy();
-      expect(screen.getByText('Mimi · Green')).toBeTruthy();
-      for (const name of ['Rename Mina', 'Delete Mina', 'Edit names of Midori', 'Remove names of Midori', 'Add names']) {
-        expect(screen.queryByRole('button', { name })).toBeNull();
-      }
+    it('lets the switch, the download and the tagging work', async () => {
+      const { backend } = await renderSection(READY({ tagging: { state: 'idle', failed: 2 } }), { readOnly: true });
       expect(theSwitch().disabled).toBe(false);
       backend.handlers['POST /characters/tag'] = () => respond(READY({ tagging: { state: 'queued', pending: 2 } }));
       press('Try again');
       expect(await screen.findByText('Waiting to look through your pictures.')).toBeTruthy();
-    });
-
-    it('says the lists are empty because it is a copy, not how to make a character', async () => {
-      await renderSection(READY(), { readOnly: true });
-      expect(screen.getAllByText('Nothing here. This library is a read-only copy.')).toHaveLength(2);
-      expect(screen.queryByText(/choose Add character/)).toBeNull();
     });
   });
 
   describe('in Chinese', () => {
     beforeEach(async () => { await i18n.changeLanguage('zh-CN'); });
 
-    it('shows the section, the question and the lists in Chinese', async () => {
+    it('shows the section and the question in Chinese', async () => {
       await renderSection(OFF());
       const toggle = screen.getByRole('switch', { name: '按角色查找图片' });
       fireEvent.click(toggle);
@@ -712,10 +433,8 @@ describe('AnimeCharactersSection', () => {
       expect(within(confirm).getByRole('button', { name: '取消' })).toBeTruthy();
     });
 
-    it('shows the counts, the lists and the character names in Chinese', async () => {
+    it('shows the counts and the button in Chinese', async () => {
       await renderSection(READY({
-        own: OWN,
-        names_of: [MIDORI],
         tagging: { state: 'running', done: 1204, total: 16115, pending: 1, failed: 1 },
       }));
       const summary = screen.getByTestId('anime-summary');
@@ -723,12 +442,7 @@ describe('AnimeCharactersSection', () => {
       expect(within(summary).getByText('有角色的图片')).toBeTruthy();
       expect(screen.getByText('正在查看你的图片：1,204 / 16,115')).toBeTruthy();
       expect(screen.getByText('有 1 张图片无法读取。')).toBeTruthy();
-      expect(screen.getByText('12 张图片')).toBeTruthy();
-      expect(screen.getByText('已有 3 / 5 个示例：再添加 2 个，VBLIS 才能找出其他图片。')).toBeTruthy();
-      // the character is named in the interface language
-      expect(within(screen.getByTestId('anime-names')).getByText('才羽绿')).toBeTruthy();
-      expect(screen.getByRole('button', { name: '编辑 才羽绿 的名字' })).toBeTruthy();
-      expect(screen.getByRole('button', { name: '重命名 Mina' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /选择角色.*你的图片中有 31 个角色/ })).toBeTruthy();
     });
 
     it('says the problems and the failures in Chinese', async () => {

@@ -1,19 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { CharacterNamesList, OwnCharactersList } from './AnimeCharacterLists';
+import { CharactersButton } from '../characters/CharactersButton';
 import { ConfirmBox, ProgressBar } from './AnimeCharactersParts';
 import { percentOf, useActionError } from './animeCharactersText';
 import { PermissionSwitch } from './PermissionSwitch';
 import { SectionTitle } from './SectionTitle';
 import { Fact, cardClass, errorClass, primaryButton, secondaryButton } from './serverUi';
 import { useAnimeCharacters } from '../../hooks/useAnimeCharacters';
-import { useReplica } from '../../session/replicaContext';
 import { formatBytes, formatDuration, formatNumber } from '../../utils/formatters';
 import { cn } from '../../utils/cn';
 
 const subtleClass = 'text-[11px] text-neutral-500 dark:text-neutral-400';
-const NO_ITEMS = Object.freeze([]);
+const NONE = Object.freeze([]);
 
 // Where the download is: the step, a bar, the amounts, the speed and the time left, and Cancel.
 function DownloadCard({ assets, isBusy, onCancel }) {
@@ -135,19 +134,15 @@ function TaggingInfo({ tagging, secondsLeft, isBusy, onStart, onRetryFailed }) {
 }
 
 // Settings, Models and GPU, "Anime characters" (owner only; also in a browser): turns "Find pictures by
-// character" on and off, downloads its files, shows how far VBLIS got through the pictures, and lists the
-// characters and names the user made. See useAnimeCharacters for what is read and when.
-export function AnimeCharactersSection({ uiTheme }) {
+// character" on and off, downloads its files, shows how far VBLIS got through the pictures, and opens the Characters
+// window (`onOpenCharacters`). See useAnimeCharacters for what is read and when.
+export function AnimeCharactersSection({ uiTheme, onOpenCharacters }) {
   const { t } = useTranslation('settings');
-  const { readOnly } = useReplica();
   const api = useAnimeCharacters({ active: true });
   const { status, secondsLeft, loadFailed, isBusy } = api;
   // 'enable' | 'remove' | null: the question asked in place.
   const [confirming, setConfirming] = useState(null);
   const { error, run, clearError } = useActionError();
-
-  const own = status?.own ?? NO_ITEMS;
-  const ownIds = useMemo(() => own.map((item) => item.id), [own]);
 
   if (!status) {
     return (
@@ -260,26 +255,7 @@ export function AnimeCharactersSection({ uiTheme }) {
             />
           </div>
 
-          <div className={cn(cardClass, 'space-y-4')}>
-            <OwnCharactersList
-              own={own}
-              readOnly={readOnly}
-              isBusy={isBusy}
-              onUpdate={api.updateOwn}
-              onDelete={api.deleteOwn}
-            />
-          </div>
-
-          <div className={cardClass}>
-            <CharacterNamesList
-              namesOf={status.names_of ?? NO_ITEMS}
-              names={status.names}
-              ownIds={ownIds}
-              readOnly={readOnly}
-              isBusy={isBusy}
-              onSetNames={api.setNames}
-            />
-          </div>
+          <CharactersButton selected={NONE} count={Number(status.characters) || 0} onClick={onOpenCharacters} />
         </>
       )}
 

@@ -18,7 +18,7 @@ import {
 import { FilterToggle } from './FilterToggle';
 import { FolderFilterTree } from './FolderFilterTree';
 import { PlaceFilterTree } from './PlaceFilterTree';
-import { CharacterFilterTree } from './CharacterFilterTree';
+import { CharactersButton } from '../../characters/CharactersButton';
 
 const formatCount = (value) => formatNumber(Number(value || 0));
 
@@ -116,7 +116,7 @@ function Coverage({ options, optionsLoading, optionsError, loadOptions, detailsF
 // Panel with every search filter. Rendered once by App; the Filters button toggles it. It floats under the
 // header from sm up, and is a bottom sheet with a dimmed backdrop on a phone. It does not trap focus, and closes
 // on Escape (through the shared Esc stack), a click outside it, and the Back button of a phone browser.
-export const SearchFiltersPanel = ({ filters, indexedFolders }) => {
+export const SearchFiltersPanel = ({ filters, indexedFolders, onChooseCharacters }) => {
   const { t } = useTranslation('filters');
   const { may } = useSession();
   // Reading the missing media details is a change to the index, which a read-only copy refuses.
@@ -150,7 +150,7 @@ export const SearchFiltersPanel = ({ filters, indexedFolders }) => {
     minMegapixels, setMinMegapixels,
     duplicates, toggleDuplicate,
     places, togglePlace,
-    characters, toggleCharacter,
+    characters,
     activeCount, clearAll,
     options, optionsLoading, optionsError, loadOptions, readDetailsNow, isStartingScan,
     scanActive, missingDetails, detailsFilterActive
@@ -165,7 +165,6 @@ export const SearchFiltersPanel = ({ filters, indexedFolders }) => {
   const showPlaces = may('places') && (!options || options.places_available === true);
   // Only when the backend says finding characters is ready (an older one sends no such key).
   const showCharacters = options?.characters_available === true;
-  const characterGroups = options?.characters || [];
   const orientationLabels = getOrientationLabels(t);
   const duplicateLabels = getDuplicateLabels(t);
   const formatTitles = { image: t('format.images'), video: t('format.videos'), other: t('format.other') };
@@ -265,11 +264,7 @@ export const SearchFiltersPanel = ({ filters, indexedFolders }) => {
 
       {showCharacters && (
         <Section title={t('sections.character')}>
-          {characterGroups.length === 0 ? (
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">{t('character.none')}</p>
-          ) : (
-            <CharacterFilterTree groups={characterGroups} selected={characters} onToggle={toggleCharacter} />
-          )}
+          <CharactersButton selected={characters} count={options.character_count} onClick={onChooseCharacters} />
         </Section>
       )}
 

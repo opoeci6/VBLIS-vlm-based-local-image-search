@@ -39,6 +39,15 @@ describe('useSearchFilters: characters', () => {
     expect(result.current.requestFilters).toBeNull();
   });
 
+  it('follows the characters there are: new names, and no deleted ones', () => {
+    const { result } = render();
+    act(() => result.current.addCharacter(MIDORI));
+    act(() => result.current.addCharacter(MINE));
+    act(() => { result.current.syncCharacters([{ ...MIDORI, name: 'Greenie' }]); });
+    expect(result.current.characters.map(entry => entry.name)).toEqual(['Greenie']);
+    expect(result.current.requestFilters).toEqual({ characters: ['d:1'] });
+  });
+
   it('is not part of the filter chips, and detailsFilterActive ignores it', () => {
     const { result } = render();
     act(() => result.current.addCharacter(MIDORI));

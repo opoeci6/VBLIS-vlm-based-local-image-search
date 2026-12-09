@@ -29,11 +29,12 @@ const queuePayload = {
 const foldersPayload = { folders: [{ path: '/photos', name: 'photos', exists: true, image_count: 3, video_count: 0, subfolder_count: 0, subfolders: [] }] };
 const filterOptions = {
   total_files: 3, with_details: 3, unavailable: 0, missing_details: 0, media_types: { image: 3, video: 0 }, formats: [], years: [],
-  registry_available: true, characters_available: true,
-  characters: [{
-    id: 'blue_archive', kind: 'series', en: 'Blue Archive', zh: '蔚蓝档案', count: 23,
-    characters: [{ id: 'd:1', en: 'Midori', zh: '才羽绿', name: null, own: false, count: 23, preview: null }],
-  }],
+  registry_available: true, characters_available: true, character_count: 2,
+};
+const listed = (id, en, count) => ({ id, en, zh: null, name: null, own: false, count, preview: null, series: ['blue_archive'], names: [], mine: [], series_text: null, examples: null, needed: null });
+const characterList = {
+  available: true, characters: [listed('d:2', 'Momoi', 40), listed('d:1', 'Midori', 23)],
+  series: [{ id: 'blue_archive', en: 'Blue Archive', zh: '蔚蓝档案', own: false }], all_series: [],
 };
 const textHits = { results: [{ path: '/photos/cat.jpg', media_type: 'image', score: 0.91, hash: 'h1' }, { path: '/photos/dog.jpg', media_type: 'image', score: 0.8, hash: 'h2' }], query_ref: 'ref-1' };
 const libraryHits = { results: [{ path: '/photos/midori.jpg', media_type: 'image', score: null, score_kind: 'none', hash: 'h3' }], total: 1 };
@@ -102,6 +103,8 @@ describe('App: finding pictures by anime character', () => {
       if (pathname === '/search/similar' && method === 'POST') return json(textHits);
       if (pathname === '/browse' && method === 'POST') return json(libraryHits);
       if (pathname === '/search/filter-options') return json(filterOptions);
+      if (pathname === '/characters/list') return json(characterList);
+      if (pathname === '/characters/status') return json({ enabled: true, ready: true, assets: { state: 'ready' }, tagging: {}, characters: 2, tagged_files: 3 });
       if (pathname === '/characters/suggest') return json({ suggestions: await suggest(new URL(String(url)).searchParams.get('q')) });
       return json({});
     });
@@ -317,36 +320,91 @@ describe('App: finding pictures by anime character', () => {
       expect(calls('/browse')).toHaveLength(0);
     });
 
-    it('a character chosen in the Filters panel re-runs the search on screen with it, and is a chip in the box', async () => {
+    // Filters, Choose characters: the window, with its cards loaded.
+    const openWindow = async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Search filters/ }));
+      const panel = await screen.findByRole('dialog', { name: 'Search filters' });
+      fireEvent.click(await within(panel).findByRole('button', { name: /Choose characters|Change/ }));
+      const found = await screen.findByRole('dialog', { name: 'Characters' });
+      await within(found).findByRole('button', { name: /^Midori/ });
+      return found;
+    };
+    const choose = (scope, name) => fireEvent.click(within(scope).getByRole('button', { name }));
+
+    it('a character chosen in the window re-runs the search on screen with it, and is a chip in the box', async () => {
       await start();
       await textSearch('cat');
-      fireEvent.click(screen.getByRole('button', { name: /^Search filters/ }));
-      const dialog = await screen.findByRole('dialog', { name: 'Search filters' });
-      fireEvent.click(await within(dialog).findByRole('button', { name: 'Expand Blue Archive' }));
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Midori 23' }));
+      const found = await openWindow();
+      expect(screen.queryByRole('dialog', { name: 'Search filters' })).toBeNull();
+      choose(found, /^Midori/);
 
       await waitFor(() => expect(calls('/search/ref')).toHaveLength(1));
       expect(lastBody('/search/ref')).toMatchObject({ query_ref: 'ref-1', filters: { characters: ['d:1'] } });
       expect(chips()).toEqual(['Midori']);
-      // Clear all in the panel clears the chip too.
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Clear all' }));
+      choose(found, 'Clear');
       expect(chips()).toEqual([]);
     });
 
-    it('a picture search on screen is re-run with a character chosen in the panel, and a pick in the box shows the library', async () => {
+    it('closing the window goes back to the Filters panel, with the choice kept', async () => {
+      await start();
+      const found = await openWindow();
+      choose(found, /^Midori/);
+      choose(found, 'Close');
+      expect(screen.queryByRole('dialog', { name: 'Characters' })).toBeNull();
+      const panel = await screen.findByRole('dialog', { name: 'Search filters' });
+      expect(await within(panel).findByRole('button', { name: /^Midori\s*Change/ })).toBeTruthy();
+      expect(chips()).toEqual(['Midori']);
+      expect(calls('/browse')).toHaveLength(0);
+    });
+
+    it('Show pictures shows the library of the chosen characters', async () => {
+      await start();
+      const found = await openWindow();
+      choose(found, /^Midori/);
+      choose(found, /^Momoi/);
+      choose(found, 'Show pictures');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await waitFor(() => expect(screen.getAllByAltText('Result')).toHaveLength(1));
+      await sleep(400);
+      expect(calls('/browse')).toHaveLength(1);
+      expect(lastBody('/browse').filters).toEqual({ characters: ['d:1', 'd:2'] });
+    });
+
+    it('Show pictures keeps the words in the box', async () => {
+      await start();
+      type('swimsuit');
+      const found = await openWindow();
+      choose(found, /^Midori/);
+      choose(found, 'Show pictures');
+      await waitFor(() => expect(calls('/search')).toHaveLength(1));
+      expect(lastBody('/search')).toMatchObject({ query: 'swimsuit', filters: { characters: ['d:1'] } });
+      expect(input().value).toBe('swimsuit');
+    });
+
+    it('opens over Settings, which Show pictures closes too', async () => {
+      await start();
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      fireEvent.click(await screen.findByRole('tab', { name: 'Models and GPU' }));
+      fireEvent.click(await screen.findByRole('button', { name: /Choose characters/ }));
+      const found = await screen.findByRole('dialog', { name: 'Characters' });
+      fireEvent.click(await within(found).findByRole('button', { name: /^Midori/ }));
+      choose(found, 'Show pictures');
+      await waitFor(() => expect(calls('/browse')).toHaveLength(1));
+      expect(screen.queryByRole('tab', { name: 'Models and GPU' })).toBeNull();
+    });
+
+    it('a picture search on screen is re-run with a character chosen in the window, and a pick in the box shows the library', async () => {
       const { container } = await start();
       const file = new File(['x'], 'cat.png', { type: 'image/png' });
       Object.defineProperty(file, 'path', { value: '/tmp/cat.png' });
       fireEvent.drop(container.firstChild, { dataTransfer: { files: [file], types: ['Files'] } });
       await waitFor(() => expect(screen.getAllByAltText('Result').length).toBeGreaterThan(0));
 
-      fireEvent.click(screen.getByRole('button', { name: /^Search filters/ }));
-      const dialog = await screen.findByRole('dialog', { name: 'Search filters' });
-      fireEvent.click(await within(dialog).findByRole('button', { name: 'Expand Blue Archive' }));
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Midori 23' }));
+      const found = await openWindow();
+      choose(found, /^Midori/);
       await waitFor(() => expect(calls('/search/ref')).toHaveLength(1));
       expect(lastBody('/search/ref').filters).toEqual({ characters: ['d:1'] });
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+      choose(found, 'Close');
 
       await pick('mom', /Momoi/);
       await waitFor(() => expect(calls('/browse')).toHaveLength(1));

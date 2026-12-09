@@ -101,16 +101,15 @@ export const useAnimeCharacters = ({ active = true } = {}) => {
     }
   }, []);
 
-  // One POST. A body that is a status replaces the status; otherwise (`reloadAfter`) the status is read again.
-  const send = useCallback((method, path, body, { reloadAfter = false } = {}) => track(async () => {
+  // One POST; a body that is a status replaces the status.
+  const send = useCallback((method, path, body) => track(async () => {
     startedRef.current += 1;
     const number = startedRef.current;
     const result = await requestJson(method, path, body);
     if (!result.ok) return { ok: false, code: result.code, message: result.message };
-    const applied = applyStatus(number, result.data);
-    if (!applied && reloadAfter && mountedRef.current) await reload();
+    applyStatus(number, result.data);
     return { ok: true };
-  }), [track, applyStatus, reload]);
+  }), [track, applyStatus]);
 
   useEffect(() => {
     if (active) reload();
@@ -138,15 +137,6 @@ export const useAnimeCharacters = ({ active = true } = {}) => {
   const cancelDownload = useCallback(() => send('POST', '/characters/download/cancel'), [send]);
   const removeFiles = useCallback(() => send('POST', '/characters/remove'), [send]);
   const tag = useCallback((retryFailed = false) => send('POST', '/characters/tag', { retry_failed: Boolean(retryFailed) }), [send]);
-  const updateOwn = useCallback((id, changes) => send(
-    'PATCH', `/characters/own/${encodeURIComponent(id)}`, changes, { reloadAfter: true }
-  ), [send]);
-  const deleteOwn = useCallback((id) => send(
-    'POST', `/characters/own/${encodeURIComponent(id)}/delete`, undefined, { reloadAfter: true }
-  ), [send]);
-  const setNames = useCallback((id, names) => send(
-    'POST', `/characters/${encodeURIComponent(id)}/names`, { names }, { reloadAfter: true }
-  ), [send]);
 
   return {
     status,
@@ -159,8 +149,5 @@ export const useAnimeCharacters = ({ active = true } = {}) => {
     cancelDownload,
     removeFiles,
     tag,
-    updateOwn,
-    deleteOwn,
-    setNames,
   };
 };

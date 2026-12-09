@@ -1,0 +1,153 @@
+{
+  "window": {
+    "title": "Characters"
+  },
+  "nav": {
+    "label": "Characters to show",
+    "menuLabel": "Series",
+    "all": "All",
+    "own": "Your characters",
+    "unknown": "Unrecognized",
+    "series": "Series",
+    "searching": "Search results"
+  },
+  "toolbar": {
+    "search": "Find a character or series",
+    "clearSearch": "Clear search",
+    "sort": "Sort",
+    "view": "View"
+  },
+  "sort": {
+    "most": "Most pictures",
+    "fewest": "Fewest pictures",
+    "az": "Name, A to Z",
+    "za": "Name, Z to A"
+  },
+  "view": {
+    "grid": "Grid",
+    "list": "List"
+  },
+  "sections": {
+    "found": "Found by VBLIS",
+    "noSeries": "No series"
+  },
+  "count": {
+    "pictures_one": "{{formatted}} picture",
+    "pictures_other": "{{formatted}} pictures",
+    "groups_one": "{{formatted}} group",
+    "groups_other": "{{formatted}} groups"
+  },
+  "card": {
+    "details": "Details",
+    "detailsOf": "Details of {{name}}",
+    "yours": "Yours"
+  },
+  "list": {
+    "loading": "Loading characters",
+    "failed": "Couldn't load the characters.",
+    "refreshFailed": "Couldn't refresh the list of characters.",
+    "unavailable": "Finding characters isn't ready yet. Try again in a moment."
+  },
+  "empty": {
+    "all": "VBLIS hasn't found any character in your pictures yet.",
+    "own": "You have no characters yet.",
+    "ownHint": "To add another, choose “Add character” on a picture, or name a group under Unrecognized.",
+    "search": "No character is called “{{text}}”."
+  },
+  "footer": {
+    "chosen": "Chosen characters",
+    "remove": "Remove {{name}}",
+    "together": "together in one picture",
+    "limit": "You can choose up to {{max}} characters.",
+    "clear": "Clear",
+    "show": "Show pictures"
+  },
+  "details": {
+    "back": "Back",
+    "edit": "Edit",
+    "addToSearch": "Add to the search",
+    "removeFromSearch": "Remove from the search",
+    "otherNames": "Also found as",
+    "noOtherNames": "No other names",
+    "yourNames": "Your names for this character",
+    "yourNamesHint": "Press Enter to add a name. You can search for any of them.",
+    "noYourNames": "None yet",
+    "nameLabel": "Name",
+    "seriesLabel": "Series (optional)",
+    "seriesHint": "Characters of the same series are listed together.",
+    "seriesPlaceholder": "None",
+    "newSeries": "New series “{{name}}”",
+    "save": "Save",
+    "delete": "Delete character",
+    "deleteConfirm": "Delete {{name}}? Your pictures stay. Only the name is removed from them.",
+    "deleteYes": "Delete",
+    "needMore": "{{current}} of {{needed}} pictures. Add {{missing}} more so VBLIS can find others.",
+    "taught_one": "Taught with {{formatted}} picture.",
+    "taught_other": "Taught with {{formatted}} pictures."
+  },
+  "names": {
+    "add": "Add",
+    "remove": "Remove {{name}}",
+    "limit": "You can add up to {{max}} names."
+  },
+  "errors": {
+    "duplicateName": "You already have a character with that name.",
+    "notReady": "Finding characters isn't ready yet. Try again in a moment.",
+    "unavailable": "Your characters can't be saved right now. Try again in a moment.",
+    "notFound": "Those pictures aren't there any more.",
+    "generic": "Couldn't make the change. Try again."
+  },
+  "unknown": {
+    "loading": "Looking for pictures to group",
+    "failed": "Couldn't load the unrecognized pictures.",
+    "empty": "There are no groups to name right now. When VBLIS finds more pictures of characters it can't name, they show up here.",
+    "intro": "These pictures show a character VBLIS can't name. It put the ones that look alike together: {{pictures}} in {{groups}}. Name a group, and VBLIS finds more pictures of that character.",
+    "hidden_one": "{{formatted}} picture is hidden.",
+    "hidden_other": "{{formatted}} pictures are hidden.",
+    "name": "Name",
+    "openGroup": "Open the group of {{pictures}}",
+    "backToGroups": "Back to the groups",
+    "groupTitle_one": "{{formatted}} picture that looks alike",
+    "groupTitle_other": "{{formatted}} pictures that look alike",
+    "groupHint": "Tick the ones that show the same character. The surest are ticked already.",
+    "hide": "Hide group",
+    "hiddenToast": "Group hidden",
+    "loadingGroup": "Loading the pictures",
+    "failedGroup": "Couldn't load this group.",
+    "picture": "Picture {{number}}",
+    "whoPlaceholder": "Who is this?",
+    "seriesPlaceholder": "Series (optional)",
+    "takeBack": "Choose someone else instead of {{name}}",
+    "nameButton_one": "Name {{formatted}} picture",
+    "nameButton_other": "Name {{formatted}} pictures",
+    "nothingTicked": "Nothing ticked",
+    "needFive": "With {{needed}} pictures or more, VBLIS finds the others by itself.",
+    "addedTo_one": "{{formatted}} picture added to {{name}}",
+    "addedTo_other": "{{formatted}} pictures added to {{name}}",
+    "created": "{{name}} added. VBLIS now looks for more pictures of {{name}}.",
+    "createdNeedMore_one": "{{name}} added. {{count}} more picture, and VBLIS finds the others by itself.",
+    "createdNeedMore_other": "{{name}} added. {{count}} more pictures, and VBLIS finds the others by itself.",
+    "groupGone": "That group has changed. Here are the groups as they are now.",
+    "seeHidden": "Show hidden pictures",
+    "undo": "Undo",
+    "restoredToast": "The group is back."
+  },
+  "button": {
+    "choose": "Choose characters",
+    "change": "Change",
+    "count_one": "{{formatted}} character in your pictures",
+    "count_other": "{{formatted}} characters in your pictures"
+  },
+  "hidden": {
+    "title": "Hidden pictures",
+    "hint": "Pictures you hid from Unrecognized, grouped by look. Show a group again to name it.",
+    "loading": "Loading the hidden pictures",
+    "failed": "Couldn't load the hidden pictures.",
+    "empty": "Nothing is hidden.",
+    "others": "Others: {{pictures}}",
+    "showAgain": "Show again",
+    "showAll": "Show all again",
+    "shown_one": "{{formatted}} picture is back in Unrecognized.",
+    "shown_other": "{{formatted}} pictures are back in Unrecognized."
+  }
+}

@@ -18,7 +18,13 @@ import {
   toggleFolderSelection
 } from '../utils/searchFilters';
 import { togglePlaceSelection } from '../utils/placeNames';
-import { MAX_CHARACTERS, addCharacter as addToSelection, isCharacterSelected, removeCharacter as removeFromSelection } from '../utils/characterNames';
+import {
+  MAX_CHARACTERS,
+  addCharacter as addToSelection,
+  isCharacterSelected,
+  removeCharacter as removeFromSelection,
+  syncCharacters as syncSelection
+} from '../utils/characterNames';
 
 // Stands in for the selected places when the session may not use places: the request, the count and the
 // chips are all built from it, so no `places` filter is ever sent without the permission.
@@ -131,6 +137,10 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
   }, [addCharacter, removeCharacter]);
 
   const clearCharacters = useCallback(() => changeCharacters(list => (list.length === 0 ? list : NO_CHARACTERS)), [changeCharacters]);
+
+  // `known`: every character there is (the Characters window just read them). A selected one that was renamed gets its
+  // new name; one of the user's own that was deleted goes. Listed ones stay: without pictures they are not in the list.
+  const syncCharacters = useCallback((known) => changeCharacters(list => syncSelection(list, known)), [changeCharacters]);
 
   // Finding characters turned off (or the backend lost it): the chips are gone with it, and do not come back when
   // it is turned on again.
@@ -345,6 +355,7 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
     addCharacter,
     removeCharacter,
     clearCharacters,
+    syncCharacters,
     clearAll,
     isOpen,
     open,

@@ -322,31 +322,14 @@ describe('useAnimeCharacters', () => {
       expect(backend.of('POST', '/characters/tag').map((call) => call.body)).toEqual([{ retry_failed: true }, { retry_failed: false }]);
     });
 
-    it('reads the status again after a change that answers only ok', async () => {
-      backend = installBackend(makeStatus());
-      backend.handlers['PATCH /characters/own/s%3Aabc'] = () => respond({ ok: true });
-      backend.handlers['POST /characters/own/s%3Aabc/delete'] = () => respond({ ok: true });
-      backend.handlers['POST /characters/d%3A1/names'] = () => respond({ ok: true });
-      const { result } = renderHook(() => useAnimeCharacters());
-      await flush();
-      await act(async () => {
-        await result.current.updateOwn('s:abc', { name: 'Mina' });
-        await result.current.deleteOwn('s:abc');
-        await result.current.setNames('d:1', ['Mi']);
-      });
-      expect(backend.of('PATCH', '/characters/own/s%3Aabc')[0].body).toEqual({ name: 'Mina' });
-      expect(backend.of('POST', '/characters/d%3A1/names')[0].body).toEqual({ names: ['Mi'] });
-      expect(backend.gets()).toHaveLength(4);
-    });
-
     it('answers a refusal with its code and a sentence, and changes nothing', async () => {
       backend = installBackend(makeStatus());
-      backend.handlers['PATCH /characters/own/s%3Aabc'] = () => respond({ detail: 'That name is taken', code: 'duplicate_name' }, 409);
+      backend.handlers['POST /characters/tag'] = () => respond({ detail: 'Not ready', code: 'not_ready' }, 409);
       const { result } = renderHook(() => useAnimeCharacters());
       await flush();
       let outcome;
-      await act(async () => { outcome = await result.current.updateOwn('s:abc', { name: 'x' }); });
-      expect(outcome).toMatchObject({ ok: false, code: 'duplicate_name' });
+      await act(async () => { outcome = await result.current.tag(); });
+      expect(outcome).toMatchObject({ ok: false, code: 'not_ready' });
       expect(typeof outcome.message).toBe('string');
       expect(backend.gets()).toHaveLength(1);
       expect(result.current.isBusy).toBe(false);

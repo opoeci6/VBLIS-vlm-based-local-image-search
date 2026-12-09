@@ -107,7 +107,7 @@ describe('ExportSection', () => {
       routes['POST /index/export'] = () => reply(STARTED);
       await renderSection();
       fireEvent.click(screen.getByRole('button', { name: /org\/model-b/ }));
-      fireEvent.click(screen.getByRole('button', { name: 'org/model-a' }));
+      fireEvent.click(screen.getByRole('option', { name: 'org/model-a' }));
       expect(screen.getByText('1,234 items')).toBeTruthy();
 
       fireEvent.click(exportButton());

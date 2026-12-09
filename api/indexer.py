@@ -1973,14 +1973,15 @@ class Indexer:
         return options
 
     def _character_options(self, collection):
-        """The two keys of the Character filter: {"characters_available", "characters"} (False and [] while the
+        """The two keys of the Character filter: {"characters_available", "character_count"} (False and 0 while the
         feature is off or not ready, and when the service fails)."""
         try:
             got = self.characters.options(collection, reuse_stale=self._characters_stale())
-            return {"characters_available": bool(got["characters_available"]), "characters": got["characters"]}
+            return {"characters_available": bool(got["characters_available"]),
+                    "character_count": int(got["character_count"])}
         except Exception as e:
             self._character_problem("The character filter options could not be listed", e)
-            return {"characters_available": False, "characters": []}
+            return {"characters_available": False, "character_count": 0}
 
     def _duplicate_counts(self, collection):
         """The image files with an existing exact copy and with an existing visual partner. The visual count

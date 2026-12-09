@@ -284,8 +284,6 @@
     "unavailable": "Not available in this version yet.",
     "loading": "Reading the status…",
     "loadFailed": "Could not read the status of this feature.",
-    "save": "Save",
-    "readOnlyEmpty": "Nothing here. This library is a read-only copy.",
     "brokenFiles": "The downloaded files can't be used. Remove them below, then turn this on again to download them anew.",
     "confirmEnable": {
       "withSize": "Turn this on? VBLIS first downloads {{size}}, then looks through your pictures in the background. Your pictures aren't uploaded anywhere.",
@@ -329,35 +327,6 @@
       "unavailable": "Your characters can't be opened or saved right now.",
       "other": "There is a problem with your saved characters."
     },
-    "own": {
-      "title": "Your characters",
-      "empty": "You haven't made a character yet. To make one, open a picture full size and choose Add character.",
-      "pictures_one": "{{formatted}} picture",
-      "pictures_other": "{{formatted}} pictures",
-      "needMore": "{{examples}} of {{needed}} examples: add {{missing}} more so VBLIS can find others.",
-      "rename": "Rename {{name}}",
-      "delete": "Delete {{name}}",
-      "nameLabel": "Name",
-      "seriesLabel": "Series (optional)",
-      "deleteConfirm": "Delete {{name}}? The pictures themselves stay.",
-      "deleteYes": "Delete"
-    },
-    "names": {
-      "title": "Your names for characters",
-      "intro": "Give a character another name, such as a nickname. VBLIS then finds its pictures by that name too.",
-      "empty": "You haven't added any names yet.",
-      "add": "Add names",
-      "pickPlaceholder": "Find a character",
-      "edit": "Edit names of {{name}}",
-      "remove": "Remove names of {{name}}",
-      "removeConfirm": "Remove your names for {{name}}?",
-      "removeYes": "Remove",
-      "editorTitle": "Names for {{name}}",
-      "inputLabel": "Add a name",
-      "addOne": "Add",
-      "removeOne": "Remove the name {{name}}",
-      "limit": "A character can have up to {{max}} names."
-    },
     "files": {
       "remove": "Remove downloaded files",
       "hint": "They take {{size}}. Your characters, names and corrections stay, and you can download the files again later.",
@@ -366,7 +335,6 @@
       "confirmYes": "Remove files"
     },
     "errors": {
-      "duplicateName": "You already have a character with that name.",
       "notReady": "The character files aren't ready yet.",
       "unavailable": "Your characters can't be saved right now.",
       "generic": "That did not work. Try again."

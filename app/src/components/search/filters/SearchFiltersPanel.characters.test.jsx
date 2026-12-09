@@ -19,24 +19,18 @@ const OPTIONS = {
   with_gps: 5,
   places: [{ id: 'JP', en: 'Japan', zh: '日本', count: 5, regions: [] }],
   characters_available: true,
-  characters: [
-    {
-      id: 'blue_archive', kind: 'series', en: 'Blue Archive', zh: '蔚蓝档案', count: 61,
-      characters: [
-        { id: 'd:1', en: 'Midori', zh: '才羽绿', name: null, own: false, count: 23, preview: { path: '/p/midori.jpg', media_type: 'image', timestamp_seconds: null } },
-        { id: 'd:2', en: 'Momoi', zh: '才羽桃井', name: null, own: false, count: 40, preview: null },
-      ],
-    },
-  ],
+  character_count: 2,
 };
+const MIDORI = { id: 'd:1', en: 'Midori', zh: '才羽绿', name: null, own: false };
+const MOMOI = { id: 'd:2', en: 'Momoi', zh: '才羽桃井', name: null, own: false };
 
-const Harness = ({ latest, charactersReady = true }) => {
+const Harness = ({ latest, charactersReady = true, onChooseCharacters }) => {
   const filters = useSearchFilters({ setToast: () => {}, charactersReady });
   latest.current = filters;
   return (
     <div>
       <button type="button" data-filters-toggle="true" onClick={filters.toggleOpen}>filters-toggle</button>
-      <SearchFiltersPanel filters={filters} indexedFolders={[]} />
+      <SearchFiltersPanel filters={filters} indexedFolders={[]} onChooseCharacters={onChooseCharacters} />
     </div>
   );
 };
@@ -87,47 +81,39 @@ describe('SearchFiltersPanel: character section', () => {
     expect(screen.queryByRole('region', { name: 'Character' })).toBeNull();
     cleanup();
 
-    const { characters_available: _dropped, characters: _characters, ...old } = OPTIONS;
+    const { characters_available: _dropped, character_count: _count, ...old } = OPTIONS;
     options = old;
     await renderPanel();
     expect(screen.queryByRole('region', { name: 'Character' })).toBeNull();
   });
 
-  it('says so when no character was found yet', async () => {
-    options = { ...OPTIONS, characters: [] };
-    await renderPanel();
-    expect(section().getByText('No characters found in your pictures yet.')).toBeTruthy();
+  it('is one button that opens the Characters window, with how many there are', async () => {
+    const onChooseCharacters = vi.fn();
+    await renderPanel({ onChooseCharacters });
+    const button = section().getByRole('button');
+    expect(button.textContent).toBe('Choose characters2 characters in your pictures');
+    fireEvent.click(button);
+    expect(onChooseCharacters).toHaveBeenCalledTimes(1);
   });
 
-  it('selects characters into the filters: sent, counted once, and cleared by Clear all', async () => {
+  it('is there before any character was found too: the window is where they are taught', async () => {
+    options = { ...OPTIONS, character_count: 0 };
     await renderPanel();
-    fireEvent.click(section().getByRole('button', { name: 'Expand Blue Archive' }));
-    fireEvent.click(section().getByRole('button', { name: 'Midori 23' }));
-    fireEvent.click(section().getByRole('button', { name: 'Momoi 40' }));
+    expect(section().getByRole('button').textContent).toBe('Choose characters0 characters in your pictures');
+  });
 
-    expect(latest.current.requestFilters).toEqual({ characters: ['d:1', 'd:2'] });
+  it('names the chosen ones, which Clear all clears', async () => {
+    await renderPanel();
+    act(() => {
+      latest.current.addCharacter(MIDORI);
+      latest.current.addCharacter(MOMOI);
+    });
+    expect(section().getByRole('button').textContent).toBe('Midori, MomoiChange');
     expect(latest.current.activeCount).toBe(1);
     expect(latest.current.chips).toEqual([]);
-    expect(section().getByRole('button', { name: 'Midori 23' }).getAttribute('aria-pressed')).toBe('true');
-
-    fireEvent.click(section().getByRole('button', { name: 'Midori 23' }));
-    expect(latest.current.requestFilters).toEqual({ characters: ['d:2'] });
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
     expect(latest.current.requestFilters).toBeNull();
-    expect(section().getByRole('button', { name: 'Momoi 40' }).getAttribute('aria-pressed')).toBe('false');
-  });
-
-  it('closing the panel with Escape takes the preview picture with it', async () => {
-    await renderPanel();
-    fireEvent.click(section().getByRole('button', { name: 'Expand Blue Archive' }));
-    vi.useFakeTimers();
-    fireEvent.focus(section().getByRole('button', { name: 'Midori 23' }));
-    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
-    expect(screen.queryByTestId('character-preview')).not.toBeNull();
-
-    fireEvent.keyDown(document.body, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByTestId('character-preview')).toBeNull();
+    expect(section().getByRole('button').textContent).toContain('Choose characters');
   });
 });

@@ -85,11 +85,6 @@
     "unavailable": "Places unavailable"
   },
   "character": {
-    "yours": "Your characters",
-    "other": "Other",
-    "find": "Find in list",
-    "noMatch": "No character matches.",
-    "none": "No characters found in your pictures yet.",
     "limit": "You can pick up to {{max}} characters."
   },
   "format": {
