@@ -240,8 +240,8 @@ def _npy_header(rows: int, columns: int) -> bytes:
 
 def _write_characters(zf, sources, wanted, check_stop, file_keys=frozenset()) -> tuple:
     """Adds the character members: (user rows, descriptions) written. What the user made goes out whenever there is
-    any, but a fix only when its file is in the export (`file_keys`: the file keys of the exported records): a fix
-    names a path, and the export must not tell about files of folders it does not hold. The descriptions of `wanted`
+    any, but a fix or a cover only when its file is in the export (`file_keys`: the file keys of the exported
+    records): a fix names a path, and the export must not tell about files of folders it does not hold. The descriptions of `wanted`
     ({feature key: signature} of the exported records) go out only when the feature is on and some exist. A failure
     to read either is logged and leaves it out: it never fails the export."""
     from character_features import FEATURE_DIM
@@ -251,7 +251,8 @@ def _write_characters(zf, sources, wanted, check_stop, file_keys=frozenset()) ->
     user_count = feature_count = 0
     if sources.user_rows is not None:
         try:
-            rows = [row for row in sources.user_rows() if row.get("kind") != "fix" or row.get("file_key") in file_keys]
+            rows = [row for row in sources.user_rows()
+                    if row.get("kind") not in ("fix", "cover") or row.get("file_key") in file_keys]
         except Exception as e:  # noqa: BLE001
             print(f"[Export] Your own characters could not be read, so they are not in the export: {e!r}")
             rows = []

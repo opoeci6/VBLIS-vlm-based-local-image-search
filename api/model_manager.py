@@ -108,6 +108,12 @@ class ModelManager:
             "gpu_problem": _gpu_problem(mps_check if is_apple else cuda_check),
         }
 
+    def card_report(self) -> dict:
+        """The graphics-card keys of GET /settings/gpu, empty: this engine takes the first NVIDIA card (CUDA) or the
+        Apple GPU, there is nothing to choose. The DirectML engine (onnx_engine) fills them in."""
+        return {"adapters": [], "adapter_default": None, "adapter_choice": "auto", "adapter_missing": False,
+                "adapter_in_use": None}
+
     def gpu_request_problem(self, use_gpu: bool) -> Optional[dict]:
         """Why turning the GPU on can't work ({"code", "detail"}, the 409 of POST /settings/gpu), or None."""
         if not use_gpu:
