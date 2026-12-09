@@ -141,15 +141,21 @@ export const useModelManager = ({ status, setStatus, queue, setToast, onSwitchSt
     prevIsDownloading.current = status.is_downloading;
   }, [status.is_downloading, status.download_total_bytes, status.download_error, pendingModel, setToast]);
 
+  // `updates.adapter` ("auto" or a graphics card id) is sent only when it is given, i.e. when the card changes: the
+  // other changes always leave it out, because the backend reads a missing `adapter` as "keep it" (never as Automatic).
+  // A card change shows its failure next to the select, so it resolves to { ok, code } and does not toast one.
   const handleUpdatePerformanceSettings = async (updates) => {
-    if (isSwitchingGpu) return;
+    if (isSwitchingGpu) return undefined;
     setIsSwitchingGpu(true);
-    
+    const changesAdapter = updates.adapter !== undefined;
+
     const payload = {
       use_gpu: updates.use_gpu !== undefined ? updates.use_gpu : gpuSettings.use_gpu,
       batch_size: updates.batch_size !== undefined ? Number(updates.batch_size) : (gpuSettings.batch_size ?? 0),
       precision_mode: updates.precision_mode !== undefined ? updates.precision_mode : (gpuSettings.precision_mode || 'auto')
     };
+    if (changesAdapter) payload.adapter = updates.adapter;
+    let applied = false;
 
     try {
       const res = await apiFetch(`${API_BASE}/settings/gpu`, {
@@ -159,20 +165,25 @@ export const useModelManager = ({ status, setStatus, queue, setToast, onSwitchSt
       });
       if (!res.ok) {
         const error = await res.json().catch(() => null);
+        if (changesAdapter) return { ok: false, code: typeof error?.code === 'string' ? error.code : null };
         const detail = typeof error?.detail === 'string' && error.detail ? error.detail : i18n.t('messages:modelManager.performanceFailed');
         setToast({ message: detail, type: 'error' });
-        return;
+        return { ok: false };
       }
       const data = await res.json();
       setGpuSettings(data);
+      applied = true;
       setToast({ message: i18n.t('messages:modelManager.performanceUpdated'), type: 'success' });
-      
+
       const resModels = await apiFetch(`${API_BASE}/models`);
       const dataModels = await resModels.json();
       setModels(dataModels);
+      return { ok: true };
     } catch (err) {
       console.error(err);
+      if (changesAdapter) return { ok: applied, code: null };
       setToast({ message: i18n.t('messages:modelManager.performanceFailed'), type: 'error' });
+      return { ok: false };
     } finally {
       setIsSwitchingGpu(false);
     }

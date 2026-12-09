@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import i18n from '../../i18n';
 import { PerformanceSection } from './PerformanceSection';
 
@@ -392,6 +392,205 @@ describe('PerformanceSection', () => {
       expect(screen.getByRole('status').textContent.trim()).toBe(
         '此 AI 引擎只使用 CPU 运行。若要使用显卡，请在下方的“AI 引擎”部分选择其他引擎。',
       );
+    });
+  });
+
+  describe('graphics card choice', () => {
+    const RX = { id: 'pci:1002:73ff:0', name: 'AMD Radeon RX 6600', family: 'amd', dedicated_memory: 8589934592 };
+    const IRIS = { id: 'pci:8086:9a49:0', name: 'Intel(R) Iris(R) Xe Graphics', family: 'intel', dedicated_memory: 0 };
+    const makeMulti = (overrides = {}) => makeGpu({
+      use_gpu: true,
+      gpu_backend: 'directml',
+      gpu_family: 'amd',
+      device: 'dml',
+      fp16_supported: false,
+      gpu_name: RX.name,
+      adapters: [RX, IRIS],
+      adapter_default: RX.id,
+      adapter_choice: 'auto',
+      adapter_missing: false,
+      adapter_in_use: RX.id,
+      ...overrides,
+    });
+    const makeChoiceProps = (overrides = {}) => makeProps({
+      handleUpdatePerformanceSettings: vi.fn().mockResolvedValue({ ok: true }),
+      ...overrides,
+    });
+    const flush = () => act(async () => {});
+
+    it.each(['modern', 'terminal'])('is shown for DirectML with two or more cards, on or off (%s)', (uiTheme) => {
+      const { unmount } = render(<PerformanceSection {...makeChoiceProps({ uiTheme, gpuSettings: makeMulti() })} />);
+      expect(screen.getByText('Graphics card')).toBeTruthy();
+      expect(screen.getByText('Used for searching and indexing.')).toBeTruthy();
+      unmount();
+      render(<PerformanceSection {...makeChoiceProps({ uiTheme, gpuSettings: makeMulti({ use_gpu: false }) })} />);
+      expect(screen.getByText('Graphics card')).toBeTruthy();
+    });
+
+    it.each([
+      ['one card', makeMulti({ adapters: [RX] })],
+      ['no cards', makeMulti({ adapters: [] })],
+      ['no adapter list', makeMulti({ adapters: undefined })],
+      ['the CUDA engine', makeGpu({ adapters: [RX, IRIS] })],
+      ['the Apple engine', makeGpu({ gpu_family: 'apple', gpu_backend: 'mps', adapters: [RX, IRIS] })],
+      ['the CPU engine', makeGpu({ cuda_available: false, gpu_problem: { code: 'cpu_runtime' }, adapters: [RX, IRIS] })],
+    ])('is hidden for %s', (_label, gpuSettings) => {
+      render(<PerformanceSection {...makeChoiceProps({ gpuSettings })} />);
+      expect(screen.queryByText('Graphics card')).toBeNull();
+    });
+
+    it('lists Automatic with the default card name, then every card, in the terminal theme', () => {
+      render(<PerformanceSection {...makeChoiceProps({ uiTheme: 'terminal', gpuSettings: makeMulti({ adapter_default: IRIS.id }) })} />);
+      const select = screen.getByLabelText('Graphics card');
+      expect(select.value).toBe('auto');
+      expect(Array.from(select.options).map((o) => [o.value, o.textContent])).toEqual([
+        ['auto', 'Automatic (Intel(R) Iris(R) Xe Graphics)'],
+        [RX.id, RX.name],
+        [IRIS.id, IRIS.name],
+      ]);
+    });
+
+    it('lists the cards in the modern theme with the current choice shown', () => {
+      const { container } = render(<PerformanceSection {...makeChoiceProps({ gpuSettings: makeMulti({ adapter_choice: IRIS.id }) })} />);
+      expect(container.querySelectorAll('select')).toHaveLength(0);
+      expect(screen.getByText(IRIS.name)).toBeTruthy();
+      fireEvent.click(screen.getByText(IRIS.name));
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+        'Automatic (AMD Radeon RX 6600)',
+        RX.name,
+        IRIS.name,
+      ]);
+    });
+
+    it('numbers cards with the same name in list order', () => {
+      const twins = [
+        { id: 'pci:10de:2504:0', name: 'NVIDIA GeForce RTX 3060', family: 'nvidia', dedicated_memory: 1 },
+        { id: 'pci:10de:2504:1', name: 'NVIDIA GeForce RTX 3060', family: 'nvidia', dedicated_memory: 1 },
+        { id: 'pci:10de:2504:2', name: 'NVIDIA GeForce RTX 3060', family: 'nvidia', dedicated_memory: 1 },
+        IRIS,
+      ];
+      render(<PerformanceSection {...makeChoiceProps({
+        uiTheme: 'terminal',
+        gpuSettings: makeMulti({ adapters: twins, adapter_default: twins[1].id, adapter_in_use: twins[1].id }),
+      })} />);
+      expect(Array.from(screen.getByLabelText('Graphics card').options).map((o) => o.textContent)).toEqual([
+        'Automatic (NVIDIA GeForce RTX 3060 (2))',
+        'NVIDIA GeForce RTX 3060',
+        'NVIDIA GeForce RTX 3060 (2)',
+        'NVIDIA GeForce RTX 3060 (3)',
+        IRIS.name,
+      ]);
+    });
+
+    it('sends the chosen card with the modern select', () => {
+      const props = makeChoiceProps({ gpuSettings: makeMulti() });
+      render(<PerformanceSection {...props} />);
+      fireEvent.click(screen.getByText('Automatic (AMD Radeon RX 6600)'));
+      fireEvent.click(screen.getByRole('option', { name: IRIS.name }));
+      expect(props.handleUpdatePerformanceSettings).toHaveBeenCalledTimes(1);
+      expect(props.handleUpdatePerformanceSettings).toHaveBeenCalledWith({ adapter: IRIS.id });
+    });
+
+    it('sends the chosen card, and "auto", with the native select', async () => {
+      const props = makeChoiceProps({ uiTheme: 'terminal', gpuSettings: makeMulti({ adapter_choice: RX.id }) });
+      render(<PerformanceSection {...props} />);
+      const select = screen.getByLabelText('Graphics card');
+      expect(select.value).toBe(RX.id);
+      fireEvent.change(select, { target: { value: IRIS.id } });
+      expect(props.handleUpdatePerformanceSettings).toHaveBeenLastCalledWith({ adapter: IRIS.id });
+      await flush();
+      fireEvent.change(select, { target: { value: 'auto' } });
+      expect(props.handleUpdatePerformanceSettings).toHaveBeenLastCalledWith({ adapter: 'auto' });
+    });
+
+    it('is disabled while settings are being applied', () => {
+      render(<PerformanceSection {...makeChoiceProps({ uiTheme: 'terminal', isSwitchingGpu: true, gpuSettings: makeMulti() })} />);
+      expect(screen.getByLabelText('Graphics card').disabled).toBe(true);
+    });
+
+    it('is disabled with a spinner while its own change runs', async () => {
+      let finish;
+      const props = makeChoiceProps({
+        uiTheme: 'terminal',
+        gpuSettings: makeMulti(),
+        handleUpdatePerformanceSettings: vi.fn(() => new Promise((resolve) => { finish = resolve; })),
+      });
+      const { container } = render(<PerformanceSection {...props} />);
+      fireEvent.change(screen.getByLabelText('Graphics card'), { target: { value: IRIS.id } });
+      expect(screen.getByLabelText('Graphics card').disabled).toBe(true);
+      expect(container.querySelector('.animate-spin')).toBeTruthy();
+      await act(async () => { finish({ ok: true }); });
+      expect(screen.getByLabelText('Graphics card').disabled).toBe(false);
+      expect(container.querySelector('.animate-spin')).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('shows the DirectML problem text when the card cannot run the model (409 directml_failed)', async () => {
+      const props = makeChoiceProps({
+        uiTheme: 'terminal',
+        gpuSettings: makeMulti(),
+        handleUpdatePerformanceSettings: vi.fn().mockResolvedValue({ ok: false, code: 'directml_failed' }),
+      });
+      render(<PerformanceSection {...props} />);
+      fireEvent.change(screen.getByLabelText('Graphics card'), { target: { value: IRIS.id } });
+      await flush();
+      expect(screen.getByRole('alert').textContent).toBe(
+        'DirectML stopped working on Intel(R) Iris(R) Xe Graphics, so VBLIS uses the CPU for now. '
+        + 'Restart VBLIS to try the graphics card again.',
+      );
+      expect(screen.getByLabelText('Graphics card').disabled).toBe(false);
+    });
+
+    it('shows a short generic error for other failures, and clears it on the next try', async () => {
+      const update = vi.fn().mockResolvedValueOnce({ ok: false, code: null }).mockResolvedValue({ ok: true });
+      render(<PerformanceSection {...makeChoiceProps({ uiTheme: 'terminal', gpuSettings: makeMulti(), handleUpdatePerformanceSettings: update })} />);
+      fireEvent.change(screen.getByLabelText('Graphics card'), { target: { value: IRIS.id } });
+      await flush();
+      expect(screen.getByRole('alert').textContent).toBe("Couldn't change the graphics card. Try again.");
+      fireEvent.change(screen.getByLabelText('Graphics card'), { target: { value: IRIS.id } });
+      await flush();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('has no missing-card row or note when the chosen card is there', () => {
+      render(<PerformanceSection {...makeChoiceProps({ uiTheme: 'terminal', gpuSettings: makeMulti() })} />);
+      expect(screen.queryByText(/The card you chose/)).toBeNull();
+      expect(screen.queryByText(/isn't there now/)).toBeNull();
+    });
+
+    it('says the chosen card is missing: a disabled selected row and a note naming the card in use', () => {
+      const gpuSettings = makeMulti({ adapter_choice: 'pci:10de:2504:0', adapter_missing: true, adapter_in_use: IRIS.id, adapter_default: IRIS.id });
+      render(<PerformanceSection {...makeChoiceProps({ uiTheme: 'terminal', gpuSettings })} />);
+      const select = screen.getByLabelText('Graphics card');
+      expect(select.value).toBe('__missing');
+      const row = screen.getByRole('option', { name: 'The card you chose (not found)' });
+      expect(row.disabled).toBe(true);
+      expect(row.selected).toBe(true);
+      expect(screen.getByText("The graphics card you chose isn't there now. VBLIS uses Intel(R) Iris(R) Xe Graphics until it's back.")).toBeTruthy();
+    });
+
+    it('shows the missing row as selected in the modern theme and never sends it', () => {
+      const props = makeChoiceProps({
+        gpuSettings: makeMulti({ adapter_choice: 'pci:10de:2504:0', adapter_missing: true }),
+      });
+      render(<PerformanceSection {...props} />);
+      fireEvent.click(screen.getByText('The card you chose (not found)'));
+      fireEvent.click(screen.getAllByRole('option', { name: 'The card you chose (not found)' })[0]);
+      expect(props.handleUpdatePerformanceSettings).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('The card you chose (not found)'));
+      fireEvent.click(screen.getByRole('option', { name: 'Automatic (AMD Radeon RX 6600)' }));
+      expect(props.handleUpdatePerformanceSettings).toHaveBeenCalledWith({ adapter: 'auto' });
+    });
+
+    it('renders in Chinese', async () => {
+      await i18n.changeLanguage('zh-CN');
+      const gpuSettings = makeMulti({ adapter_choice: 'pci:10de:2504:0', adapter_missing: true });
+      render(<PerformanceSection {...makeChoiceProps({ uiTheme: 'terminal', gpuSettings })} />);
+      expect(screen.getByText('显卡')).toBeTruthy();
+      expect(screen.getByText('搜索和建立索引时使用。')).toBeTruthy();
+      expect(screen.getByRole('option', { name: '自动（AMD Radeon RX 6600）' })).toBeTruthy();
+      expect(screen.getByRole('option', { name: '你选择的显卡（未找到）' })).toBeTruthy();
+      expect(screen.getByText('找不到你选择的显卡。在它重新出现之前，VBLIS 使用 AMD Radeon RX 6600。')).toBeTruthy();
     });
   });
 });

@@ -191,6 +191,14 @@
       "gpuEnable": "Enable GPU acceleration",
       "gpuDisable": "Disable GPU acceleration"
     },
+    "adapter": {
+      "title": "Graphics card",
+      "auto": "Automatic ({{name}})",
+      "hint": "Used for searching and indexing.",
+      "missingOption": "The card you chose (not found)",
+      "missingNote": "The graphics card you chose isn't there now. VBLIS uses {{name}} until it's back.",
+      "failed": "Couldn't change the graphics card. Try again."
+    },
     "batchSize": {
       "title": "Batch Size",
       "auto": "Auto",

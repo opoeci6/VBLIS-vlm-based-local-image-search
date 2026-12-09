@@ -262,6 +262,93 @@ describe('useModelManager', () => {
       expect(setToast).toHaveBeenCalledWith({ message: 'Failed to update settings.', type: 'error' });
       expect(result.current.gpuSettings).toEqual(gpuPayload);
     });
+
+    const postedBodies = (fetchMock) => fetchMock.mock.calls
+      .filter(([, init]) => init?.method === 'POST')
+      .map(([, init]) => JSON.parse(init.body));
+
+    it('never sends the graphics card for the GPU toggle, the batch size or the precision', async () => {
+      const fetchMock = setupFetch({ [`POST ${API}/settings/gpu`]: async () => ({ ok: true, json: async () => newGpu }) });
+      const { result } = render();
+      await flush();
+
+      await act(async () => { await result.current.handleToggleGpu(); });
+      await act(async () => { await result.current.handleUpdatePerformanceSettings({ batch_size: '16' }); });
+      await act(async () => { await result.current.handleUpdatePerformanceSettings({ precision_mode: 'fp16' }); });
+
+      expect(postedBodies(fetchMock)).toEqual([
+        { use_gpu: true, batch_size: 0, precision_mode: 'auto' },
+        { use_gpu: true, batch_size: 16, precision_mode: 'auto' },
+        { use_gpu: true, batch_size: 0, precision_mode: 'fp16' },
+      ]);
+      postedBodies(fetchMock).forEach((body) => expect('adapter' in body).toBe(false));
+    });
+
+    it('sends the graphics card with the other three values when the card changes, and shows the new settings', async () => {
+      const withCard = { ...newGpu, adapter_choice: 'pci:8086:9a49:0' };
+      const fetchMock = setupFetch({ [`POST ${API}/settings/gpu`]: async () => ({ ok: true, json: async () => withCard }) });
+      const { result, setToast } = render();
+      await flush();
+
+      let outcome;
+      await act(async () => { outcome = await result.current.handleUpdatePerformanceSettings({ adapter: 'pci:8086:9a49:0' }); });
+
+      expect(postedBodies(fetchMock)).toEqual([{ use_gpu: false, batch_size: 0, precision_mode: 'auto', adapter: 'pci:8086:9a49:0' }]);
+      expect(outcome).toEqual({ ok: true });
+      expect(result.current.gpuSettings).toEqual(withCard);
+      expect(setToast).toHaveBeenCalledWith({ message: 'Performance settings updated.', type: 'success' });
+      expect(result.current.isSwitchingGpu).toBe(false);
+    });
+
+    it('sends "auto" for Automatic', async () => {
+      const fetchMock = setupFetch({ [`POST ${API}/settings/gpu`]: async () => ({ ok: true, json: async () => newGpu }) });
+      const { result } = render();
+      await flush();
+
+      await act(async () => { await result.current.handleUpdatePerformanceSettings({ adapter: 'auto' }); });
+
+      expect(postedBodies(fetchMock)[0].adapter).toBe('auto');
+    });
+
+    it('reports the code of a refused card change without a toast, and keeps the settings', async () => {
+      setupFetch({
+        [`POST ${API}/settings/gpu`]: async () => ({
+          ok: false,
+          status: 409,
+          json: async () => ({ detail: 'DirectML could not run on this card', code: 'directml_failed' }),
+        }),
+      });
+      const { result, setToast } = render();
+      await flush();
+
+      let outcome;
+      await act(async () => { outcome = await result.current.handleUpdatePerformanceSettings({ adapter: 'pci:8086:9a49:0' }); });
+
+      expect(outcome).toEqual({ ok: false, code: 'directml_failed' });
+      expect(setToast).not.toHaveBeenCalled();
+      expect(result.current.gpuSettings).toEqual(gpuPayload);
+      expect(result.current.isSwitchingGpu).toBe(false);
+    });
+
+    it('reports a card change that failed without a code (unreadable answer or no connection)', async () => {
+      setupFetch({
+        [`POST ${API}/settings/gpu`]: async () => ({ ok: false, status: 500, json: async () => { throw new SyntaxError('not json'); } }),
+      });
+      const { result, setToast } = render();
+      await flush();
+
+      let outcome;
+      await act(async () => { outcome = await result.current.handleUpdatePerformanceSettings({ adapter: 'auto' }); });
+      expect(outcome).toEqual({ ok: false, code: null });
+
+      setupFetch({ [`POST ${API}/settings/gpu`]: async () => { throw new TypeError('network down'); } });
+      const second = render();
+      await flush();
+      await act(async () => { outcome = await second.result.current.handleUpdatePerformanceSettings({ adapter: 'auto' }); });
+      expect(outcome).toEqual({ ok: false, code: null });
+      expect(setToast).not.toHaveBeenCalled();
+      expect(second.setToast).not.toHaveBeenCalled();
+    });
   });
 
   describe('download completion toast', () => {
