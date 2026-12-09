@@ -66,6 +66,15 @@ def persist_gpu_settings(use_gpu: bool, batch_size: int, precision_mode: str):
         print(f"Failed to persist GPU settings: {e}")
 
 
+def persist_adapter(value: str):
+    """Remember the graphics card DirectML uses: "" = Automatic, else a card id (dxgi_adapters.card_id).
+    DML_ADAPTER is read again at every start."""
+    try:
+        update_env({"DML_ADAPTER": value})
+    except Exception as e:
+        print(f"Failed to persist the graphics card: {e}")
+
+
 def persist_model_source(value: str):
     """Remember where models are downloaded from (model_source.validate's value)."""
     try:

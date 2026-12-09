@@ -500,6 +500,34 @@ class CharacterService:
                             key=lambda s: (s["en"].casefold(), s["zh"] or ""))
         return {"available": True, "characters": rows, "series": series, "all_series": all_series}
 
+    def pictures(self, collection, character_id, offset, limit, reuse_stale=False) -> dict:
+        """What GET /characters/{id}/pictures is made from: {"available", "id", "count", "offset", "entries"}, where
+        entries are the (record id, path) of one page of the character's files, its preview first, then the others as
+        CharacterIndex orders them (a video once, with the record of its frame). The empty form with "available" False
+        while the feature is not ready. KeyError for a character that is not an own one and has no files."""
+        got = self._view(collection, reuse_stale)
+        if got is None:
+            return {"available": False, "id": character_id, "count": 0, "offset": offset, "entries": []}
+        view = got[0]
+        files = view.ordered.get(character_id)
+        if files is None:
+            if character_id not in self.store.snapshot().own:
+                raise KeyError(character_id)
+            files = ()
+        records = self.index.records(collection)
+        entries = []
+        for registry_key, position in files[offset:offset + limit]:
+            # The files table may be newer than the view when the library changed in between: such a file is left out
+            if position is None:
+                picture = records.pictures.get(registry_key)
+                if picture is not None:
+                    entries.append((picture[2], picture[0]))
+            else:
+                video = records.videos.get(registry_key)
+                if video is not None and position < len(video.frames):
+                    entries.append((video.frames[position].record_id, video.path))
+        return {"available": True, "id": character_id, "count": len(files), "offset": offset, "entries": entries}
+
     def suggest(self, collection, query, limit=8, include_unused=False, reuse_stale=False) -> list:
         """Characters whose name matches `query`, best first (Catalog.suggest) with the user's names and own
         characters and the number of files of each. The counts may be old while tagging runs (or with `reuse_stale`)
@@ -717,6 +745,43 @@ class CharacterService:
         """Replaces the user's extra names of a character (CharacterStore.set_names)."""
         self._require_enabled()
         self.store.set_names(character_id, names)
+
+    def set_cover(self, collection, character_id, path, timestamp_seconds=None) -> dict:
+        """Chooses the picture (or the frame of a video) that shows a character in the Characters window, or with `path`
+        None goes back to the automatic one. Returns {"preview": the character's preview afterwards} (None for a
+        character without files). KeyError for an unknown character; ValueError when the file is not one of the
+        character's files; NotReady as the other writes. For a video the frame nearest to `timestamp_seconds` is meant
+        (none given: the frame the character is shown with)."""
+        bundle = self._require_ready()
+        try:
+            self._check_character(character_id, bundle)
+        except ValueError:
+            raise KeyError(character_id) from None
+        if path is None:
+            self.store.clear_cover(character_id)
+        else:
+            got = self._view(collection)
+            if got is None:
+                raise NotReady("The anime character files are not ready yet.")
+            registry_key = MediaRegistry.key_for(path)
+            if registry_key not in got[0].files_of.get(character_id, ()):
+                raise ValueError("That picture does not show this character.")
+            records = self.index.records(collection)
+            picture = records.pictures.get(registry_key)
+            video = records.videos.get(registry_key)
+            if picture is not None:
+                self.store.set_cover(character_id, picture[1], picture[0])
+            elif video is not None:
+                timed = [frame for frame in video.frames if frame.seconds is not None]
+                frame = None
+                if timestamp_seconds is not None and timed:
+                    frame = min(timed, key=lambda f: abs(f.seconds - timestamp_seconds))
+                self.store.set_cover(character_id, "video:" + registry_key, video.path,
+                                     frame.ms if frame is not None else None)
+            else:
+                raise ValueError("That picture does not show this character.")
+        got = self._view(collection)
+        return {"preview": got[0].previews.get(character_id) if got else None}
 
     # ------------------------------------------------------------------ naming and hiding whole groups
 

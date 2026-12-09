@@ -67,7 +67,7 @@ class CollectionRecords:
     def __init__(self, name, version, pictures, copies, videos, frame_of, keys):
         self.name = name
         self.version = version
-        self.pictures = pictures    # registry key -> (path, feature key); one entry per picture file
+        self.pictures = pictures    # registry key -> (path, feature key, record id); one entry per picture file
         self.copies = copies        # picture feature key -> [registry keys of the files that share it]
         self.videos = videos        # registry key -> Video
         self.frame_of = frame_of    # frame feature key -> (registry key of its video, position in Video.frames)
@@ -100,7 +100,7 @@ def build_records(name, version, scan) -> CollectionRecords:
         if registry_key in pictures:
             continue
         fkey = file_key(path, meta)
-        pictures[registry_key] = (path, fkey)
+        pictures[registry_key] = (path, fkey, record_id)
         copies.setdefault(fkey, []).append(registry_key)
     videos, frame_of, keys = {}, {}, {}
     for fkey in copies:
@@ -132,6 +132,9 @@ class CharacterView(NamedTuple):
     examples: Mapping[str, int]           # own character id -> usable examples (distinct descriptions)
     scenes: frozenset = frozenset()       # registry keys of the pictures that are empty scenes and show no character
     unknown: tuple = ()                   # (feature key, path) of the drawings whose copies show no character
+    # character id -> its files in the order the Characters window shows them, the chosen cover (when it still shows the
+    # character) first: ((registry key, position in Video.frames or None for a picture), ...)
+    ordered: Mapping[str, tuple] = _EMPTY
 
 
 EMPTY_VIEW = CharacterView(_EMPTY, _EMPTY, _EMPTY, _EMPTY, _EMPTY, _EMPTY, frozenset(), ())
@@ -507,7 +510,7 @@ class CharacterIndex:
                 else:
                     removed.setdefault(character_id, set()).update(registry_keys)
 
-        files_of, per_file, frames_of, previews = {}, {}, {}, {}
+        files_of, per_file, frames_of, previews, ordered = {}, {}, {}, {}, {}
         chosen = {}  # character id -> (its automatic files, the files added by hand): what the preview is chosen from
         for character_id in set(auto) | set(manual):
             mine = dict(auto.get(character_id, _EMPTY))
@@ -541,7 +544,10 @@ class CharacterIndex:
 
         # Needs the finished lists: a file that shows only this character comes before one that shows others too
         for character_id, (mine, by_hand) in chosen.items():
-            previews[character_id] = self._preview(records, mine, by_hand, per_file)
+            entries = self._with_cover(records, self._order(records, mine, by_hand, per_file),
+                                       snapshot.covers.get(character_id))
+            ordered[character_id] = entries
+            previews[character_id] = self._preview(records, entries[0])
 
         characters_of = {}
         for registry_key, found in per_file.items():
@@ -557,6 +563,7 @@ class CharacterIndex:
             MappingProxyType(dict(example_counts)),
             scenes,
             unknown,
+            MappingProxyType(ordered),
         )
 
     def _kinds_of_pictures(self, records, present, characters_of) -> tuple:
@@ -580,28 +587,65 @@ class CharacterIndex:
         picture = records.pictures.get(registry_key)
         return picture is not None and bool(self._kind_of(picture[1]) & character_photos.CHARACTER)
 
-    def _preview(self, records, mine, by_hand, per_file) -> dict:
-        """The best file of a character: a picture before a video, one that shows only this character before one that
-        shows others too, a drawing of somebody before a landscape with a small figure in it, then the best score; for
-        hand-added ones (none found by itself) the first, alone first."""
-        best = None
+    def _order(self, records, mine, by_hand, per_file) -> tuple:
+        """The files of a character, best first, as ((registry key, frame position or None), ...). First the files VBLIS
+        found: a picture before a video, one that shows only this character before one that shows others too, a drawing
+        of somebody before a landscape with a small figure in it, then the best score. Then the files only the user
+        added: alone first, then in the order the user added them. A video comes with the frame that shows the
+        character (the first one for a found video; the one the user marked, else the first frame, for a hand-added
+        one). The first entry is the character's automatic preview."""
+        found = []
         for registry_key, (score, positions) in mine.items():
             # False sorts first
             rank = (positions is not None, len(per_file[registry_key]) > 1,
                     not self._shows_somebody(records, registry_key), -score, registry_key)
-            if best is None or rank < best[0]:
-                best = (rank, registry_key, positions)
-        if best is not None:
-            _, registry_key, positions = best
-            if positions is None:
-                return {"path": records.pictures[registry_key][0], "media_type": "image", "timestamp_seconds": None}
-            video = records.videos[registry_key]
-            return {"path": video.path, "media_type": "video", "timestamp_seconds": video.frames[positions[0]].seconds}
-        registry_key, (frame_ms, _) = min(
-            by_hand.items(), key=lambda item: (len(per_file[item[0]]) > 1, not self._shows_somebody(records, item[0]),
-                                               item[1][1], item[0]))
-        video = records.videos.get(registry_key)
-        if video is None:
+            found.append((rank, registry_key, None if positions is None else positions[0]))
+        found.sort(key=lambda item: item[0])
+        entries = [(registry_key, position) for _, registry_key, position in found]
+        added = []
+        for registry_key, (frame_ms, at) in by_hand.items():
+            if registry_key in mine:
+                continue
+            video = records.videos.get(registry_key)
+            position = None
+            if video is not None:
+                position = next((i for i, f in enumerate(video.frames) if frame_ms is not None and f.ms == frame_ms), 0)
+            added.append(((len(per_file[registry_key]) > 1, not self._shows_somebody(records, registry_key), at,
+                           registry_key), registry_key, position))
+        added.sort(key=lambda item: item[0])
+        entries.extend((registry_key, position) for _, registry_key, position in added)
+        return tuple(entries)
+
+    @staticmethod
+    def _with_cover(records, entries, cover) -> tuple:
+        """`entries` with the file of the user's cover moved to the front, showing the frame the user chose. A cover whose
+        file is not among the entries (it no longer shows the character, or the file is gone) changes nothing. A
+        picture's cover is a file key (its copies share it): the copy at the cover's own path when it is there, else
+        the first copy that shows the character."""
+        if cover is None:
+            return entries
+        if cover.file_key.startswith("video:"):
+            wanted = [cover.file_key[len("video:"):]]
+        else:
+            wanted = records.copies.get(cover.file_key, ())
+            own_key = MediaRegistry.key_for(cover.path) if cover.path else None
+            if own_key in wanted:
+                wanted = [own_key]
+        wanted = set(wanted)
+        for index, (registry_key, position) in enumerate(entries):
+            if registry_key not in wanted:
+                continue
+            video = records.videos.get(registry_key)
+            if video is not None and cover.frame_ms is not None:
+                position = next((i for i, f in enumerate(video.frames) if f.ms == cover.frame_ms), position)
+            return ((registry_key, position),) + entries[:index] + entries[index + 1:]
+        return entries
+
+    @staticmethod
+    def _preview(records, entry) -> dict:
+        """{"path", "media_type", "timestamp_seconds"} of an entry of CharacterView.ordered."""
+        registry_key, position = entry
+        if position is None:
             return {"path": records.pictures[registry_key][0], "media_type": "image", "timestamp_seconds": None}
-        frame = next((f for f in video.frames if frame_ms is not None and f.ms == frame_ms), video.frames[0])
-        return {"path": video.path, "media_type": "video", "timestamp_seconds": frame.seconds}
+        video = records.videos[registry_key]
+        return {"path": video.path, "media_type": "video", "timestamp_seconds": video.frames[position].seconds}

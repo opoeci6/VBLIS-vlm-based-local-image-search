@@ -20,6 +20,7 @@ export const CharacterThumb = ({ preview, className }) => {
     <img
       loading="lazy"
       alt=""
+      draggable={false}
       src={url}
       onError={() => setFailedUrl(url)}
       className={cn('h-full w-full object-cover object-top', className)}

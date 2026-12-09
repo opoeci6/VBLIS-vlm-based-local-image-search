@@ -1,5 +1,6 @@
 """What the user made for the character search: characters of their own, extra search names for any
-character, and fixes ("this picture shows / does not show that character"), in one SQLite file under data/.
+character, fixes ("this picture shows / does not show that character") and the picture chosen to show a character
+(its cover), in one SQLite file under data/.
 It is the user's own work, so a write that can't reach the file raises StoreUnavailable instead of being
 lost silently, and a broken file is renamed aside (never deleted). Search reads an immutable in-memory
 snapshot that is rebuilt only after a write; reads never raise."""
@@ -56,6 +57,16 @@ _MIGRATIONS = (
         # Pictures the user hid from Unrecognized (the Characters window)
         "CREATE TABLE hidden (file_key TEXT PRIMARY KEY, at REAL NOT NULL) WITHOUT ROWID",
     ),
+    (
+        # The picture the user chose to show for a character (the Characters window); one per character
+        """CREATE TABLE covers (
+            character_id TEXT PRIMARY KEY,
+            file_key TEXT NOT NULL,
+            frame_ms INTEGER,
+            path TEXT NOT NULL,
+            at REAL NOT NULL
+        ) WITHOUT ROWID""",
+    ),
 )
 
 
@@ -110,15 +121,23 @@ class Fix(NamedTuple):
     at: float
 
 
+class Cover(NamedTuple):
+    file_key: str  # the file key of the picture or video the user chose
+    frame_ms: Optional[int]  # the video frame that was chosen; None for a picture
+    path: str
+    at: float
+
+
+_EMPTY = MappingProxyType({})
+
+
 class StoreSnapshot(NamedTuple):
     version: int
     own: Mapping[str, OwnCharacter]
     names: Mapping[str, tuple]  # character id -> the user's extra names, in order
     fixes: Mapping[str, Mapping[str, Fix]]  # file key -> {character id: Fix}
     hidden: frozenset = frozenset()  # file keys of the pictures hidden from Unrecognized
-
-
-_EMPTY = MappingProxyType({})
+    covers: Mapping[str, Cover] = _EMPTY  # character id -> the picture the user chose to show for it
 
 
 def _name_key(name: str) -> str:
@@ -162,6 +181,10 @@ def _check_fix(file_key_value, character_id, verdict, frame_ms):
         raise ValueError(f"not a character id: {character_id!r}")
     if isinstance(verdict, bool) or not isinstance(verdict, int) or verdict not in (1, -1):
         raise ValueError("the verdict must be 1 or -1")
+    _check_frame_ms(frame_ms)
+
+
+def _check_frame_ms(frame_ms):
     if frame_ms is not None and (isinstance(frame_ms, bool) or not isinstance(frame_ms, int) or frame_ms < 0
                                  or frame_ms >= _INT64_LIMIT):
         raise ValueError("frame_ms must be a whole number of milliseconds or None")
@@ -209,6 +232,8 @@ class CharacterStore(SqliteFile):
                         "SELECT file_key, character_id, verdict, frame_ms, path, at FROM fixes"
                     ).fetchall()
                     hidden_rows = conn.execute("SELECT file_key FROM hidden").fetchall()
+                    cover_rows = conn.execute(
+                        "SELECT character_id, file_key, frame_ms, path, at FROM covers").fetchall()
                 except sqlite3.Error as e:
                     if self._set_aside_if_broken(e):
                         # What was read before is gone with the file: no old snapshot comes back
@@ -228,13 +253,14 @@ class CharacterStore(SqliteFile):
                 MappingProxyType({key: tuple(value) for key, value in names.items()}),
                 MappingProxyType({key: MappingProxyType(value) for key, value in fixes.items()}),
                 frozenset(row[0] for row in hidden_rows),
+                MappingProxyType({row[0]: Cover(*row[1:]) for row in cover_rows}),
             )
             self._snapshot = snapshot
             return snapshot
 
     def export_rows(self) -> list:
-        """Every own character, extra name and fix as JSON-ready dicts with a "kind" of "own", "name" or
-        "fix" (names in their order). import_rows reads them back."""
+        """Every own character, extra name, fix and cover as JSON-ready dicts with a "kind" of "own", "name",
+        "fix" or "cover" (names in their order). import_rows reads them back."""
         snapshot = self.snapshot()
         rows = [
             {"kind": "own", "id": c.id, "name": c.name, "series": c.series, "created_at": c.created_at}
@@ -249,6 +275,11 @@ class CharacterStore(SqliteFile):
                  "frame_ms": f.frame_ms, "path": f.path, "at": f.at}
                 for character_id, f in per_character.items()
             )
+        rows.extend(
+            {"kind": "cover", "character_id": character_id, "file_key": c.file_key, "frame_ms": c.frame_ms,
+             "path": c.path, "at": c.at}
+            for character_id, c in snapshot.covers.items()
+        )
         return rows
 
     # ------------------------------------------------------------------ writes
@@ -271,8 +302,9 @@ class CharacterStore(SqliteFile):
             return result
 
     def has_rows(self) -> bool:
-        """True when the file holds any own character, name or fix. A file that does not exist is not created.
-        StoreUnavailable when it exists and can't be read."""
+        """True when the file holds any own character, name or fix. A cover alone does not count: it is only a choice
+        of picture, worth nothing without the rest. A file that does not exist is not created. StoreUnavailable when
+        it exists and can't be read."""
         if not os.path.exists(self.db_path):
             return False
         with self._lock:
@@ -341,12 +373,13 @@ class CharacterStore(SqliteFile):
         self._write(work)
 
     def delete_own(self, character_id):
-        """Remove an own character together with its extra names and fixes. KeyError when unknown."""
+        """Remove an own character together with its extra names, fixes and cover. KeyError when unknown."""
         def work(conn):
             if conn.execute("DELETE FROM own WHERE id = ?", (character_id,)).rowcount == 0:
                 raise KeyError(character_id)
             conn.execute("DELETE FROM names WHERE character_id = ?", (character_id,))
             conn.execute("DELETE FROM fixes WHERE character_id = ?", (character_id,))
+            conn.execute("DELETE FROM covers WHERE character_id = ?", (character_id,))
 
         self._write(work)
 
@@ -399,6 +432,30 @@ class CharacterStore(SqliteFile):
 
         self._write(work)
 
+    def set_cover(self, character_id, file_key, path, frame_ms=None):
+        """Choose the picture (or the frame of a video) that shows a character in the Characters window; it
+        replaces an earlier choice. ValueError for bad arguments, KeyError for an unknown own character."""
+        if not _is_file_key(file_key):
+            raise ValueError(f"not a file key: {file_key!r}")
+        if not _is_character_id(character_id):
+            raise ValueError(f"not a character id: {character_id!r}")
+        _check_frame_ms(frame_ms)
+        if not isinstance(path, str) or len(path) > MAX_KEY_LENGTH:
+            raise ValueError("the path must be text")
+
+        def work(conn):
+            self._require_character(conn, character_id)
+            conn.execute("INSERT OR REPLACE INTO covers (character_id, file_key, frame_ms, path, at) "
+                         "VALUES (?, ?, ?, ?, ?)", (character_id, file_key, frame_ms, path, time.time()))
+
+        self._write(work)
+
+    def clear_cover(self, character_id):
+        """Back to the automatic picture (a character without a cover is no error). ValueError for a bad id."""
+        if not _is_character_id(character_id):
+            raise ValueError(f"not a character id: {character_id!r}")
+        self._write(lambda conn: conn.execute("DELETE FROM covers WHERE character_id = ?", (character_id,)))
+
     def set_fixes(self, rows, character_id, verdict):
         """set_fix for many files at once, in ONE transaction: all of them or none. rows = [(file_key, path,
         frame_ms)]; verdict 1 or -1 only. The same checks as set_fix; a bad row, or an own character that does not
@@ -450,8 +507,8 @@ class CharacterStore(SqliteFile):
 
     @staticmethod
     def _parse_rows(rows) -> tuple:
-        """(own, names, fixes): the well-formed rows of each kind, cleaned. Anything else is dropped."""
-        own, names, fixes = [], [], []
+        """(own, names, fixes, covers): the well-formed rows of each kind, cleaned. Anything else is dropped."""
+        own, names, fixes, covers = [], [], [], []
         for row in rows:
             try:
                 if not isinstance(row, Mapping):
@@ -476,9 +533,18 @@ class CharacterStore(SqliteFile):
                     if not isinstance(path, str) or len(path) > MAX_KEY_LENGTH or (at is not None and not _is_number(at)):
                         continue
                     fixes.append((key, character_id, verdict, frame_ms, path, at))
+                elif kind == "cover":
+                    key, character_id = row.get("file_key"), row.get("character_id")
+                    frame_ms, path, at = row.get("frame_ms"), row.get("path"), row.get("at")
+                    if not _is_file_key(key) or not _is_character_id(character_id):
+                        continue
+                    _check_frame_ms(frame_ms)
+                    if not isinstance(path, str) or len(path) > MAX_KEY_LENGTH or (at is not None and not _is_number(at)):
+                        continue
+                    covers.append((character_id, key, frame_ms, path, at))
             except (ValueError, TypeError, OverflowError):
                 continue
-        return own, names, fixes
+        return own, names, fixes, covers
 
     def import_rows(self, rows) -> int:
         """Merge rows made by export_rows (possibly on another machine); returns how many rows were added.
@@ -495,7 +561,7 @@ class CharacterStore(SqliteFile):
 
     def _import(self, rows, replace) -> int:
         try:
-            own_rows, name_rows, fix_rows = self._parse_rows(list(rows))
+            own_rows, name_rows, fix_rows, cover_rows = self._parse_rows(list(rows))
         except TypeError:
             return 0
         fixed_ids = {fix[1] for fix in fix_rows}
@@ -504,7 +570,7 @@ class CharacterStore(SqliteFile):
         def work(conn):
             added = 0
             if replace:
-                for table in ("own", "names", "fixes"):
+                for table in ("own", "names", "fixes", "covers"):
                     conn.execute(f"DELETE FROM {table}")
             local = {character_id: name for character_id, name in conn.execute("SELECT id, name FROM own")}
             taken = {_name_key(name) for name in local.values()}
@@ -540,6 +606,12 @@ class CharacterStore(SqliteFile):
                     added += conn.execute(
                         "INSERT OR IGNORE INTO fixes (file_key, character_id, verdict, frame_ms, path, at) "
                         "VALUES (?, ?, ?, ?, ?, ?)", (key, character_id, verdict, frame_ms, path, at if at is not None else now)
+                    ).rowcount
+            for character_id, key, frame_ms, path, at in cover_rows:
+                if known(character_id):
+                    added += conn.execute(
+                        "INSERT OR IGNORE INTO covers (character_id, file_key, frame_ms, path, at) "
+                        "VALUES (?, ?, ?, ?, ?)", (character_id, key, frame_ms, path, at if at is not None else now)
                     ).rowcount
             return added
 

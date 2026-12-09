@@ -19,6 +19,7 @@ import json
 import math
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -49,6 +50,7 @@ CPU_PROVIDER = "CPUExecutionProvider"
 DEFAULT_BATCH_SIZE = 8
 _ANSI_CODEC = "mbcs"  # the Windows ANSI code page, which DirectML's localised messages use
 MAX_DETAIL_CHARS = 500
+ADAPTER_LIST_SECONDS = 5.0  # GET /settings/gpu is polled: the DXGI list is kept this long (a card can be unplugged)
 
 # HRESULTs and their decimal forms (what a message may carry), lowercase
 _OOM_MARKERS = ("e_outofmemory", "8007000e", "-2147024882", "out of memory", "outofmemory")
@@ -286,6 +288,8 @@ class OnnxModelManager:
         # DirectML: the adapter, and whether it works (the probe graph runs once and is cached)
         self.adapter = dxgi_adapters.select_adapter()
         self._probe_lock = threading.Lock()
+        self._adapter_lock = threading.Lock()  # one set_adapter at a time
+        self._adapter_cache = None             # (taken at, adapters, high-performance LUIDs), see _adapter_list
         self._probed = False
         self._probe_detail = None      # why the probe failed, None when it passed
         self._runtime_failure = None   # why DirectML was given up while embedding; sticky until the process ends
@@ -322,10 +326,11 @@ class OnnxModelManager:
             return {"code": "directml_failed", "detail": self._probe_detail}
         return None
 
-    def _run_probe(self) -> Optional[str]:
-        """None when the probe graph runs correctly on the chosen adapter, else why not."""
+    def _run_probe(self, adapter=None) -> Optional[str]:
+        """None when the probe graph runs correctly on the adapter (default: the chosen one), else why not."""
+        adapter = self.adapter if adapter is None else adapter
         try:
-            session = create_dml_session(dml_probe.model_bytes(), self.adapter.index)
+            session = create_dml_session(dml_probe.model_bytes(), adapter.index)
             try:
                 dml_probe.check_session(session)
             finally:
@@ -333,7 +338,7 @@ class OnnxModelManager:
             return None
         except Exception as e:  # noqa: BLE001 (any failure means DirectML can't be used)
             detail = _short(decode_error(e)) or type(e).__name__
-            print(f"[DirectML] The self-test failed on {self.adapter.name}: {detail}")
+            print(f"[DirectML] The self-test failed on {adapter.name}: {detail}")
             return detail
 
     def _mark_directml_failed(self, detail: str):
@@ -357,6 +362,94 @@ class OnnxModelManager:
                                                 "gpu_name": adapter.name if adapter is not None else None,
                                                 "capability": None},
         }
+
+    def _adapter_list(self, fresh: bool = False):
+        """(adapters, high-performance LUIDs) of this PC. Listing is cheap but GET /settings/gpu is polled, so the
+        answer is kept for ADAPTER_LIST_SECONDS; fresh=True lists again (used when the choice is changed)."""
+        cached = self._adapter_cache
+        if fresh or cached is None or time.monotonic() - cached[0] > ADAPTER_LIST_SECONDS:
+            cached = (time.monotonic(), dxgi_adapters.list_adapters(), dxgi_adapters.high_performance_luids())
+            self._adapter_cache = cached
+        return cached[1], cached[2]
+
+    def card_report(self) -> dict:
+        """The graphics cards the Settings screen can offer (GET /settings/gpu): the hardware adapters with their
+        ids, the one Automatic picks, the saved choice (DML_ADAPTER) and the card in use. The PyTorch engine
+        answers the same keys with nothing in them."""
+        adapters, luids = self._adapter_list()
+        hardware = dxgi_adapters.hardware_adapters(adapters)
+        default = dxgi_adapters.choose_adapter(adapters, luids, None)
+        in_use = self.adapter
+        wanted = os.environ.get(dxgi_adapters.ENV_VAR, "").strip()
+        choice, missing = "auto", False
+        if wanted:
+            match = dxgi_adapters.find_adapter(adapters, wanted)
+            # the saved text is shown as it is when it names nothing (or only a software adapter, which has no id)
+            choice = (dxgi_adapters.card_id(match, adapters) if match is not None else None) or wanted
+            missing = match is None
+        return {
+            "adapters": [{"id": dxgi_adapters.card_id(a, adapters), "name": a.name, "family": a.family,
+                          "dedicated_memory": a.dedicated_memory} for a in hardware],
+            "adapter_default": dxgi_adapters.card_id(default, adapters) if default is not None else None,
+            "adapter_choice": choice,
+            "adapter_missing": missing,
+            "adapter_in_use": dxgi_adapters.card_id(in_use, adapters) if in_use is not None else None,
+        }
+
+    def set_adapter(self, value: str) -> dict:
+        """Use another graphics card without a restart. value: "auto" (what Automatic picks) or a card id.
+
+        Raises ValueError for a value that names no hardware adapter. A card that fails the probe graph changes
+        nothing: {"status": "unusable", "code": "directml_failed", "message"}. Otherwise the card, the probe state
+        and the sticky runtime failure are replaced, and a vision tower that runs on DirectML is rebuilt on the new
+        card: {"status": "success", "adapter_choice": "auto" or the card id}. When that rebuild fails the tower
+        goes to the CPU like in set_device and the answer is {"status": "error", "message", "adapter_choice"}.
+
+        A batch being embedded is not interrupted: the rebuild waits for the tower's lock, so that batch ends on the
+        old card and the next one starts on the new one. A running character-tagging task keeps its card."""
+        text = (value or "").strip()
+        automatic = text.lower() == "auto"
+        with self._adapter_lock:
+            adapters, luids = self._adapter_list(fresh=True)
+            if automatic:
+                target = dxgi_adapters.choose_adapter(adapters, luids, None)
+            else:
+                target = dxgi_adapters.find_adapter(adapters, text)
+                if target is None or not target.is_hardware:
+                    raise ValueError(f"No graphics card matches {text[:60]!r}.")
+            choice = "auto" if automatic else dxgi_adapters.card_id(target, adapters)
+            current = self.adapter
+            if target is None or (current is not None and (target.index, target.vendor_id, target.device_id) ==
+                                  (current.index, current.vendor_id, current.device_id)):
+                return {"status": "success", "message": "Graphics card unchanged", "adapter_choice": choice}
+
+            if DML_PROVIDER not in ort.get_available_providers():
+                detail = "This ONNX Runtime has no DirectML support."
+            else:
+                detail = self._run_probe(target)
+            if detail is not None:
+                return {"status": "unusable", "code": "directml_failed", "adapter_choice": choice,
+                        "message": f"The graphics card can't be used (directml_failed): {detail}"}
+
+            with self._probe_lock:  # waits for a probe that is running on the old card
+                self.adapter = target
+                self._probed, self._probe_detail = True, None
+                self._runtime_failure = None
+            print(f"[DirectML] Graphics card changed to {target.name}.")
+            model = self.model
+            if model is not None and model.vision.provider == "dml":
+                try:
+                    self._move_vision_tower(model, "dml")
+                except Exception as e:  # noqa: BLE001 (_move_vision_tower has marked DirectML as failed)
+                    message = f"Failed to reload the model on {target.name}: {_short(decode_error(e))}"
+                    print(message)
+                    try:
+                        self._move_vision_tower(model, "cpu")
+                    except Exception as cpu_error:  # noqa: BLE001
+                        print(f"Failed to move the model to the CPU: {_short(decode_error(cpu_error))}")
+                    return {"status": "error", "message": message, "adapter_choice": choice}
+            return {"status": "success", "message": f"Graphics card changed to {target.name}",
+                    "adapter_choice": choice}
 
     def gpu_request_problem(self, use_gpu: bool) -> Optional[dict]:
         """Why turning the GPU on can't work ({"code", "detail"}, the 409 of POST /settings/gpu), or None."""
@@ -589,7 +682,8 @@ class OnnxModelManager:
         """Replace the vision session of the loaded model; the text tower stays on the CPU."""
         tower = model.vision
         with tower.lock:
-            if tower.provider == new_device:
+            # on DirectML it also has to be the chosen card (set_adapter moves the tower to another one)
+            if tower.provider == new_device and (new_device != "dml" or tower.device_id == self.adapter.index):
                 return
             if new_device == "dml":
                 try:

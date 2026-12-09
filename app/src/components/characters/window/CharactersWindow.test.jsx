@@ -451,7 +451,7 @@ describe('CharactersWindow: opening and closing', () => {
     await inDialog().findByRole('button', { name: /^才羽绿 蔚蓝档案/ });
     expect(screen.getByRole('dialog', { name: '角色' })).toBeTruthy();
     expect(tab('全部 5')).toBeTruthy();
-    expect(tab('你的角色 2')).toBeTruthy();
+    expect(tab('我的角色 2')).toBeTruthy();
     expect(tab('未识别')).toBeTruthy();
     expect(tab('蔚蓝档案 2')).toBeTruthy();
     expect(inDialog().getByPlaceholderText('查找角色或作品')).toBeTruthy();

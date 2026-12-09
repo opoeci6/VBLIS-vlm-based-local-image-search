@@ -51,10 +51,29 @@ export const makeUnknown = (groups, { pictures, grouped, hidden = 0 } = {}) => (
   groups,
 });
 
+// A picture as GET /characters/{id}/pictures answers it (the shape of a search result)
+export const makePicture = (path, over = {}) => ({
+  id: path, path, media_type: 'image', timestamp_seconds: null, name: path.split('/').pop(), size: 1000, place: null,
+  characters: [], score: null, score_kind: 'none', ...over,
+});
+
+// The answer of that route for `pictures` (all of them, the cover first): the page at `offset`. `count` is the
+// character's files, which may be more than `pictures`.
+export const picturesPage = (pictures, offset, limit, count = pictures.length) => {
+  const results = pictures.slice(offset, offset + limit);
+  return {
+    available: true, id: 'x', count, offset, next_offset: offset + limit < count ? offset + limit : null, results,
+  };
+};
+
 export const installCharactersBackend = ({ list = makeList([]), unknown = makeUnknown([]) } = {}) => {
   const backend = {
     list,
     unknown,
+    // The pictures of a character by id, cover first, for GET /characters/{id}/pictures. A character without an entry
+    // has one picture: its preview.
+    pictures: {},
+    counts: {},
     suggestions: [],
     calls: [],
     handlers: {},
@@ -73,6 +92,14 @@ export const installCharactersBackend = ({ list = makeList([]), unknown = makeUn
     if (key === 'GET /characters/unknown') return respond(backend.unknown);
     // The suggestions of the "Who is this?" picker: none unless a test says so
     if (path.startsWith('/characters/suggest')) return respond({ suggestions: backend.suggestions });
+    const pictures = /^\/characters\/([^/?]+)\/pictures\?offset=(\d+)&limit=(\d+)$/.exec(path);
+    if (method === 'GET' && pictures) {
+      const id = decodeURIComponent(pictures[1]);
+      const character = backend.list.characters.find((entry) => entry.id === id);
+      const all = backend.pictures[id] ?? (character?.preview ? [makePicture(character.preview.path)] : []);
+      const count = backend.counts[id] ?? all.length;
+      return respond({ ...picturesPage(all, Number(pictures[2]), Number(pictures[3]), count), id });
+    }
     throw new Error(`unexpected request ${key}`);
   });
   vi.stubGlobal('fetch', backend.fetch);

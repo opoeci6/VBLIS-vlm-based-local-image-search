@@ -42,6 +42,22 @@
     "detailsOf": "Details of {{name}}",
     "yours": "Yours"
   },
+  "cover": {
+    "tag": "Cover",
+    "use": "Use as cover"
+  },
+  "pictures": {
+    "belt": "Pictures of this character. Arrow keys move, Enter opens the picture.",
+    "previous": "Previous picture",
+    "next": "Next picture",
+    "position": "{{current}} / {{total}}",
+    "tile": "All {{pictures}}",
+    "all": "All {{pictures}}",
+    "open": "Open picture {{number}}",
+    "loading": "Loading the pictures",
+    "failed": "Couldn't load the pictures.",
+    "more": "Load more"
+  },
   "list": {
     "loading": "Loading characters",
     "failed": "Couldn't load the characters.",

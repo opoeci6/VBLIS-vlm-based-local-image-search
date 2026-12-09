@@ -189,6 +189,14 @@
       "gpuEnable": "启用 GPU 加速",
       "gpuDisable": "停用 GPU 加速"
     },
+    "adapter": {
+      "title": "显卡",
+      "auto": "自动（{{name}}）",
+      "hint": "搜索和建立索引时使用。",
+      "missingOption": "你选择的显卡（未找到）",
+      "missingNote": "找不到你选择的显卡。在它重新出现之前，VBLIS 使用 {{name}}。",
+      "failed": "无法更换显卡，请重试。"
+    },
     "batchSize": {
       "title": "批大小",
       "auto": "自动",

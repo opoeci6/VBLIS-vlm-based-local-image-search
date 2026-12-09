@@ -20,8 +20,11 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 import app_state
 import characters as characters_module
 import character_store
+from auth_context import Auth, current_auth
 from character_store import CHARACTER_ID_PATTERN, MAX_NAME_LENGTH
 from replica import require_writable
+from routers.guards import hide_places
+from routers.search import _json_response
 from task_queue import TaskStatus, TaskType, WorkerState
 
 router = APIRouter()
@@ -221,6 +224,11 @@ class UnhideRequest(BaseModel):
     paths: Optional[list[_PicturePath]] = Field(None, min_length=1, max_length=MAX_MARKED)  # None: every one
 
 
+class CoverRequest(BaseModel):
+    path: Optional[_PicturePath] = None   # None: back to the automatic cover
+    timestamp_seconds: Optional[float] = Field(None, ge=0, allow_inf_nan=False)   # for a video: the frame nearest to it
+
+
 # ---------------------------------------------------------------- status, switch, download, remove, tagging
 
 @router.get("/characters/status")
@@ -359,6 +367,14 @@ def get_unknown_group(group_id: GroupIdPath):
         return _failure(404, "That group is not there any more.", "not_found")
 
 
+@router.get("/characters/{character_id}/pictures")
+@_answers()
+def get_pictures(character_id: CharacterIdPath, offset: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=200),
+                 auth: Auth = Depends(current_auth)):
+    """The files that show a character, its cover first, 60 to a page (viewers too; places only with the permission)."""
+    return _json_response(hide_places(auth, app_state.indexer.character_pictures(character_id, offset, limit)))
+
+
 # ---------------------------------------------------------------- writing (owner only; blocked on a replica)
 
 @router.post("/characters/fix", dependencies=[Depends(require_writable)])
@@ -404,6 +420,13 @@ def delete_own(character_id: CharacterIdPath):
 def set_names(character_id: CharacterIdPath, req: NamesRequest):
     app_state.indexer.characters.set_names(character_id, req.names)
     return {"ok": True}
+
+
+@router.post("/characters/{character_id}/cover", dependencies=[Depends(require_writable)])
+@_answers()
+def set_cover(character_id: CharacterIdPath, req: CoverRequest):
+    """Chooses which picture shows a character (path null: the automatic one). Answers the preview it has afterwards."""
+    return app_state.indexer.characters.set_cover(_collection(), character_id, req.path, req.timestamp_seconds)
 
 
 @router.post("/characters/mark", dependencies=[Depends(require_writable)])

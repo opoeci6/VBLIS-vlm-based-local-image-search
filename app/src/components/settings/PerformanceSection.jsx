@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { SettingsSelect } from '../common/SettingsSelect';
 import { cn } from '../../utils/cn';
 import { SectionTitle } from './SectionTitle';
+import { GraphicsCardSelect } from './GraphicsCardSelect';
 
 // Why a present GPU isn't used: a card, driver, or Apple Metal probe this PyTorch build can't run (api/gpu_support.py)
 const gpuProblemText = (t, problem) => {
@@ -127,6 +128,17 @@ export const PerformanceSection = ({ gpuSettings, status, uiTheme, isSwitchingGp
         <p className="text-[10px] text-amber-500 font-medium mt-1 mb-3 px-1 flex items-start gap-1" role={gpuProblem ? 'status' : undefined}>
           <AlertTriangle className="w-3 h-3 mt-px flex-shrink-0" /> {gpuProblem ? gpuProblemText(t, gpuProblem) : (apple ? t('performance.apple.required') : t('performance.cudaRequired'))}
         </p>
+      )}
+
+      {/* Which graphics card DirectML uses: only worth a choice when the computer has more than one */}
+      {directml && (gpuSettings.adapters?.length || 0) >= 2 && (
+        <GraphicsCardSelect
+          gpuSettings={gpuSettings}
+          uiTheme={uiTheme}
+          disabled={isSwitchingGpu}
+          onChange={(adapter) => handleUpdatePerformanceSettings({ adapter })}
+          problemText={(code, name) => gpuProblemText(t, { code, gpu_name: name })}
+        />
       )}
 
       {/* Batch Size & Precision Mode Grid */}

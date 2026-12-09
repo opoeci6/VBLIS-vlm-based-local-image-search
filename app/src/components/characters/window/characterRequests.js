@@ -16,6 +16,19 @@ export const deleteOwn = (id) => requestJson('POST', `/characters/own/${part(id)
 // Replaces the user's names for a character
 export const setNames = (id, names) => requestJson('POST', `/characters/${part(id)}/names`, { names });
 
+// A page of the character's pictures, the cover first: { available, id, count, offset, next_offset, results }, the
+// results shaped like search results.
+export const fetchCharacterPictures = (id, offset, limit) => (
+  requestJson('GET', `/characters/${part(id)}/pictures?offset=${offset}&limit=${limit}`)
+);
+
+// `picture`: a result of the call above; null goes back to the automatic cover. A picture has no frame, a video
+// gives the one at its time. The answer holds the character's preview afterwards.
+export const setCharacterCover = (id, picture) => requestJson('POST', `/characters/${part(id)}/cover`, {
+  path: picture?.path ?? null,
+  timestamp_seconds: picture?.media_type === 'video' ? (picture.timestamp_seconds ?? null) : null,
+});
+
 export const loadGroup = (id) => requestJson('GET', `/characters/unknown/${part(id)}`);
 
 // `target`: { character_id } for an existing character, { name, series } for a new one of the user's own

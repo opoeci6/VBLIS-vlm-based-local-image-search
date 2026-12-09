@@ -13,6 +13,7 @@ import { useFileDrop } from './hooks/useFileDrop';
 import { useIndexedFolders } from './hooks/useIndexedFolders';
 import { useFolderContents } from './hooks/useFolderContents';
 import { useCacheStats } from './hooks/useCacheStats';
+import { useWindowViewer } from './hooks/useWindowViewer';
 import { QueueDrawer } from './components/queue/QueueDrawer';
 import { ModelSwitchWarningModal } from './components/modals/ModelSwitchWarningModal';
 import { DragOverlay } from './components/common/DragOverlay';
@@ -227,18 +228,31 @@ function App() {
       if (ref.current) ref.current.scrollTop = 0;
     }
   }, []);
+  // The Characters window: null while it is closed, else where it was opened from ('filters' or 'settings'). Settings
+  // stays open under it; the Filters panel makes room and comes back when the window is closed.
+  const [charactersWindow, setCharactersWindow] = useState(null);
+  // The full-size view when it was opened from the Characters window (a belt, the page of all pictures)
+  const windowViewer = useWindowViewer(selectedImage, setSelectedImage);
+  const { active: viewerFromWindow, charactersChanged: windowCharactersChanged } = windowViewer;
+  // Find similar and a character of the view show their results in the page: the window must not cover them.
+  const leaveWindowForResults = useCallback(() => {
+    if (viewerFromWindow) setCharactersWindow(null);
+  }, [viewerFromWindow]);
+  // The pictures keep the corrected characters; the window's list (counts) is loaded again
+  const handleCharactersChanged = useCallback((path, list) => {
+    setResultCharacters(path, list);
+    windowCharactersChanged();
+  }, [setResultCharacters, windowCharactersChanged]);
   // From the full-size view: the library with that character only.
   const showCharacter = useCallback((character) => {
     scrollResultsToTop();
+    leaveWindowForResults();
     setSelectedImage(null);
     setSelectedVideoPath(null);
     setExactNotice(null);
     clearCharacters();
     searchWith('', addCharacter(character).filters);
-  }, [clearCharacters, addCharacter, searchWith, scrollResultsToTop]);
-  // The Characters window: null while it is closed, else where it was opened from ('filters' or 'settings'). Settings
-  // stays open under it; the Filters panel makes room and comes back when the window is closed.
-  const [charactersWindow, setCharactersWindow] = useState(null);
+  }, [clearCharacters, addCharacter, searchWith, scrollResultsToTop, leaveWindowForResults]);
   const { open: openFilters, close: closeFilters } = searchFilters;
   const openCharactersFromFilters = useCallback(() => {
     closeFilters();
@@ -373,6 +387,7 @@ function App() {
   });
   // From the full-size view: a picture search with the picture on screen, within the filters and characters that are set.
   const showSimilar = async (item) => {
+    leaveWindowForResults();
     setSelectedImage(null);
     setSelectedVideoPath(null);
     handleCloseFolderContents();
@@ -519,6 +534,7 @@ function App() {
         onClear={clearCharacters}
         onShow={showChosenCharacters}
         onLoaded={syncCharacters}
+        onOpenPicture={windowViewer.open}
         setToast={setToast}
       />
 
@@ -552,7 +568,7 @@ function App() {
       <VideoGroupModal selectedVideoGroup={selectedVideoGroup} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} onFindMoreFrames={expandVideo} isFindingMoreFrames={Boolean(selectedVideoPath) && expandingVideoPath === selectedVideoPath} canFindMoreFrames={canExpandVideos} />
 
       {/* Lightbox Modal */}
-      <MediaLightbox selectedImage={selectedImage} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} navItems={lightboxItems} onShowCharacter={showCharacter} onCharactersChanged={setResultCharacters} onFindSimilar={showSimilar} />
+      <MediaLightbox selectedImage={selectedImage} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} navItems={windowViewer.items ?? lightboxItems} onShowCharacter={showCharacter} onCharactersChanged={handleCharactersChanged} onFindSimilar={showSimilar} extraAction={windowViewer.extraAction} />
 
       {/* Global toast notification system */}
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}

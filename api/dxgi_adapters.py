@@ -4,12 +4,14 @@ DirectML's `device_id` is the position of the adapter in IDXGIFactory1::EnumAdap
 Intel Iris Xe and an RTX 3060: 0 = Iris Xe, 1 = RTX 3060). The default choice is the first hardware adapter in
 IDXGIFactory6::EnumAdapterByGpuPreference(HIGH_PERFORMANCE) order (the discrete GPU on a laptop), mapped back to
 the EnumAdapters1 position by its LUID. The environment variable DML_ADAPTER overrides it: an index, or a part of
-the adapter's name (case-insensitive).
+the adapter's name (case-insensitive), or a card id ("pci:<vendor>:<device>:<n>", what the Settings screen
+saves: it stays the same from one start to the next).
 
 Everything here answers "no adapters" off Windows or when DXGI fails; nothing raises.
 """
 import ctypes
 import os
+import re
 import sys
 import uuid
 from ctypes import POINTER, Structure, byref, c_int32, c_long, c_size_t, c_uint, c_ulong, c_void_p, c_wchar
@@ -51,35 +53,80 @@ def family_for_vendor(vendor_id: Optional[int]) -> str:
 
 # ---------------------------------------------------------------- choosing (pure)
 
+_CARD_ID = re.compile(r"pci:[0-9a-f]{4}:[0-9a-f]{4}:[0-9]+")
+
+
+def hardware_adapters(adapters: Sequence[Adapter]) -> List[Adapter]:
+    """The real GPUs among the adapters, in the order given (EnumAdapters1 order)."""
+    return [adapter for adapter in adapters if adapter.is_hardware]
+
+
+def card_id(adapter: Adapter, adapters: Sequence[Adapter]) -> Optional[str]:
+    """The id of a graphics card that stays the same from one start to the next: "pci:<vendor>:<device>:<n>"
+    (hex, 4 digits each; n counts the hardware adapters of the same vendor and device that come before it, so
+    two identical cards get :0 and :1). The DXGI index and the LUID can change after a driver update or a
+    reboot; the PCI ids do not. None for a software or remote adapter: those are never offered."""
+    if not adapter.is_hardware:
+        return None
+    twins_before = sum(1 for other in hardware_adapters(adapters)
+                       if other.vendor_id == adapter.vendor_id and other.device_id == adapter.device_id
+                       and other.index < adapter.index)
+    return f"pci:{adapter.vendor_id:04x}:{adapter.device_id:04x}:{twins_before}"
+
+
 def parse_requested(value: Optional[str]):
-    """DML_ADAPTER: ("index", int), ("name", lowercase text) or None when it is empty."""
+    """DML_ADAPTER: ("id", lowercase card id), ("index", int), ("name", lowercase text) or None when it is empty."""
     text = (value or "").strip()
     if not text:
         return None
+    if _CARD_ID.fullmatch(text.lower()):
+        return ("id", text.lower())
     if text.isdigit():
         return ("index", int(text))
     return ("name", text.lower())
+
+
+def _match_requested(adapters: Sequence[Adapter], parsed) -> Optional[Adapter]:
+    """The adapter a parsed DML_ADAPTER value names, or None. An id names hardware adapters only; an index or a
+    part of a name may also name a software one (the hand-written forms, used in tests)."""
+    kind, value = parsed
+    if kind == "id":
+        for adapter in adapters:
+            if card_id(adapter, adapters) == value:
+                return adapter
+        return None
+    if kind == "index":
+        for adapter in adapters:
+            if adapter.index == value:
+                return adapter
+        # a number that is no index may be part of a name ("3060")
+        value = str(value)
+    for adapter in adapters:
+        if value in adapter.name.lower():
+            return adapter
+    return None
+
+
+def find_adapter(adapters: Sequence[Adapter], value: Optional[str]) -> Optional[Adapter]:
+    """The adapter a card id (or the older forms: an index, a part of the name) names, or None when it names
+    nothing. Unlike choose_adapter this never falls back to a default: the Settings screen must be told."""
+    parsed = parse_requested(value)
+    return None if parsed is None else _match_requested(adapters, parsed)
 
 
 def choose_adapter(adapters: Sequence[Adapter], preference_luids: Sequence[Tuple[int, int]] = (),
                    requested: Optional[str] = None) -> Optional[Adapter]:
     """The adapter DirectML should use, or None when there is no usable one.
 
-    requested (DML_ADAPTER) picks by EnumAdapters1 index or by part of the name, any adapter including a software
-    one (for tests). A value that matches nothing is ignored. Otherwise: the first hardware adapter in
-    preference_luids order (high performance first), else the first hardware adapter in EnumAdapters1 order."""
+    requested (DML_ADAPTER) picks by card id, by EnumAdapters1 index or by part of the name (the last two may
+    name any adapter including a software one, for tests). A value that matches nothing is ignored. Otherwise: the
+    first hardware adapter in preference_luids order (high performance first), else the first hardware adapter in
+    EnumAdapters1 order."""
     parsed = parse_requested(requested)
     if parsed is not None:
-        kind, value = parsed
-        if kind == "index":
-            for adapter in adapters:
-                if adapter.index == value:
-                    return adapter
-            # a number that is no index may be part of a name ("3060")
-            value = str(value)
-        for adapter in adapters:
-            if value in adapter.name.lower():
-                return adapter
+        adapter = _match_requested(adapters, parsed)
+        if adapter is not None:
+            return adapter
         print(f"[DirectML] {ENV_VAR}={requested!r} matches no adapter; using the default one.")
     by_luid = {adapter.luid: adapter for adapter in adapters}
     for luid in preference_luids:
