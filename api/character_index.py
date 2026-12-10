@@ -4,9 +4,9 @@ Three stages, each cached by what it depends on:
   * CollectionRecords: the files of one scan of the collection (pictures with their copies, videos with their frames)
     and the key of the description each one needs. Keyed by (collection name, CachedCollection.version).
   * The tags of every description: the listed characters at or above the cutoff (head.tags) and, for each own
-    character with enough examples, the score of its classifier. A photo or a landscape without anybody in it
-    (character_photos) gets none. Kept in memory by feature key and signature, so a rebuild only loads and scores
-    descriptions it has not seen. They survive collection switches: a description does not depend on the search model.
+    character with enough examples, the score of its classifier. A photo, a landscape or a picture of text without
+    anybody in it (character_photos) gets none. Kept in memory by feature key and signature, so a rebuild only loads
+    and scores descriptions it has not seen. They survive collection switches: a description does not depend on the search model.
   * CharacterView: the answer (see the class). Keyed by (collection name and version, feature store version, user
     store version, head sha). One builder at a time; published by one assignment; `reset` forgets it.
 
