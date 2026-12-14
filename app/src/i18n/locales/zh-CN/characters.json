@@ -8,6 +8,7 @@
     "all": "全部",
     "own": "我的角色",
     "unknown": "未识别",
+    "more": "可能有其他角色",
     "series": "作品",
     "searching": "搜索结果"
   },
@@ -139,6 +140,17 @@
     "seeHidden": "查看已隐藏的图片",
     "undo": "撤销",
     "restoredToast": "这组图片已恢复。"
+  },
+  "more": {
+    "intro": "这些图片中的人物似乎比已识别的角色多。你可以添加认识的角色，或将图片标记为没有其他角色。",
+    "empty": "目前没有需要检查的图片。已命名的图片中人物多于已识别的角色时，会显示在这里。",
+    "maybeAlso": "可能还有：",
+    "noOneElse": "没有其他角色",
+    "noOneElseHint": "这张图片中没有其他可命名的角色",
+    "added": "已添加 {{name}}",
+    "dismissedOne": "已标记为没有其他角色",
+    "dismissed_other": "已标记 {{formatted}} 张图片没有其他角色",
+    "showAgain": "重新显示"
   },
   "button": {
     "choose": "选择角色",

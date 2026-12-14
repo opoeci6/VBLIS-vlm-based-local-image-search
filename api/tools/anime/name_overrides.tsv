@@ -86,6 +86,7 @@ series_zh	tales_of_(series)	传说系列
 zh	momoi_(blue_archive)	才羽桃	Wikidata lists 才羽桃 and 才羽桃井 (a fan spelling); the official sister names are 才羽桃 and 才羽绿
 zh	sensei_(blue_archive)	老师	Wikidata: 老師; the generic word 先生 is not what Chinese players call it
 zh	ayanami_rei	绫波丽	danbooru; Wikidata has the Taiwanese 綾波零
+zh	kasane_teto	重音Teto	the usual Chinese name; 零钻 (picked before) is a fan nickname
 zh	makima_(chainsaw_man)	玛奇玛	danbooru; Wikidata 真纪真 is a Taiwanese rendering
 zh	eren_yeager	艾伦·耶格尔	danbooru
 zh	armin_arlert	阿尔敏·阿诺德	danbooru
@@ -731,3 +732,10 @@ series_zh	yahari_ore_no_seishun_lovecome_wa_machigatteiru.	我的青春恋爱物
 series_zh	kamitsubaki_studio	神椿工作室	reviewed by hand
 series_zh	serial_experiments_lain	玲音	reviewed by hand
 series_zh	fate/kaleid_liner_prisma_illya	魔法少女☆伊莉雅	reviewed by hand
+series_en	original	Original	new characters of no series
+series_zh	original	原创	new characters of no series
+zh	qian_renxue_(douluo_dalu)	千仞雪	her name in Douluo Dalu; 千人雪 (picked before) is a misspelling
+zh	ozen	奥森	her name; 不动卿 (picked before) is her title
+series_zh	death_note	死亡笔记	the mainland title; 死神笔记簿 (picked before) is not used
+series_zh	douluo_dalu	斗罗大陆	the series, not only the anime
+series_zh	devil_may_cry_(series)	鬼泣	the mainland title; 恶魔猎人1 (shipped in v0.9.0) names the first game

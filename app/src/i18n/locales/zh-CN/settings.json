@@ -281,11 +281,18 @@
   "animeCharacters": {
     "title": "动漫角色",
     "switchLabel": "按角色查找图片",
-    "intro": "VBLIS 能认出约 2,750 个热门动漫角色，让你按名字查找图片，还能学会你教给它的其他角色。",
+    "intro": "VBLIS 能认出约 24,500 个动漫角色，让你按名字查找图片，还能学会你教给它的其他角色。",
     "unavailable": "此版本暂不可用。",
     "loading": "正在读取状态……",
     "loadFailed": "无法读取此功能的状态。",
     "brokenFiles": "已下载的文件无法使用。请在下方将其删除，然后重新启用以再次下载。",
+    "brokenRead": "已下载的文件无法读取。请重新下载，或在下方将其删除。",
+    "brokenAgain": "重新下载",
+    "update": {
+      "available_other": "有可用更新：新增 {{formatted}} 个角色（{{size}}）",
+      "availableNoCount": "有可用更新（{{size}}）",
+      "button": "更新"
+    },
     "confirmEnable": {
       "withSize": "要启用吗？VBLIS 会先下载 {{size}}，然后在后台查看你的图片。图片不会上传到任何地方。",
       "noSize": "要启用吗？VBLIS 会先下载一些文件，然后在后台查看你的图片。图片不会上传到任何地方。",

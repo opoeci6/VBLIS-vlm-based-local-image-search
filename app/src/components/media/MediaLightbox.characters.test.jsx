@@ -605,6 +605,143 @@ describe('the corrected list per file while the view is open', () => {
   });
 });
 
+describe('"Maybe also" suggestions', () => {
+  const MIKU = { id: 'd:3', en: 'Miku', zh: '初音', name: null, own: false };
+  const YUZU = { id: 'd:4', en: 'Yuzu', zh: '柚子', name: null, own: false };
+  const withMaybe = (item, maybe) => ({ ...item, maybe });
+  const maybeButton = (name) => screen.queryByRole('button', { name: `Add ${name}` });
+  const maybeNames = () => screen.queryAllByRole('button', { name: /^Add (?!character$)/ }).map(button => button.textContent);
+
+  it('shows the owner the label and a button per suggestion, under the characters', () => {
+    open({ items: [withMaybe(A, [MOMOI, MIKU]), B, C] });
+    expect(screen.getByText('Maybe also:')).toBeTruthy();
+    expect(maybeNames()).toEqual(['Momoi', 'Miku']);
+    expect(maybeButton('Momoi').getAttribute('title')).toBe('才羽桃井');
+    expect(maybeButton('Momoi').className).toContain('border-dashed');
+    expect(maybeButton('Momoi').className).toContain('min-h-10');
+    expect(screen.getByRole('button', { name: 'Midori' }).compareDocumentPosition(maybeButton('Momoi')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing without suggestions or with an empty list', () => {
+    open({ items: [A, withMaybe(B, []), C] });
+    expect(screen.queryByText('Maybe also:')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Next picture' }));
+    expect(screen.queryByText('Maybe also:')).toBeNull();
+  });
+
+  it('shows a viewer and an owner on a read-only replica no suggestions', () => {
+    const items = [withMaybe(A, [MOMOI]), B, C];
+    const { unmount } = open({ items, owner: false });
+    expect(screen.queryByText('Maybe also:')).toBeNull();
+    expect(maybeButton('Momoi')).toBeNull();
+    expect(names()).toEqual(['Midori', 'Mine']);
+    unmount();
+    open({ items, readOnly: true });
+    expect(screen.queryByText('Maybe also:')).toBeNull();
+    expect(maybeButton('Momoi')).toBeNull();
+  });
+
+  it('shows nothing while finding characters is off, and on a photo of a place or a thing', () => {
+    const { unmount } = open({ items: [withMaybe(A, [MOMOI])], ready: false });
+    expect(screen.queryByText('Maybe also:')).toBeNull();
+    unmount();
+    open({ items: [withMaybe({ ...C, no_character: true }, [MOMOI])] });
+    expect(group()).toBeNull();
+    expect(screen.queryByText('Maybe also:')).toBeNull();
+  });
+
+  it('does not show a suggestion that is on the picture already', () => {
+    open({ items: [withMaybe(A, [MIDORI, MOMOI]), B, C] });
+    expect(maybeNames()).toEqual(['Momoi']);
+    expect(maybeButton('Midori')).toBeNull();
+  });
+
+  it('hides the row when every suggestion is on the picture already', () => {
+    open({ items: [withMaybe(A, [MIDORI, MINE]), B, C] });
+    expect(screen.queryByText('Maybe also:')).toBeNull();
+  });
+
+  it('adds the character like the picker: verdict 1, the chip moves up, the answer’s suggestions replace the row', async () => {
+    routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE, MOMOI], own: null, maybe: [YUZU] });
+    open({ items: [withMaybe(A, [MOMOI, MIKU]), B, C] });
+    fireEvent.click(maybeButton('Momoi'));
+    await waitFor(() => expect(posts()).toEqual([['/characters/fix', { record_id: 11, path: '/pics/a.jpg', character_id: 'd:2', verdict: 1 }]]));
+    await waitFor(() => expect(names()).toEqual(['Midori', 'Mine', 'Momoi', 'Add character', 'Yuzu']));
+    expect(maybeNames()).toEqual(['Yuzu']);
+    expect(setToast).toHaveBeenCalledWith({ message: 'Momoi added', type: 'success' });
+  });
+
+  it('hides the row when the answer has no more suggestions', async () => {
+    routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE, MOMOI], own: null, maybe: [] });
+    open({ items: [withMaybe(A, [MOMOI, MIKU]), B, C] });
+    fireEvent.click(maybeButton('Momoi'));
+    await waitFor(() => expect(names()).toEqual(['Midori', 'Mine', 'Momoi', 'Add character']));
+    expect(screen.queryByText('Maybe also:')).toBeNull();
+    expect(maybeButton('Miku')).toBeNull();
+  });
+
+  it('hides the suggestion while it is being added, and brings it back after a failure', async () => {
+    const pending = deferred();
+    routes['/characters/fix'] = () => pending.promise;
+    open({ items: [withMaybe(A, [MOMOI, MIKU]), B, C] });
+    fireEvent.click(maybeButton('Momoi'));
+    await waitFor(() => expect(maybeNames()).toEqual(['Miku']));
+    await act(async () => { pending.resolve(reply(500, { detail: 'boom' })); });
+    await waitFor(() => expect(setToast).toHaveBeenCalledWith({ message: "Couldn't change the characters. Try again.", type: 'error' }));
+    expect(maybeNames()).toEqual(['Momoi', 'Miku']);
+  });
+
+  it('takes the suggestions of the answer to a removal and to a picker addition too', async () => {
+    routes['/characters/fix'] = ({ verdict }) => reply(200, {
+      characters: verdict === 1 ? [MIDORI, MINE, MOMOI] : [MINE], own: null, maybe: verdict === 1 ? [] : [MIKU],
+    });
+    routes['/characters/suggest'] = () => reply(200, { suggestions: [{ ...MOMOI, series: [], count: 0, exact: true }] });
+    open({ items: [withMaybe(A, [YUZU]), B, C] });
+    fireEvent.click(removeButton('Midori'));
+    await waitFor(() => expect(maybeNames()).toEqual(['Miku']));
+    await addViaPicker('momoi', /Momoi/);
+    await waitFor(() => expect(names()).toContain('Momoi'));
+    expect(screen.queryByText('Maybe also:')).toBeNull();
+  });
+
+  it('keeps the item’s suggestions when the answer has none of its own, minus the ones now shown', async () => {
+    routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE, MOMOI], own: null });
+    open({ items: [withMaybe(A, [MOMOI, MIKU]), B, C] });
+    fireEvent.click(maybeButton('Momoi'));
+    await waitFor(() => expect(names()).toContain('Momoi'));
+    expect(maybeNames()).toEqual(['Miku']);
+  });
+
+  it('names the suggestions in Chinese when the interface is Chinese', async () => {
+    await i18n.changeLanguage('zh-CN');
+    open({ items: [withMaybe(A, [MOMOI]), B, C] });
+    expect(screen.getByText('可能还有：')).toBeTruthy();
+    const button = screen.getByRole('button', { name: '添加才羽桃井' });
+    expect(button.textContent).toBe('才羽桃井');
+    expect(button.getAttribute('title')).toBe('Momoi');
+  });
+
+  it('shows the suggestions of the picture on screen when moving to another one', async () => {
+    routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE, MOMOI], own: null, maybe: [] });
+    open({ items: [withMaybe(A, [MOMOI]), withMaybe(B, [MIKU]), C] });
+    expect(maybeNames()).toEqual(['Momoi']);
+    fireEvent.click(screen.getByRole('button', { name: 'Next picture' }));
+    expect(maybeNames()).toEqual(['Miku']);
+    fireEvent.click(screen.getByRole('button', { name: 'Next picture' }));
+    expect(screen.queryByText('Maybe also:')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous picture' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous picture' }));
+    // An answer for the first picture does not touch the second one's row, and the first keeps its own.
+    fireEvent.click(maybeButton('Momoi'));
+    await waitFor(() => expect(screen.queryByText('Maybe also:')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Next picture' }));
+    expect(maybeNames()).toEqual(['Miku']);
+    fireEvent.click(screen.getByRole('button', { name: 'Previous picture' }));
+    expect(screen.queryByText('Maybe also:')).toBeNull();
+  });
+});
+
 describe('keys, swipes and clicks', () => {
   it('keeps the arrow keys working for the pictures', () => {
     open();

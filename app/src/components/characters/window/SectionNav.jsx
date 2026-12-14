@@ -1,14 +1,15 @@
 import { useRef } from 'react';
-import { CircleHelp, Layers, UserRound, UsersRound } from 'lucide-react';
+import { CircleHelp, Layers, UserRound, UserRoundPlus, UsersRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SelectMenu } from '../../common/SelectMenu';
-import { SECTION_ALL, SECTION_OWN, SECTION_UNKNOWN, seriesSection } from '../../../utils/characterList';
+import { SECTION_ALL, SECTION_MORE, SECTION_OWN, SECTION_UNKNOWN, seriesSection } from '../../../utils/characterList';
 import { cn } from '../../../utils/cn';
 import { formatNumber } from '../../../utils/formatters';
 import { mutedText } from './windowStyles';
 
-// The choice of what the window lists: All, Your characters, Unrecognized, then one entry per series, each with
-// its number of characters (groups for Unrecognized, nothing until they are loaded). A wide window shows them as a
+// The choice of what the window lists: All, Your characters, Unrecognized, May show more characters, then one entry
+// per series, each with its number of characters (groups for Unrecognized, pictures for the next, nothing until
+// they are loaded). A wide window shows them as a
 // column of tabs on the left, a narrow one as one menu at the top.
 
 const count = (value) => (typeof value === 'number' ? formatNumber(value) : '');
@@ -19,7 +20,10 @@ function useEntries({ canEdit, counts, series }) {
   const top = [
     { id: SECTION_ALL, label: t('nav.all'), icon: UsersRound, count: counts.all },
     { id: SECTION_OWN, label: t('nav.own'), icon: UserRound, count: counts.own },
-    ...(canEdit ? [{ id: SECTION_UNKNOWN, label: t('nav.unknown'), icon: CircleHelp, count: counts.unknown }] : []),
+    ...(canEdit ? [
+      { id: SECTION_UNKNOWN, label: t('nav.unknown'), icon: CircleHelp, count: counts.unknown },
+      { id: SECTION_MORE, label: t('nav.more'), icon: UserRoundPlus, count: counts.more },
+    ] : []),
   ];
   const rows = series.map((entry) => ({ id: seriesSection(entry.id), label: entry.label, count: entry.count }));
   return { top, rows };

@@ -11,6 +11,8 @@ import { usePhrases } from './windowText';
 
 // How many pictures the belt holds (the best ones, the cover first): the last place opens all of them.
 export const BELT_SIZE = 20;
+// How many pictures are asked for when checking which of the belt's are still the character's (the most a request gives)
+const CHECK_SIZE = 200;
 const STEP = 112; // from the middle to the middle of a neighbour, in pixels
 const FAR = 90;   // and from a neighbour to the next one, which is hidden until it slides in
 const SWIPE_MIN = 40;
@@ -67,8 +69,10 @@ const AllTile = ({ pictures, count }) => {
  *    full size: `onOpenPicture(pictures, index, options)` (see CharactersWindow).
  *  - Under the belt: "N / M", and for whoever may edit, "Use as cover" or the mark that this one is the cover.
  *  - `startPicture`: the picture to start on, when it is on the belt.
+ *  - `refresh`: a number that goes up when the characters of a picture were corrected; the belt then drops the
+ *    pictures that left the character (see below).
  */
-export function PictureBelt({ character, canEdit, onChanged, onOpenPicture, onShowAll, startPicture }) {
+export function PictureBelt({ character, canEdit, onChanged, refresh, onOpenPicture, onShowAll, startPicture }) {
   const { t } = useTranslation('characters');
   const cover = useCover({ character, onChanged });
   const [load, setLoad] = useState({ status: 'loading', pictures: NONE, more: false });
@@ -120,15 +124,59 @@ export function PictureBelt({ character, canEdit, onChanged, onOpenPicture, onSh
   const shown = onTile ? null : (list[place] ?? null);
   const go = (index) => setAt(Math.max(0, Math.min(last, index)));
 
+  // What the answer to a correction needs, as it is when the answer comes
+  const latestRef = useRef(null);
+  useEffect(() => {
+    latestRef.current = { load, place, onTile, pictures };
+  });
+
+  // The characters of a picture were corrected in the full-size view: a picture that left the character goes off the
+  // belt. The others keep their order and the middle one stays the middle one (the next picture takes the place of a
+  // middle one that left); a picture that was added is not put on the belt, it is there when the belt opens again. The
+  // pictures are asked for again, more of them than the belt holds, since a new cover moves the others in the order.
+  const handledRef = useRef(refresh);
+  useEffect(() => {
+    if (handledRef.current === refresh) return undefined;
+    handledRef.current = refresh;
+    if (!hasPictures) return undefined;
+    const before = latestRef.current.load;
+    // Still loading: that load starts again, nothing is shown that could be old
+    if (before.status === 'loading') {
+      setAttempt((count) => count + 1);
+      return undefined;
+    }
+    if (before.status !== 'ready' || before.pictures.length === 0) return undefined;
+    let current = true;
+    fetchCharacterPictures(id, 0, CHECK_SIZE).then((result) => {
+      if (!current) return;
+      const results = Array.isArray(result.data?.results) ? result.data.results : null;
+      if (!result.ok || !results) return;
+      const { load: now, place: middle, onTile: onTheTile } = latestRef.current;
+      if (now.status !== 'ready') return;
+      const stays = now.pictures.map((picture) => results.some((found) => isSamePicture(found, picture)));
+      const kept = now.pictures.filter((_, index) => stays[index]);
+      if (kept.length === now.pictures.length) return;
+      const gone = stays.slice(0, middle).filter((stay) => !stay).length;
+      setAt(onTheTile ? kept.length : middle - gone);
+      setLoad({
+        status: 'ready',
+        pictures: kept.length > 0 ? kept : NONE,
+        more: now.more && Number(result.data.count) > kept.length && (results.length > kept.length || result.data.next_offset !== null),
+      });
+    });
+    return () => { current = false; };
+  }, [id, hasPictures, refresh]);
+
   const open = (index) => {
     if (!pictures[index]) return;
     onOpenPicture?.(pictures, index, {
       canSetCover: canEdit,
       isCover: cover.isCover,
       onSetCover: cover.setCover,
-      // Closing the full-size view leaves the belt on the picture that was last shown, when it is on the belt
+      // Closing the full-size view leaves the belt on the picture that was last shown, when it is on the belt (the
+      // belt as it is then: pictures may have left it meanwhile)
       onClosed: (lastPicture) => {
-        const found = pictures.findIndex((picture) => isSamePicture(picture, lastPicture));
+        const found = latestRef.current.pictures.findIndex((picture) => isSamePicture(picture, lastPicture));
         if (found >= 0) setAt(found);
       },
     });

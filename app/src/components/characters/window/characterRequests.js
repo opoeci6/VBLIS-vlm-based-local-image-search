@@ -29,6 +29,23 @@ export const setCharacterCover = (id, picture) => requestJson('POST', `/characte
   timestamp_seconds: picture?.media_type === 'video' ? (picture.timestamp_seconds ?? null) : null,
 });
 
+// A page of the named pictures that seem to show more people than they have names (May show more characters):
+// { count, dismissed, pictures } with the pictures shaped like search results, each with up to 3 `maybe` suggestions.
+export const fetchMore = (offset, limit) => requestJson('GET', `/characters/more?offset=${offset}&limit=${limit}`);
+
+// Adds a character to one picture (`picture`: a result of the call above); answers { characters, own, maybe }.
+export const addCharacterToPicture = (picture, characterId) => requestJson('POST', '/characters/fix', {
+  record_id: picture.id, path: picture.path, character_id: characterId, verdict: 1,
+});
+
+// "No one else to name" for these pictures, until they are restored: { count, dismissed }
+export const dismissMore = (paths) => requestJson('POST', '/characters/more/dismiss', { paths });
+
+// `paths`: the pictures to list again; all of them without
+export const restoreMore = (paths) => (
+  paths ? requestJson('POST', '/characters/more/restore', { paths }) : requestJson('POST', '/characters/more/restore')
+);
+
 export const loadGroup = (id) => requestJson('GET', `/characters/unknown/${part(id)}`);
 
 // `target`: { character_id } for an existing character, { name, series } for a new one of the user's own

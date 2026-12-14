@@ -22,6 +22,8 @@
     "groupLabel": "这张图片中的角色",
     "add": "添加角色",
     "addedByYou": "你添加的",
+    "maybeAlso": "可能还有：",
+    "maybeAdd": "添加{{name}}",
     "notThis": "不是这个角色：{{name}}",
     "pickerLabel": "查找角色",
     "pickerPlaceholder": "角色名称",

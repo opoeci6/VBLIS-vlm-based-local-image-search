@@ -23,6 +23,7 @@ DEFAULT_LIMIT = 8
 # Names that are everyday words, normalised. In the search box they stay suggestions, but Enter searches for the word:
 # in a library of photos and drawings "mountain" is a landscape far more often than the Arknights character. Only for
 # listed characters; names the user chose are always taken at their word. Very short names count too (_is_everyday).
+# New characters (trained by VBLIS) bring their own list: the catalogue file's "everyday" key.
 _EVERYDAY_WORDS = frozenset("""
     admiral adventurer africanwilddog alpacasuri amber america anchovy angel aqua archer assam assassin atlanta aurora
     bagpipe baltimore basil belfast blade blaze brownbear captain caracal carmine carpaccio cheshire cleveland colorado
@@ -94,11 +95,14 @@ class Catalog:
     series: Mapping[str, dict]
     t2s: Mapping[str, str]
 
-    def __init__(self, model_sha, characters, series, t2s):
+    def __init__(self, model_sha, characters, series, t2s, everyday: Iterable = ()):
         self.model_sha = model_sha
         self.characters = characters
         self.series = series
         self.t2s = t2s
+        # The file's own list of everyday names (new characters that are single common words), normalised like the
+        # names are, so a traditional or full-width spelling in the file still matches what is typed
+        self._everyday = frozenset(k for k in (self.normalize(n) for n in everyday) if k)
         # Prepared once: every searchable form of every character, normalised. A row is (character, its keys, the keys
         # joined (one substring test tells whether the character can match at all), its name to sort by)
         self._rows = [(c, keys, "\n".join(keys), (c.zh or c.en).casefold())
@@ -121,8 +125,11 @@ class Catalog:
         raw_series = data.get("series")
         raw_characters = data.get("characters")
         raw_t2s = data.get("t2s", {})
+        raw_everyday = data.get("everyday", [])
         if not isinstance(raw_series, dict) or not isinstance(raw_characters, list) or not isinstance(raw_t2s, dict):
             raise ValueError("series, characters or t2s have the wrong type")
+        if not isinstance(raw_everyday, list) or not all(isinstance(n, str) for n in raw_everyday):
+            raise ValueError("everyday must be a list of names")
 
         series = {}
         for tag, entry in raw_series.items():
@@ -160,7 +167,7 @@ class Catalog:
                 if s not in series:
                     raise ValueError(f"character {cid} has an unknown series {s!r}")
             characters[cid] = CatalogCharacter(cid, tag, en, zh, tuple(names), tuple(in_series))
-        return cls(sha, characters, series, t2s)
+        return cls(sha, characters, series, t2s, raw_everyday)
 
     def normalize(self, text) -> str:
         return normalize(text, self.t2s)
@@ -201,7 +208,7 @@ class Catalog:
             return []
         allow_contains = len(q) >= 2 or _is_cjk(q)
         user_names = user_names or {}
-        everyday = not include_unused and _is_everyday(q)
+        everyday = not include_unused and (_is_everyday(q) or q in self._everyday)
         found = []  # (tier, -count, sort name, id, make): sorted first, only the first `limit` become results
 
         for c, keys, blob, sort_name in self._rows:

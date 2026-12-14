@@ -1,6 +1,7 @@
-"""Builds characters.json: the catalogue of the 2,751 characters the anime head knows (names, series, search names).
+"""Builds characters.json: the catalogue of the characters the anime head knows (names, series, search names).
 
     python -I api/tools/anime/build_names.py --opencc .cache/anime/opencc [--offline]
+        [--extra-tags new.csv --extra-ips ips.json --extra-coverage coverage.json]
 
 Inputs (all local; the network is touched only for the Chinese names of the series, Wikidata's API, one request per
 second, cached under .cache/anime/names/series/):
@@ -9,8 +10,17 @@ second, cached under .cache/anime/names/series/):
     .cache/anime/names/coverage.json                per character tag: Danbooru other names, Wikidata labels
                                                     (the Bangumi values in it are never used: its terms forbid it)
     api/tools/anime/name_overrides.tsv              hand-written corrections
+Extra characters (the ones VBLIS trained itself, after WD's 2,751; all three are optional):
+    --extra-tags      CSV tag_id,name,category,count of the new characters, in the order of the head's columns
+                      (every category must be 4); they come after WD's rows
+    --extra-ips       JSON {tag: [series tags]} for the new characters PixAI's list lacks (PixAI wins when it has one)
+    --extra-coverage  JSON in the format of coverage.json, merged over it (a tag in both takes the extra entry); a new
+                      character without an entry gets no Chinese name and no search names
 
-Outputs: .cache/anime/assets/characters.json and .cache/anime/names/catalog-check.md (80 characters to skim).
+Outputs: .cache/anime/assets/characters.json and .cache/anime/names/catalog-check.md (80 characters to skim, some of
+them new ones). With extra characters the file also has "everyday": the English names of the new characters that are
+one word AND a whole general tag of WD v3's or PixAI's lists (Cream, Angel, Witch: a word people search pictures for,
+while Kei or Columbina are not), as written; the app normalises them and keeps them from searching on Enter.
 
 The rules for the Chinese name of a character, in order: the override file; the Wikidata label (only from the item
 found by the character's first name, and only when two items do not disagree); a Danbooru other name that is
@@ -38,6 +48,7 @@ from character_catalog import normalize  # noqa: E402  (the one definition of ho
 ROOT = Path(__file__).resolve().parents[3]
 CHARACTER_CATEGORY = "4"
 MAX_NAMES = 12
+MAX_PRINTED = 200  # names listed one by one in the summary
 WIKIDATA_API = "https://www.wikidata.org/w/api.php"
 USER_AGENT = "vblis-anime-build/0.1"
 MIN_SECONDS_BETWEEN_REQUESTS = 2.0  # the limit is 1 per second; the server answers 429 after a burst at 1 per second
@@ -66,6 +77,8 @@ SERIES_GROUP_ALIASES = {
     "gegege_no_kitarou_6": "gegege_no_kitarou",
     "idolmaster_cinderella_girls_anime": "idolmaster_cinderella_girls",
 }
+# Series tags the overrides file may always name (new characters of no series are filed under "original")
+ALWAYS_SERIES = {"original"}
 SMALL_WORDS = {"the", "of", "a", "an", "and", "in", "on", "to", "no", "wa", "ni", "wo", "de", "ga", "for", "und"}
 ROMAN = re.compile(r"^(?=[ivx]{2,5}$)x{0,3}(ix|iv|v?i{0,3})$")
 
@@ -461,18 +474,49 @@ def read_tags(path):
         return [r for r in csv.DictReader(f) if r["category"] == CHARACTER_CATEGORY]
 
 
+def read_extra_tags(path, base_rows):
+    """The new characters from their CSV (tag_id,name,category,count), in file order. All must be category 4, and
+    neither a tag nor a tag id may repeat or belong to WD's rows."""
+    with open(path, encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    names = {r["name"] for r in base_rows}
+    ids = {r["tag_id"] for r in base_rows}
+    for number, r in enumerate(rows, 2):
+        if r.get("category") != CHARACTER_CATEGORY:
+            sys.exit(f"error: {path}:{number}: {r.get('name')} has category {r.get('category')!r}, not 4")
+        if r["name"] in names or r["tag_id"] in ids:
+            sys.exit(f"error: {path}:{number}: {r['name']} ({r['tag_id']}) is listed twice or is one of WD's rows")
+        names.add(r["name"])
+        ids.add(r["tag_id"])
+    return rows
+
+
 def read_ips(path):
     with open(path, encoding="utf-8", newline="") as f:
         return {r["name"]: json.loads(r["ips"]) for r in csv.DictReader(f)}
 
 
-def read_overrides(path, tags, series):
+def read_general_words(*paths):
+    """The general tags (category 0) of tag lists, normalised: the things people search pictures for."""
+    words = set()
+    for path in paths:
+        with open(path, encoding="utf-8", newline="") as f:
+            words.update(normalize(r["name"]) for r in csv.DictReader(f) if r.get("category") == "0")
+    words.discard("")
+    return words
+
+
+def read_overrides(path, tags, series, strict=True, log=print):
     """{kind: {key: value}} from the overrides file; a malformed line or an unknown key is an error.
 
     kinds: zh (a character's Chinese name, "-" for none), en, names (extra search names, "|" between them), series
-    (a character's series tags, "," between them, "-" for none), series_en, series_zh."""
+    (a character's series tags, "," between them, "-" for none), series_en, series_zh.
+    strict=False (a build of WD's characters only, without the new ones the file also corrects): a line about a
+    character or series outside this build is skipped and counted instead; a malformed line is still an error."""
     kinds = {"zh": tags, "en": tags, "names": tags, "series": tags, "series_en": None, "series_zh": None}
+    series = set(series) | ALWAYS_SERIES
     out = {k: {} for k in kinds}
+    skipped = 0
     with open(path, encoding="utf-8") as f:
         for number, line in enumerate(f, 1):
             line = line.rstrip("\r\n")
@@ -482,13 +526,20 @@ def read_overrides(path, tags, series):
             if len(parts) < 3 or parts[0] not in kinds or not parts[1] or not parts[2]:
                 sys.exit(f"error: {path}:{number}: expected kind<TAB>key<TAB>value<TAB>note")
             kind, key, value = parts[0], parts[1], parts[2]
+            unknown = None
             if key not in (kinds[kind] if kinds[kind] is not None else series):
-                sys.exit(f"error: {path}:{number}: unknown tag {key!r}")
-            if kind == "series":
-                for s in value.split(","):
-                    if s != "-" and s not in series:
-                        sys.exit(f"error: {path}:{number}: unknown series tag {s!r}")
+                unknown = f"unknown tag {key!r}"
+            elif kind == "series":
+                unknown = next((f"unknown series tag {s!r}" for s in value.split(",") if s != "-" and s not in series),
+                               None)
+            if unknown and strict:
+                sys.exit(f"error: {path}:{number}: {unknown}")
+            if unknown:
+                skipped += 1
+                continue
             out[kind][key] = value
+    if skipped:
+        log(f"[Names] {skipped} overrides are about characters or series outside this build (skipped)")
     return out
 
 
@@ -501,10 +552,21 @@ def file_sha256(path):
 
 
 # ----------------------------------------------------------------------------------------------------- build
-def build(rows, ips_by_tag, coverage, overrides, ch, wiki, model_sha, log=print):
-    """(catalogue dict, report dict). rows: the category-4 rows of the tags csv."""
+def build(rows, ips_by_tag, coverage, overrides, ch, wiki, model_sha, log=print, first_extra=None, extra_ips=None,
+          general_words=None):
+    """(catalogue dict, report dict). rows: the category-4 rows of the tags csv.
+
+    first_extra: the number of WD's own rows; the rows from there on are the characters VBLIS trained. They get
+    their series from ips_by_tag (PixAI) or, when PixAI has none, from extra_ips, and the catalogue gets "everyday"
+    (the English names of the extra characters that are one word and, when general_words is given, one of those
+    normalised words). Without it every row is one of WD's."""
     tags = [r["name"] for r in rows]
     tag_ids = set(tags)
+    if first_extra is not None:
+        ips_by_tag = dict(ips_by_tag)
+        for tag in tags[first_extra:]:
+            if not ips_by_tag.get(tag) and (extra_ips or {}).get(tag):
+                ips_by_tag[tag] = list(extra_ips[tag])
     known_series = {s for t in tags for s in ips_by_tag.get(t, [])}
 
     plans = {}
@@ -563,7 +625,15 @@ def build(rows, ips_by_tag, coverage, overrides, ch, wiki, model_sha, log=print)
                            "series": plan["series"]})
     catalog = {"format": 1, "model_sha": model_sha, "series": series, "characters": characters,
                "t2s": ch.t2s_table()}
-    return catalog, {"source": source, "plans": plans}
+    if first_extra is not None:
+        everyday, seen = [], set()
+        for c in characters[first_extra:]:
+            word = c["en"] and " " not in c["en"] and (general_words is None or normalize(c["en"]) in general_words)
+            if word and c["en"] not in seen:
+                seen.add(c["en"])
+                everyday.append(c["en"])
+        catalog["everyday"] = everyday
+    return catalog, {"source": source, "plans": plans, "first_extra": first_extra}
 
 
 def series_names(series_used, overrides, ch, wiki, log):
@@ -612,15 +682,32 @@ def coverage_numbers(catalog):
 
 
 def write_check(path, catalog, report, counts):
-    """80 characters to skim: the 40 with the highest count and 40 random ones (seed 1)."""
+    """80 characters to skim: the 40 with the highest count and 40 random ones (seed 1).
+
+    With extra characters: the top 40 and 30 random ones of WD's rows, then the 5 most pictured new characters and 5
+    random new ones (seed 2)."""
     chars = catalog["characters"]
-    index = list(range(len(chars)))
+    first_extra = report.get("first_extra")
+    if first_extra is None or first_extra >= len(chars):
+        first_extra = len(chars)
+    index = list(range(first_extra))
     top = sorted(index, key=lambda i: (-counts[i], i))[:40]
-    rest = [i for i in index if i not in set(top)]
-    picked = top + random.Random(1).sample(rest, 40)
-    lines = ["# Catalogue check", "",
-             "The 40 characters with the most pictures on Danbooru, then 40 random ones (seed 1). `how` is where the "
-             "Chinese name came from.", "",
+    in_top = set(top)
+    rest = [i for i in index if i not in in_top]
+    extra = list(range(first_extra, len(chars)))
+    if extra:
+        extra_top = sorted(extra, key=lambda i: (-counts[i], i))[:5]
+        in_extra_top = set(extra_top)
+        extra_rest = [i for i in extra if i not in in_extra_top]
+        extra_random = random.Random(2).sample(extra_rest, min(5, len(extra_rest)))
+        picked = top + random.Random(1).sample(rest, min(30, len(rest))) + extra_top + extra_random
+        text = ("The 40 characters with the most pictures on Danbooru, 30 random ones (seed 1), then the 5 most "
+                "pictured new characters and 5 random new ones (seed 2). `how` is where the Chinese name came from.")
+    else:
+        picked = top + random.Random(1).sample(rest, 40)
+        text = ("The 40 characters with the most pictures on Danbooru, then 40 random ones (seed 1). `how` is where "
+                "the Chinese name came from.")
+    lines = ["# Catalogue check", "", text, "",
              "| # | id | tag | count | en | zh | how | series (tag: en / zh) | names |",
              "|---|---|---|---|---|---|---|---|---|"]
     for number, i in enumerate(picked, 1):
@@ -648,7 +735,12 @@ def main(argv=None):
     parser.add_argument("--out", default=str(ROOT / ".cache/anime/assets/characters.json"))
     parser.add_argument("--check", default=str(ROOT / ".cache/anime/names/catalog-check.md"))
     parser.add_argument("--offline", action="store_true", help="no network: series names not cached stay empty")
+    parser.add_argument("--extra-tags", default=None, help="CSV tag_id,name,category,count of the new characters")
+    parser.add_argument("--extra-ips", default=None, help="JSON {tag: [series tags]} for new characters PixAI lacks")
+    parser.add_argument("--extra-coverage", default=None, help="JSON like coverage.json, merged over --coverage")
     args = parser.parse_args(argv)
+    if (args.extra_ips or args.extra_coverage) and not args.extra_tags:
+        sys.exit("error: --extra-ips and --extra-coverage need --extra-tags")
 
     ch = Chinese(args.opencc)
     rows = read_tags(args.tags)
@@ -658,31 +750,58 @@ def main(argv=None):
     for row in rows:
         if row["name"] not in coverage:
             sys.exit(f"error: {row['name']} is not in {args.coverage}")
-    series_known = {s for r in rows for s in ips.get(r["name"], [])}
+    first_extra = None
+    extra_ips = {}
+    if args.extra_tags:
+        first_extra = len(rows)
+        rows = rows + read_extra_tags(args.extra_tags, rows)
+        if args.extra_coverage:
+            with open(args.extra_coverage, encoding="utf-8") as f:
+                coverage = {**coverage, **json.load(f)}
+        if args.extra_ips:
+            with open(args.extra_ips, encoding="utf-8") as f:
+                extra_ips = json.load(f)
+        empty = 0
+        for row in rows[first_extra:]:
+            if row["name"] not in coverage:
+                coverage[row["name"]] = {"danbooru_other_names": [], "wikidata": {"items": []}}
+                empty += 1
+        if empty:
+            print(f"[Names] {empty} new characters have no coverage entry: no Chinese name, no search names")
+    # the series of every character (what the overrides file may name): PixAI's, and the extra ones for new rows
+    series_known = {s for r in rows for s in ips.get(r["name"]) or extra_ips.get(r["name"], [])}
+    # The overrides file corrects the new characters too: a build of WD's characters alone skips those lines
     overrides = read_overrides(args.overrides, {r["name"] for r in rows},
-                               series_known | set(SERIES_GROUP_ALIASES.values()))
+                               series_known | set(SERIES_GROUP_ALIASES.values()), strict=first_extra is not None)
     sha = args.model_sha or file_sha256(args.model)
 
     wiki = WikidataCache(args.series_cache, offline=args.offline)
-    catalog, report = build(rows, ips, coverage, overrides, ch, wiki, sha)
+    general_words = read_general_words(args.tags, args.pixai) if first_extra is not None else None
+    catalog, report = build(rows, ips, coverage, overrides, ch, wiki, sha, first_extra=first_extra, extra_ips=extra_ips,
+                            general_words=general_words)
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    write_check(args.check, catalog, report, [int(r["count"]) for r in rows])
+    write_check(args.check, catalog, report, [int(r.get("count") or 0) for r in rows])
 
     n = coverage_numbers(catalog)
     print(f"[Names] {n['characters']} characters -> {out} ({out.stat().st_size // 1024} KiB), {wiki.requests} requests")
     print(f"[Names] zh name {n['zh']}, search names {n['names']}, series {n['series']}, zh series {n['zh_series']}")
     print(f"[Names] series {n['series_total']}, with a Chinese name {n['series_with_zh']}")
+    if first_extra is not None:
+        print(f"[Names] {len(rows) - first_extra} new characters, {len(catalog['everyday'])} one-word English names "
+              f"(everyday)")
     if n["series_with_zh"] * 2 < n["series_total"]:
         print("[Names] WARNING: fewer than half of the series have a Chinese name")
-    no_pixai = [r["name"] for r in rows if not ips.get(r["name"])]
+    base_rows = rows[:first_extra] if first_extra is not None else rows
+    no_pixai = [r["name"] for r in base_rows if not ips.get(r["name"])]
     print(f"[Names] {len(no_pixai)} characters have no series in PixAI; what they got (tag: series):")
     for tag in no_pixai:
         print(f"[Names]   {tag}: {', '.join(report['plans'][tag]['series']) or '-'}")
     without = [c["tag"] for c in catalog["characters"] if not c["series"]]
-    print(f"[Names] {len(without)} characters without a series: {', '.join(without)}")
+    shown = ", ".join(without[:MAX_PRINTED])
+    print(f"[Names] {len(without)} characters without a series: {shown}" + (" ..." if len(without) > MAX_PRINTED else ""))
     by_source = {}
     for tag, how in report["source"].items():
         by_source[how or "none"] = by_source.get(how or "none", 0) + 1

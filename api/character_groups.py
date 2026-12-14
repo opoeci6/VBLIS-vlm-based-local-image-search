@@ -2,10 +2,12 @@
 show a character VBLIS can't name (Characters window, Unrecognized).
 
 The description of a picture (anime_vit.py, 768 numbers) says everything about it: pose, clothes, background. What tells
-characters apart is the part of it that the 2,751 listed characters are told apart by, so the descriptions are compared
-in the 128 directions in which the head's rows differ most. That needs nothing but the head. Measured on 1,065 pictures
-of 442 characters the model does NOT know: the nearest picture shows the same character 97% of the time (85% without
-the projection), and four out of five same-character pairs are found at 90% precision.
+characters apart is the part of it that the listed characters are told apart by, so the descriptions are compared in
+the 128 directions in which the head's rows differ most. Those directions come from WD v3's own rows
+(ListedHead.base_weight, not the rows VBLIS trained), which is what the numbers below were measured on. That needs
+nothing but the head. Measured on 1,065 pictures of 442 characters the model does NOT know: the nearest picture shows
+the same character 97% of the time (85% without the projection), and four out of five same-character pairs are found
+at 90% precision.
 
 A group forms around the picture with the most neighbours (NEAR); its members are then everything close to their common
 centre (MEMBER), so a chain of slightly different pictures never joins two characters. In a library of 10,099 drawings,

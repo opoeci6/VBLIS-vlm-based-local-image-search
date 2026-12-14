@@ -10,7 +10,7 @@ import { useUnknownGroups } from '../../../hooks/useUnknownGroups';
 import { useReplica } from '../../../session/replicaContext';
 import { useSession } from '../../../session/sessionContext';
 import {
-  DEFAULT_SORT, DEFAULT_VIEW, SECTION_ALL, SECTION_OWN, SECTION_UNKNOWN, SORTS, VIEWS,
+  DEFAULT_SORT, DEFAULT_VIEW, SECTION_ALL, SECTION_MORE, SECTION_OWN, SECTION_UNKNOWN, SORTS, VIEWS,
   buildSearchIndex, buildSections, buildSeriesSuggestions, filterCharacters, fold, indexSeries, limitSections,
   listSeries, nameOf, seriesLabel, seriesSection, sortCharacters,
 } from '../../../utils/characterList';
@@ -23,9 +23,11 @@ import { CharacterPicturesPage } from './CharacterPicturesPage';
 import { SectionMenu, SectionTabs } from './SectionNav';
 import { SelectionFooter } from './SelectionFooter';
 import { HiddenPage } from './HiddenPage';
+import { MoreSection } from './MoreSection';
 import { UnknownGroupPage } from './UnknownGroupPage';
 import { Busy, Failed, UnknownSection } from './UnknownSection';
 import { WindowToolbar } from './WindowToolbar';
+import { useMorePictures } from './useMorePictures';
 import { errorText, mutedText, plainButton } from './windowStyles';
 
 // The grid or list and the sort are remembered between visits.
@@ -41,9 +43,10 @@ const readPrefs = () => {
 
 /**
  * The Characters window: every character VBLIS knows in the user's pictures, to choose for the search (up to the
- * limit), look at, name or rename, and, for the owner, the pictures of characters VBLIS can't name (Unrecognized).
+ * limit), look at, name or rename, and, for the owner, the pictures of characters VBLIS can't name (Unrecognized) and
+ * the named pictures that may show more characters.
  * Nothing of it exists while it is closed: no requests, no key handlers.
- *  - `startSection`: 'all', 'own' or 'unknown'
+ *  - `startSection`: 'all', 'own', 'unknown' or 'more'
  *  - `selected`: the chosen characters (entries of useSearchFilters); `onToggle(character)`, `onClear()`
  *  - `onShow()`: run the search and close; `onLoaded(characters)`: after every load of the list
  *  - `onOpenPicture(pictures, index, options)`: show a picture of a character full size over the window, stepping
@@ -62,7 +65,9 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
   const { readOnly } = useReplica();
   const canEdit = isOwner && !readOnly;
 
-  const [section, setSection] = useState(startSection === SECTION_UNKNOWN && !canEdit ? SECTION_ALL : startSection);
+  const [section, setSection] = useState(
+    (startSection === SECTION_UNKNOWN || startSection === SECTION_MORE) && !canEdit ? SECTION_ALL : startSection
+  );
   const [find, setFind] = useState('');
   const [prefs, setPrefs] = useState(readPrefs);
   const [detailsId, setDetailsId] = useState(null);
@@ -71,6 +76,8 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
   // that page, which the belt of the same character starts on when the panel comes back.
   const [picturesId, setPicturesId] = useState(null);
   const [viewed, setViewed] = useState(null);
+  // Counts the corrections made in the full-size view, for the page of all pictures to load again
+  const [picturesVersion, setPicturesVersion] = useState(0);
   // The page of the pictures the user hid (in Unrecognized)
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const scrollRef = useRef(null);
@@ -98,14 +105,17 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
   );
 
   // A section that went away (its series renamed, its last character moved) falls back to All.
-  const known = section === SECTION_ALL || section === SECTION_OWN || (section === SECTION_UNKNOWN && canEdit)
+  const known = section === SECTION_ALL || section === SECTION_OWN
+    || ((section === SECTION_UNKNOWN || section === SECTION_MORE) && canEdit)
     || navSeries.some((entry) => seriesSection(entry.id) === section);
   const activeSection = known ? section : SECTION_ALL;
   const needle = fold(find);
   const searching = needle !== '';
   const showingGroups = activeSection === SECTION_UNKNOWN && !searching;
+  const showingMore = activeSection === SECTION_MORE && !searching;
 
   const unknown = useUnknownGroups(canEdit && activeSection === SECTION_UNKNOWN);
+  const more = useMorePictures(canEdit && activeSection === SECTION_MORE, picturesVersion);
   const openGroup = showingGroups && groupId ? unknown.groups.find((group) => group.id === groupId) : null;
   const showingHidden = showingGroups && hiddenOpen;
 
@@ -168,6 +178,12 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
     setDetailsId(picturesId);
     setPicturesId(null);
   }, [picturesId]);
+  // Fixing the characters of a picture in the full-size view changes the counts and what the pictures show: the list
+  // loads again, and the page of all pictures (if it is the one underneath) loads what it shows again.
+  const charactersChanged = useCallback(() => {
+    reloadList();
+    setPicturesVersion((version) => version + 1);
+  }, [reloadList]);
   const openPicture = useCallback((pictures, index, options) => {
     onOpenPicture?.(pictures, index, {
       ...options,
@@ -176,10 +192,9 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
         if (!result.ok) setToast?.({ message: result.text, type: 'error' });
         return result.ok;
       },
-      // Fixing the characters of a picture changes the counts (and what the pictures show)
-      onCharactersChanged: reloadList,
+      onCharactersChanged: charactersChanged,
     });
-  }, [onOpenPicture, reloadList, setToast]);
+  }, [onOpenPicture, charactersChanged, setToast]);
   const pictureViewed = useCallback((picture) => setViewed({ id: picturesId, picture }), [picturesId]);
   const reloadUnknown = unknown.reload;
   const groupDone = useCallback(() => {
@@ -198,12 +213,19 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
 
   // ---- what the right part shows
   const ownCount = list.characters.reduce((total, character) => total + (character.own ? 1 : 0), 0);
-  const counts = { all: list.characters.length, own: ownCount, unknown: unknown.loaded ? unknown.groups.length : null };
+  const counts = {
+    all: list.characters.length,
+    own: ownCount,
+    unknown: unknown.loaded ? unknown.groups.length : null,
+    more: more.loaded ? more.count : null,
+  };
   const navSection = searching ? null : activeSection;
 
   let body;
   if (showingGroups) {
     body = <UnknownSection unknown={unknown} onOpen={setGroupId} onShowHidden={openHidden} />;
+  } else if (showingMore) {
+    body = <MoreSection more={more} onOpenPicture={openPicture} onChanged={charactersChanged} setToast={setToast} />;
   } else if (!list.loaded) {
     body = list.status === 'failed'
       ? <Failed onRetry={list.reload}>{t('list.failed')}</Failed>
@@ -298,6 +320,7 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
               canEdit={canEdit}
               onBack={closePictures}
               onChanged={reloadList}
+              refresh={picturesVersion}
               onOpenPicture={openPicture}
               onViewed={pictureViewed}
             />
@@ -316,7 +339,7 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
                 )}
                 find={find}
                 onFind={search}
-                showControls={!showingGroups}
+                showControls={!showingGroups && !showingMore}
                 sort={prefs.sort}
                 onSort={(sort) => setPrefs((previous) => ({ ...previous, sort }))}
                 view={prefs.view}
@@ -349,6 +372,7 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
               onToggle={handleToggle}
               onClose={closeDetails}
               onChanged={reloadList}
+              refresh={picturesVersion}
               onOpenPicture={openPicture}
               onShowAll={showAllPictures}
               startPicture={viewed?.id === detailed.id ? viewed.picture : null}

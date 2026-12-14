@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CharactersButton } from '../characters/CharactersButton';
+import { DownloadErrorBox, UpdateNotice } from './AnimeCharactersNotices';
 import { ConfirmBox, ProgressBar } from './AnimeCharactersParts';
 import { percentOf, useActionError } from './animeCharactersText';
 import { PermissionSwitch } from './PermissionSwitch';
@@ -49,21 +50,10 @@ function DownloadCard({ assets, isBusy, onCancel }) {
 function MissingFiles({ assets, isBusy, onDownload }) {
   const { t } = useTranslation('settings');
   const failed = assets.error === 'failed' || assets.error === 'cancelled';
-  const detail = typeof assets.error_detail === 'string' ? assets.error_detail : '';
   return (
     <div className="space-y-2.5" data-testid="anime-missing">
       {failed ? (
-        <div className="flex items-start gap-2.5 border border-rose-300 dark:border-rose-500/30 bg-rose-50/80 dark:bg-rose-950/30 rounded-xl p-3" role="alert" data-testid="anime-download-error">
-          <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
-          <div className="min-w-0 space-y-1">
-            <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">
-              {assets.error === 'cancelled' ? t('animeCharacters.download.cancelled') : t('animeCharacters.download.failed')}
-            </p>
-            {assets.error === 'failed' && detail && (
-              <p className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400 break-all">{detail}</p>
-            )}
-          </div>
-        </div>
+        <DownloadErrorBox assets={assets} />
       ) : (
         <p className={subtleClass}>{t('animeCharacters.download.missing')}</p>
       )}
@@ -169,6 +159,13 @@ export function AnimeCharactersSection({ uiTheme, onOpenCharacters }) {
   const unavailable = assets.state === 'unavailable';
   const downloading = assets.state === 'downloading';
   const filesReady = assets.state === 'ready';
+  // Complete files that do not load (the backend reads them only while the feature is on, and says why)
+  const broken = assets.state === 'broken';
+  // Files are on disk, whether or not they load: they can be removed
+  const hasFiles = filesReady || broken;
+  // The files in use are those of an older revision; a newer one can be downloaded meanwhile
+  const updateAvailable = assets.update_available === true;
+  const brokenDetail = typeof assets.error_detail === 'string' ? assets.error_detail : '';
   const sizeBytes = Number(assets.size_bytes) || 0;
   const tagging = status.tagging ?? {};
 
@@ -180,7 +177,7 @@ export function AnimeCharactersSection({ uiTheme, onOpenCharacters }) {
     clearError();
     if (!next) {
       change(() => api.setEnabled(false));
-    } else if (filesReady) {
+    } else if (hasFiles) {
       change(() => api.setEnabled(true));
     } else {
       setConfirming('enable');
@@ -223,8 +220,27 @@ export function AnimeCharactersSection({ uiTheme, onOpenCharacters }) {
         <DownloadCard assets={assets} isBusy={isBusy} onCancel={() => run(() => api.cancelDownload())} />
       )}
 
-      {enabled && !downloading && !filesReady && !unavailable && (
+      {enabled && !downloading && !hasFiles && !unavailable && (
         <MissingFiles assets={assets} isBusy={isBusy} onDownload={() => run(() => api.download())} />
+      )}
+
+      {enabled && filesReady && updateAvailable && (
+        <UpdateNotice assets={assets} isBusy={isBusy} onUpdate={() => run(() => api.download())} />
+      )}
+
+      {enabled && broken && (
+        <div className="space-y-2.5" data-testid="anime-broken-files">
+          <div className="flex items-start gap-2.5 border border-rose-300 dark:border-rose-500/30 bg-rose-50/80 dark:bg-rose-950/30 rounded-xl p-3" role="alert">
+            <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">{t('animeCharacters.brokenRead')}</p>
+              {brokenDetail && <p className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400 break-all">{brokenDetail}</p>}
+            </div>
+          </div>
+          <button type="button" onClick={() => run(() => api.download())} disabled={isBusy} className={primaryButton}>
+            {t('animeCharacters.brokenAgain')}
+          </button>
+        </div>
       )}
 
       {enabled && filesReady && !ready && (
@@ -259,7 +275,7 @@ export function AnimeCharactersSection({ uiTheme, onOpenCharacters }) {
         </>
       )}
 
-      {filesReady && (
+      {hasFiles && (
         <div className="space-y-2" data-testid="anime-files">
           {confirming === 'remove' ? (
             <ConfirmBox
