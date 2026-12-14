@@ -24,6 +24,8 @@
     "groupLabel": "Characters in this picture",
     "add": "Add character",
     "addedByYou": "Added by you",
+    "maybeAlso": "Maybe also:",
+    "maybeAdd": "Add {{name}}",
     "notThis": "Not this character: {{name}}",
     "pickerLabel": "Find a character",
     "pickerPlaceholder": "Character name",

@@ -49,6 +49,8 @@ export const LightboxCharacters = ({ item, characters, onChanged, onShowCharacte
   // Per file the end of its chain of requests: one at a time, so answers arrive in the order of the requests and
   // the last one holds everything the earlier ones did.
   const chainsRef = useRef(new Map());
+  // The suggestions ("maybe also") of a file as its last answer gave them, by path; until one arrives the item's own.
+  const [maybeByPath, setMaybeByPath] = useState(() => new Map());
 
   const path = item?.path;
   const recordId = item?.id;
@@ -94,6 +96,7 @@ export const LightboxCharacters = ({ item, characters, onChanged, onShowCharacte
           return;
         }
         if (Array.isArray(data?.characters)) onChanged(targetPath, data.characters);
+        if (Array.isArray(data?.maybe)) setMaybeByPath(previous => new Map(previous).set(targetPath, data.maybe));
         const toast = done(data);
         if (toast) setToast(toast);
       } catch {
@@ -121,6 +124,11 @@ export const LightboxCharacters = ({ item, characters, onChanged, onShowCharacte
   const pendingIds = [...busy]
     .filter(key => key.startsWith(`${path}\u0000`))
     .map(key => key.slice(path.length + 1));
+  // Suggestions only for the owner, and never one that is on the picture already or being added right now.
+  const proposed = maybeByPath.get(path) ?? item.maybe;
+  const maybe = !canEdit || !Array.isArray(proposed) ? NO_CHARACTERS : proposed.filter(
+    suggestion => !list.some(character => character.id === suggestion.id) && !pendingIds.includes(suggestion.id)
+  );
 
   const pick = (character) => {
     setAdding(false);
@@ -243,6 +251,36 @@ export const LightboxCharacters = ({ item, characters, onChanged, onShowCharacte
           <Plus className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
           {t('characters.add')}
         </button>
+      )}
+      {maybe.length > 0 && (
+        <div className="flex basis-full flex-wrap items-center justify-center gap-1.5">
+          <span className={cn('text-sm', modern ? 'text-neutral-300' : 'font-mono text-neutral-300')}>
+            {t('characters.maybeAlso')}
+          </span>
+          {maybe.map((suggestion) => {
+            const name = characterName(suggestion, language);
+            const other = characterOtherName(suggestion, language);
+            return (
+              <button
+                key={suggestion.id}
+                type="button"
+                onClick={() => pick(suggestion)}
+                aria-label={t('characters.maybeAdd', { name })}
+                title={other || undefined}
+                className={cn(
+                  'inline-flex min-h-10 items-center gap-1.5 border border-dashed px-3 text-sm sm:min-h-8',
+                  modern
+                    ? 'rounded-full border-white/30 bg-transparent text-neutral-300'
+                    : 'rounded-none border-neutral-400 bg-black font-mono text-neutral-300',
+                  hoverable
+                )}
+              >
+                <Plus className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                <span className="min-w-0 break-words text-left">{name}</span>
+              </button>
+            );
+          })}
+        </div>
       )}
       {canEdit && adding && (
         // A row of its own; the list opens over the picture, because below it the window ends
