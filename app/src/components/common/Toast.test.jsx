@@ -27,6 +27,13 @@ describe('Toast', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('underlines the text of an action at all times, not only on hover', () => {
+    render(<Toast toast={{ message: 'Group hidden', type: 'success', action: { label: 'Undo', onClick: () => {} } }} onClose={() => {}} />);
+    const classes = screen.getByRole('button', { name: 'Undo' }).className.split(/\s+/);
+    expect(classes).toContain('underline');
+    expect(classes).toContain('underline-offset-2');
+  });
+
   it('names its close button, and gives it a 40 px target on a phone', () => {
     render(<Toast toast={{ message: 'Oops', type: 'error' }} onClose={() => {}} />);
     const close = screen.getByRole('button', { name: 'Close' });

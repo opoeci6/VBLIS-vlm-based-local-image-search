@@ -159,7 +159,19 @@
     "dismissedOne": "Marked as having no one else",
     "dismissed_one": "{{formatted}} picture marked as having no one else",
     "dismissed_other": "{{formatted}} pictures marked as having no one else",
-    "showAgain": "Show them again"
+    "showAgain": "Show them again",
+    "seeMarked": "See marked pictures",
+    "noSuggestions": "No more suggestions"
+  },
+  "marked": {
+    "title": "Marked pictures",
+    "hint": "Pictures you marked as having no one else to name, and characters you said a picture does not show. Undo a mark to bring it back.",
+    "back": "Back to May show more characters",
+    "settled": "No one else",
+    "settledEmpty": "No pictures are marked as having no one else.",
+    "refused": "Not this character",
+    "refusedEmpty": "No character is marked as not in a picture.",
+    "undoNot": "Undo: not {{name}}"
   },
   "button": {
     "choose": "Choose characters",

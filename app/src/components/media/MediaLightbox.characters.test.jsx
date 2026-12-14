@@ -77,7 +77,8 @@ const Harness = ({ items, start = 0, ready = true, owner = true, readOnly = fals
   // The results the view was opened from: the app keeps the corrected list there (onCharactersChanged).
   const [results, setResults] = useState(items);
   controls.results = results;
-  const onCharactersChanged = useCallback((path, characters) => {
+  const onCharactersChanged = useCallback((path, characters, maybe) => {
+    controls.changed?.(path, characters, maybe);
     setResults(previous => previous.map(item => (item.path === path ? { ...item, characters } : item)));
   }, []);
   const session = { ...DESKTOP_SESSION, isOwner: owner, role: owner ? 'owner' : 'viewer' };
@@ -739,6 +740,197 @@ describe('"Maybe also" suggestions', () => {
     expect(maybeNames()).toEqual(['Miku']);
     fireEvent.click(screen.getByRole('button', { name: 'Previous picture' }));
     expect(screen.queryByText('Maybe also:')).toBeNull();
+  });
+
+  describe('the x on a suggestion', () => {
+    const rejectButton = (name) => screen.queryAllByRole('button', { name: `Not this character: ${name}` });
+    const FIX_MOMOI = { record_id: 11, path: '/pics/a.jpg', character_id: 'd:2' };
+    const lastToast = () => setToast.mock.calls.at(-1)[0];
+    const undoToast = async () => {
+      await act(async () => { lastToast().action.onClick(); });
+    };
+
+    beforeEach(() => {
+      routes['/characters/more/dismiss'] = () => reply(200, { dismissed: 1 });
+      routes['/characters/more/restore'] = () => reply(200, { restored: 1 });
+    });
+
+    it('is next to each suggestion, with the size of the x on a character, and only for the owner', () => {
+      const items = [withMaybe(A, [MOMOI, MIKU]), B, C];
+      const { unmount } = open({ items });
+      expect(rejectButton('Momoi')).toHaveLength(1);
+      expect(rejectButton('Miku')).toHaveLength(1);
+      expect(rejectButton('Momoi')[0].getAttribute('title')).toBe('Not this character: Momoi');
+      expect(rejectButton('Momoi')[0].className).toContain('min-h-10');
+      expect(rejectButton('Momoi')[0].className).toContain('min-w-10');
+      expect(rejectButton('Momoi')[0].disabled).toBe(false);
+      unmount();
+      open({ items, owner: false });
+      expect(rejectButton('Momoi')).toHaveLength(0);
+      cleanup();
+      open({ items, readOnly: true });
+      expect(rejectButton('Momoi')).toHaveLength(0);
+    });
+
+    it('sends verdict -1, drops the chip, shows the answer’s new suggestion and a toast with Undo', async () => {
+      routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE], own: null, maybe: [MIKU, YUZU] });
+      open({ items: [withMaybe(A, [MOMOI, MIKU]), B, C] });
+      fireEvent.click(rejectButton('Momoi')[0]);
+      await waitFor(() => expect(posts()).toEqual([['/characters/fix', { ...FIX_MOMOI, verdict: -1 }]]));
+      await waitFor(() => expect(maybeNames()).toEqual(['Miku', 'Yuzu']));
+      expect(setToast).toHaveBeenCalledTimes(1);
+      expect(lastToast()).toEqual({
+        message: 'Marked: not Momoi',
+        type: 'success',
+        action: { label: 'Undo', onClick: expect.any(Function) },
+      });
+    });
+
+    it('does not dismiss the picture while the answer still has suggestions', async () => {
+      routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE], own: null, maybe: [MIKU] });
+      open({ items: [withMaybe(A, [MOMOI, MIKU]), B, C] });
+      fireEvent.click(rejectButton('Momoi')[0]);
+      await waitFor(() => expect(setToast).toHaveBeenCalled());
+      expect(posts().map(([route]) => route)).toEqual(['/characters/fix']);
+    });
+
+    it('does not dismiss when the answer has no suggestions list at all', async () => {
+      routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE], own: null });
+      open({ items: [withMaybe(A, [MOMOI]), B, C] });
+      fireEvent.click(rejectButton('Momoi')[0]);
+      await waitFor(() => expect(setToast).toHaveBeenCalled());
+      expect(posts().map(([route]) => route)).toEqual(['/characters/fix']);
+    });
+
+    it('dismisses the picture right after the fix when the answer has no suggestions left', async () => {
+      routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE], own: null, maybe: [] });
+      open({ items: [withMaybe(A, [MOMOI]), B, C] });
+      fireEvent.click(rejectButton('Momoi')[0]);
+      await waitFor(() => expect(setToast).toHaveBeenCalled());
+      expect(posts()).toEqual([
+        ['/characters/fix', { ...FIX_MOMOI, verdict: -1 }],
+        ['/characters/more/dismiss', { paths: ['/pics/a.jpg'] }],
+      ]);
+      expect(screen.queryByText('Maybe also:')).toBeNull();
+      expect(lastToast().message).toBe('Marked: not Momoi');
+    });
+
+    it('keeps the -1 and shows the error when the dismiss fails', async () => {
+      routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE], own: null, maybe: [] });
+      routes['/characters/more/dismiss'] = () => reply(500, { detail: 'boom' });
+      open({ items: [withMaybe(A, [MOMOI]), B, C] });
+      fireEvent.click(rejectButton('Momoi')[0]);
+      await waitFor(() => expect(setToast).toHaveBeenCalled());
+      await waitFor(() => expect(posts()).toHaveLength(2));
+      expect(rejectButton('Momoi')).toHaveLength(0);
+      expect(setToast).toHaveBeenCalledTimes(1);
+      expect(lastToast()).toEqual({ message: "Couldn't change the characters. Try again.", type: 'error' });
+      expect(screen.queryByText('Maybe also:')).toBeNull();
+      expect(posts()).toHaveLength(2);
+    });
+
+    it('shows the error and nothing is dismissed when the fix fails', async () => {
+      routes['/characters/fix'] = () => reply(500, { detail: 'boom' });
+      open({ items: [withMaybe(A, [MOMOI]), B, C] });
+      fireEvent.click(rejectButton('Momoi')[0]);
+      await waitFor(() => expect(setToast).toHaveBeenCalled());
+      expect(lastToast().type).toBe('error');
+      expect(posts().map(([route]) => route)).toEqual(['/characters/fix']);
+      await waitFor(() => expect(maybeNames()).toEqual(['Momoi']));
+    });
+
+    it('hands the answer’s suggestions to onCharactersChanged as the third argument', async () => {
+      controls.changed = vi.fn();
+      routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE], own: null, maybe: [MIKU] });
+      open({ items: [withMaybe(A, [MOMOI, MIKU]), B, C] });
+      fireEvent.click(rejectButton('Momoi')[0]);
+      await waitFor(() => expect(controls.changed).toHaveBeenCalledWith('/pics/a.jpg', [MIDORI, MINE], [MIKU]));
+    });
+
+    it('passes undefined when the answer has no suggestions list', async () => {
+      controls.changed = vi.fn();
+      routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE], own: null });
+      open({ items: [withMaybe(A, [MOMOI]), B, C] });
+      fireEvent.click(rejectButton('Momoi')[0]);
+      await waitFor(() => expect(controls.changed).toHaveBeenCalledWith('/pics/a.jpg', [MIDORI, MINE], undefined));
+    });
+
+    it('Undo without a dismiss only sends verdict 0, and the suggestion is back', async () => {
+      routes['/characters/fix'] = ({ verdict }) => reply(200, {
+        characters: [MIDORI, MINE], own: null, maybe: verdict === -1 ? [MIKU] : [MOMOI, MIKU],
+      });
+      open({ items: [withMaybe(A, [MOMOI, MIKU]), B, C] });
+      fireEvent.click(rejectButton('Momoi')[0]);
+      await waitFor(() => expect(maybeNames()).toEqual(['Miku']));
+      await undoToast();
+      await waitFor(() => expect(maybeNames()).toEqual(['Momoi', 'Miku']));
+      expect(posts()).toEqual([
+        ['/characters/fix', { ...FIX_MOMOI, verdict: -1 }],
+        ['/characters/fix', { ...FIX_MOMOI, verdict: 0 }],
+      ]);
+    });
+
+    it('Undo after the picture was dismissed restores it first, then sends verdict 0', async () => {
+      controls.changed = vi.fn();
+      routes['/characters/fix'] = ({ verdict }) => reply(200, {
+        characters: [MIDORI, MINE], own: null, maybe: verdict === -1 ? [] : [MOMOI],
+      });
+      open({ items: [withMaybe(A, [MOMOI]), B, C] });
+      fireEvent.click(rejectButton('Momoi')[0]);
+      await waitFor(() => expect(setToast).toHaveBeenCalled());
+      expect(maybeNames()).toEqual([]);
+      await undoToast();
+      await waitFor(() => expect(maybeNames()).toEqual(['Momoi']));
+      expect(posts()).toEqual([
+        ['/characters/fix', { ...FIX_MOMOI, verdict: -1 }],
+        ['/characters/more/dismiss', { paths: ['/pics/a.jpg'] }],
+        ['/characters/more/restore', { paths: ['/pics/a.jpg'] }],
+        ['/characters/fix', { ...FIX_MOMOI, verdict: 0 }],
+      ]);
+      expect(controls.changed).toHaveBeenLastCalledWith('/pics/a.jpg', [MIDORI, MINE], [MOMOI]);
+    });
+
+    it('Undo still works for the picture it was made on after moving to another one', async () => {
+      routes['/characters/fix'] = ({ verdict }) => reply(200, {
+        characters: [MIDORI, MINE], own: null, maybe: verdict === -1 ? [] : [MOMOI],
+      });
+      open({ items: [withMaybe(A, [MOMOI]), B, C] });
+      fireEvent.click(rejectButton('Momoi')[0]);
+      await waitFor(() => expect(setToast).toHaveBeenCalled());
+      const toast = lastToast();
+      fireEvent.click(screen.getByRole('button', { name: 'Next picture' }));
+      await act(async () => { toast.action.onClick(); });
+      await waitFor(() => expect(posts()).toHaveLength(4));
+      expect(posts().slice(2)).toEqual([
+        ['/characters/more/restore', { paths: ['/pics/a.jpg'] }],
+        ['/characters/fix', { ...FIX_MOMOI, verdict: 0 }],
+      ]);
+      fireEvent.click(screen.getByRole('button', { name: 'Previous picture' }));
+      expect(maybeNames()).toEqual(['Momoi']);
+    });
+
+    it('shows the error and sends no verdict 0 when the restore fails', async () => {
+      routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE], own: null, maybe: [] });
+      routes['/characters/more/restore'] = () => reply(500, { detail: 'boom' });
+      open({ items: [withMaybe(A, [MOMOI]), B, C] });
+      fireEvent.click(rejectButton('Momoi')[0]);
+      await waitFor(() => expect(setToast).toHaveBeenCalled());
+      await undoToast();
+      await waitFor(() => expect(setToast).toHaveBeenCalledTimes(2));
+      expect(lastToast()).toEqual({ message: "Couldn't change the characters. Try again.", type: 'error' });
+      expect(posts().map(([route]) => route)).toEqual([
+        '/characters/fix', '/characters/more/dismiss', '/characters/more/restore',
+      ]);
+    });
+
+    it('is named and worded in Chinese', async () => {
+      await i18n.changeLanguage('zh-CN');
+      routes['/characters/fix'] = () => reply(200, { characters: [MIDORI, MINE], own: null, maybe: [MIKU] });
+      open({ items: [withMaybe(A, [MOMOI, MIKU]), B, C] });
+      fireEvent.click(screen.getByRole('button', { name: '不是这个角色：才羽桃井' }));
+      await waitFor(() => expect(setToast).toHaveBeenCalled());
+      expect(lastToast()).toMatchObject({ message: '已标记：不是 才羽桃井', action: { label: '撤销' } });
+    });
   });
 });
 

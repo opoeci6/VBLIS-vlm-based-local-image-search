@@ -16,7 +16,9 @@ const MoreCard = memo(function MoreCard({ picture, index, busy, language, onOpen
   const { t } = useTranslation('characters');
   const maybe = Array.isArray(picture.maybe) ? picture.maybe : [];
   return (
-    <div className="flex min-w-0 flex-col gap-2" data-testid="more-card">
+    // The card fills the height of its row, the suggestions take what is free and the button sits at the bottom, so the
+    // buttons of a row are level whatever the number of names and suggestions.
+    <div className="flex h-full min-w-0 flex-col gap-2" data-testid="more-card">
       <div className="aspect-[3/4] overflow-hidden rounded-xl bg-gray-100 dark:bg-neutral-800">
         <button
           type="button"
@@ -28,8 +30,8 @@ const MoreCard = memo(function MoreCard({ picture, index, busy, language, onOpen
         </button>
       </div>
       <p className="break-words text-sm font-semibold text-neutral-900 dark:text-white">{names(picture.characters, language)}</p>
-      {maybe.length > 0 && (
-        <div className="flex flex-col gap-1.5">
+      {maybe.length > 0 ? (
+        <div className="flex flex-1 flex-col gap-1.5" data-testid="more-suggestions">
           <p className={cn('text-xs', mutedText)}>{t('more.maybeAlso')}</p>
           <div className="flex flex-wrap gap-1.5">
             {maybe.map((character) => (
@@ -46,6 +48,8 @@ const MoreCard = memo(function MoreCard({ picture, index, busy, language, onOpen
             ))}
           </div>
         </div>
+      ) : (
+        <p className={cn('flex-1 text-xs', mutedText)} data-testid="more-suggestions">{t('more.noSuggestions')}</p>
       )}
       <button
         type="button"
@@ -53,7 +57,7 @@ const MoreCard = memo(function MoreCard({ picture, index, busy, language, onOpen
         disabled={busy}
         aria-label={t('more.noOneElseHint')}
         title={t('more.noOneElseHint')}
-        className={cn(plainButton, 'w-full px-2 text-xs')}
+        className={cn(plainButton, 'mt-auto w-full px-2 text-xs')}
       >
         <UserRoundCheck className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
         {t('more.noOneElse')}
@@ -64,11 +68,12 @@ const MoreCard = memo(function MoreCard({ picture, index, busy, language, onOpen
 
 /**
  * "May show more characters": the named pictures that seem to show more people than they have names, each with the
- * characters it may also show. `more` is the result of useMorePictures. Adding a suggestion changes the card at once
- * and calls `onChanged()` (the window loads its list again); "No one else" takes the card away with an Undo in a toast.
- * `onOpenPicture(pictures, index, options)` shows a picture full size.
+ * characters it may also show. `more` is the result of useMorePictures. Adding a suggestion changes the card in place
+ * (the card stays, with the suggestions left) and calls `onChanged()` (the window loads its list again, not this page);
+ * "No one else" takes the card away with an Undo in a toast. `onOpenPicture(pictures, index, options)` shows a picture
+ * full size, `onShowMarked()` opens the page of the marked pictures.
  */
-export function MoreSection({ more, onOpenPicture, onChanged, setToast }) {
+export function MoreSection({ more, onOpenPicture, onChanged, onShowMarked, setToast }) {
   const { t, i18n } = useTranslation('characters');
   const language = i18n.language;
   const failureText = useFailureText();
@@ -94,10 +99,14 @@ export function MoreSection({ more, onOpenPicture, onChanged, setToast }) {
       setToast?.({ message: failureText(result), type: 'error' });
       return;
     }
-    patch(picture.path, {
-      characters: Array.isArray(result.data?.characters) ? result.data.characters : [...(picture.characters ?? []), character],
-      maybe: Array.isArray(result.data?.maybe) ? result.data.maybe : [],
-    });
+    // The card stays and shows the new names and the suggestions left; nothing is loaded again but the window's list
+    // (the counts of the characters). Without a reply for them, the old suggestions less the added character stay.
+    patch(picture.path, (current) => ({
+      characters: Array.isArray(result.data?.characters) ? result.data.characters : [...(current.characters ?? []), character],
+      maybe: Array.isArray(result.data?.maybe)
+        ? result.data.maybe
+        : (Array.isArray(current.maybe) ? current.maybe : []).filter((entry) => entry.id !== character.id),
+    }));
     setToast?.({ message: t('more.added', { name: characterName(character, language) || character.id }), type: 'success' });
     onChanged?.();
   }, [setBusy, patch, onChanged, setToast, failureText, t, language]);
@@ -145,6 +154,19 @@ export function MoreSection({ more, onOpenPicture, onChanged, setToast }) {
           <button type="button" onClick={reload} className={plainButton}>{t('common:retry')}</button>
         </div>
       )}
+      {/* The marks first, where they are found without scrolling: how many pictures have no one else, the page of
+          the marked pictures, and Show them again */}
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="more-marks">
+        {more.dismissed > 0 && (
+          <p className={cn('text-sm', mutedText)}>
+            {t('more.dismissed', { count: more.dismissed, formatted: formatNumber(more.dismissed) })}
+          </p>
+        )}
+        <button type="button" onClick={onShowMarked} className={plainButton}>{t('more.seeMarked')}</button>
+        {more.dismissed > 0 && (
+          <button type="button" onClick={showAgain} disabled={showing} className={plainButton}>{t('more.showAgain')}</button>
+        )}
+      </div>
       {shown > 0 ? (
         <>
           <p className={cn('mb-4 max-w-2xl text-sm', mutedText)}>{t('more.intro')}</p>
@@ -174,14 +196,6 @@ export function MoreSection({ more, onOpenPicture, onChanged, setToast }) {
         </>
       ) : (
         <p className={cn('py-12 text-center text-sm', mutedText)}>{t('more.empty')}</p>
-      )}
-      {more.dismissed > 0 && (
-        <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-gray-100 pt-4 dark:border-neutral-800">
-          <p className={cn('text-sm', mutedText)}>
-            {t('more.dismissed', { count: more.dismissed, formatted: formatNumber(more.dismissed) })}
-          </p>
-          <button type="button" onClick={showAgain} disabled={showing} className={plainButton}>{t('more.showAgain')}</button>
-        </div>
       )}
     </div>
   );
