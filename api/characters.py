@@ -235,6 +235,16 @@ class CharacterService:
                 out.append(character)
         return out
 
+    def _maybe_of(self, view, path, snapshot, catalog) -> list:
+        """The characters a picture may show as well (CharacterView.maybe), best first, shaped like those of
+        _characters_of without "source"."""
+        out = []
+        for character_id in view.maybe.get(MediaRegistry.key_for(path), ()):
+            character = self._describe(character_id, snapshot, catalog)
+            if character is not None:
+                out.append(character)
+        return out
+
     # ------------------------------------------------------------------ status
 
     def pending(self, collection) -> int:
@@ -323,7 +333,7 @@ class CharacterService:
         up to 10 seconds old, so a poll every 1.5 s stays cheap."""
         enabled = self.enabled
         out = {
-            "enabled": enabled, "ready": False, "assets": self.assets.status(),
+            "enabled": enabled, "ready": False, "assets": self.assets.status(check_load=enabled),
             "tagging": {"total": 0, "done": 0, "failed": 0, "pending": 0, "state": "idle", "reachable": True},
             "characters": 0, "tagged_files": 0, "own": [], "names": {}, "names_of": [], "problem": None,
         }
@@ -399,14 +409,15 @@ class CharacterService:
 
     def attach(self, results, collection, reuse_stale=False):
         """Adds result["characters"] (the character, then "source": "auto" or "you") to every result whose file
-        shows any, and result["no_character"] = True to every result whose file is a photo or a landscape that shows
-        none; touches nothing but the result dicts it was given. A search never waits for a view that another
-        request is building: it gets the last one."""
+        shows any, result["maybe"] (up to 3 more characters it may show, best first, without "source") to every
+        result whose file may show more than its names, and result["no_character"] = True to every result whose file
+        is a photo or a landscape that shows none; touches nothing but the result dicts it was given. A search never
+        waits for a view that another request is building: it gets the last one."""
         got = self._view(collection, reuse_stale, wait=False)
         if got is None:
             return
         view, bundle = got
-        if not view.characters_of and not view.scenes:
+        if not view.characters_of and not view.scenes and not view.maybe:
             return
         snapshot = self.store.snapshot()
         for result in results:
@@ -418,6 +429,10 @@ class CharacterService:
                 result["characters"] = characters
             elif view.scenes and MediaRegistry.key_for(path) in view.scenes:
                 result["no_character"] = True
+            if view.maybe:
+                maybe = self._maybe_of(view, path, snapshot, bundle.catalog)
+                if maybe:
+                    result["maybe"] = maybe
 
     def options(self, collection, reuse_stale=False) -> dict:
         """{"characters_available", "character_count"}: what the Filters panel needs to offer the characters; the
@@ -569,9 +584,10 @@ class CharacterService:
             return made
 
     def _look_alikes_of(self, bundle) -> LookAlikes:
-        """The LookAlikes of the bundle, made once (about 0.4 s). Called under _groups_lock."""
+        """The LookAlikes of the bundle, made once (about 0.4 s). Called under _groups_lock. Made from WD v3's own rows
+        of the head only: its thresholds were measured on those, not on the rows VBLIS trained."""
         if self._look_alikes is None or self._look_alikes[0] is not bundle:
-            self._look_alikes = (bundle, LookAlikes(bundle.head.weight, bundle.negatives))
+            self._look_alikes = (bundle, LookAlikes(bundle.head.base_weight, bundle.negatives))
         return self._look_alikes[1]
 
     @staticmethod
@@ -696,6 +712,14 @@ class CharacterService:
         if got is None:
             return []
         return self._characters_of(got[0], path, self.store.snapshot(), got[1].catalog)
+
+    def maybe_of(self, collection, path) -> list:
+        """The characters the file at `path` may show as well, best first (what attach puts in result["maybe"]; [] when
+        none or while the feature is not ready). POST /characters/fix answers it with the file's characters."""
+        got = self._view(collection)
+        if got is None:
+            return []
+        return self._maybe_of(got[0], path, self.store.snapshot(), got[1].catalog)
 
     def _check_name(self, name, skip_id=None):
         if isinstance(name, str):
@@ -848,6 +872,46 @@ class CharacterService:
         if found:
             self.store.unhide(found)
         return {"hidden": self._hidden_count(collection)}
+
+    # ------------------------------------------------------------------ pictures that may show more characters
+
+    def more(self, collection, offset, limit, reuse_stale=False) -> dict:
+        """What GET /characters/more is made from: {"count", "dismissed", "paths"}: how many pictures show fewer names
+        than people (the ones the user settled left out), how many the user settled, and the paths of one page of
+        those pictures (the ones with suggestions first). The empty form while the feature is not ready."""
+        got = self._view(collection, reuse_stale)
+        if got is None:
+            return {"count": 0, "dismissed": 0, "paths": []}
+        view = got[0]
+        return {"count": len(view.more), "dismissed": view.settled_count,
+                "paths": [path for _, path, _ in view.more[offset:offset + limit]]}
+
+    def _more_counts(self, collection) -> dict:
+        got = self._view(collection)
+        if got is None:
+            return {"count": 0, "dismissed": 0}
+        return {"count": len(got[0].more), "dismissed": got[0].settled_count}
+
+    def dismiss_more(self, collection, paths) -> dict:
+        """Says that these pictures show no one else to name (a path that is no picture of the collection is skipped);
+        they leave the list for good. Returns {"count", "dismissed"} as they are now."""
+        self._require_ready()
+        found = self._pictures_of(collection, paths)
+        if found:
+            self.store.settle(found.items())
+        return self._more_counts(collection)
+
+    def restore_more(self, collection, paths=None) -> dict:
+        """Puts settled pictures back into the list: these, or every one without `paths`. Returns {"count", "dismissed"}
+        as they are now."""
+        self._require_ready()
+        if paths is None:
+            self.store.unsettle()
+        else:
+            found = self._pictures_of(collection, paths)
+            if found:
+                self.store.unsettle(found)
+        return self._more_counts(collection)
 
     def _hidden_count(self, collection) -> int:
         """The hidden pictures that Unrecognized would otherwise show (as GET /characters/unknown counts them)."""

@@ -2396,8 +2396,33 @@ class Indexer:
             return out
         if offset + limit < page["count"]:
             out["next_offset"] = offset + limit
+        out["results"] = self._results_of_entries(collection, page["entries"])
+        return out
+
+    def character_more(self, offset=0, limit=60):
+        """One page of the pictures that may show more characters than they are named for (CharacterService.more), in
+        the shape of search results as character_pictures has them (each with its `maybe` suggestions), in the order
+        of the list; a picture whose record or file is gone is left out. {"count", "dismissed", "pictures"}; with the
+        feature off or not ready the counts are 0 and there are no pictures."""
+        collection = self._search_collection() if self.characters.ready else None   # none made while it is off
+        page = self.characters.more(collection, offset, limit, reuse_stale=self._characters_stale())
+        out = {"count": page["count"], "dismissed": page["dismissed"], "pictures": []}
+        if not page["paths"]:
+            return out
+        pictures = self.characters.index.records(collection).pictures
+        entries = []
+        for path in page["paths"]:
+            picture = pictures.get(MediaRegistry.key_for(path))
+            if picture is not None:
+                entries.append((picture[2], picture[0]))
+        out["pictures"] = self._results_of_entries(collection, entries)
+        return out
+
+    def _results_of_entries(self, collection, entries):
+        """Search-shaped results (score None, score_kind "none") for [(record id, path)], in that order; a file that is
+        gone or a record that vanished is left out. One read of the records, not one per file."""
         file_exists = _FileExistenceCache()
-        wanted = [record_id for record_id, path in page["entries"] if file_exists.isfile(path)]
+        wanted = [record_id for record_id, path in entries if file_exists.isfile(path)]
         metas = {}
         for start in range(0, len(wanted), METADATA_GET_MAX):
             fetched = collection.get(ids=wanted[start:start + METADATA_GET_MAX], include=["metadatas"])
@@ -2405,8 +2430,7 @@ class Indexer:
                 if meta:
                     metas[record_id] = meta
         found = [(record_id, metas[record_id], None) for record_id in wanted if record_id in metas]
-        out["results"] = self._finish_results(collection, found, "none", file_exists) if found else []
-        return out
+        return self._finish_results(collection, found, "none", file_exists) if found else []
 
     @staticmethod
     def _attach_exact_copies(collection, formatted, head_ids, file_exists):

@@ -224,6 +224,14 @@ class UnhideRequest(BaseModel):
     paths: Optional[list[_PicturePath]] = Field(None, min_length=1, max_length=MAX_MARKED)  # None: every one
 
 
+class DismissMoreRequest(BaseModel):
+    paths: list[_PicturePath] = Field(min_length=1, max_length=MAX_MARKED)
+
+
+class RestoreMoreRequest(BaseModel):
+    paths: Optional[list[_PicturePath]] = Field(None, min_length=1, max_length=MAX_MARKED)  # None: every one
+
+
 class CoverRequest(BaseModel):
     path: Optional[_PicturePath] = None   # None: back to the automatic cover
     timestamp_seconds: Optional[float] = Field(None, ge=0, allow_inf_nan=False)   # for a video: the frame nearest to it
@@ -367,6 +375,14 @@ def get_unknown_group(group_id: GroupIdPath):
         return _failure(404, "That group is not there any more.", "not_found")
 
 
+@router.get("/characters/more")
+@_answers()
+def get_more(offset: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=200), auth: Auth = Depends(current_auth)):
+    """The pictures that may show more characters than they are named for, 60 to a page, the surest suggestions first,
+    as search results with `maybe` (the owner's: it is a review list)."""
+    return _json_response(hide_places(auth, app_state.indexer.character_more(offset, limit), key="pictures"))
+
+
 @router.get("/characters/{character_id}/pictures")
 @_answers()
 def get_pictures(character_id: CharacterIdPath, offset: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=200),
@@ -383,7 +399,8 @@ def fix(req: FixRequest):
     service = app_state.indexer.characters
     collection = app_state.indexer._search_collection()
     characters = service.fix(collection, req.record_id, req.path, req.character_id, req.verdict)
-    return {"characters": characters, "own": service.own_summary(collection, req.character_id)}
+    return {"characters": characters, "own": service.own_summary(collection, req.character_id),
+            "maybe": service.maybe_of(collection, req.path)}
 
 
 @router.post("/characters/own", dependencies=[Depends(require_writable)])
@@ -448,3 +465,17 @@ def hide(req: HideRequest):
 def unhide(req: Optional[UnhideRequest] = Body(None)):
     """Shows the hidden pictures again: the ones named, or all of them without a body."""
     return app_state.indexer.characters.unhide(_collection(), None if req is None else req.paths)
+
+
+@router.post("/characters/more/dismiss", dependencies=[Depends(require_writable)])
+@_answers()
+def dismiss_more(req: DismissMoreRequest):
+    """Says that pictures show no one else to name: they leave the list of pictures that may show more characters."""
+    return app_state.indexer.characters.dismiss_more(_collection(), req.paths)
+
+
+@router.post("/characters/more/restore", dependencies=[Depends(require_writable)])
+@_answers()
+def restore_more(req: Optional[RestoreMoreRequest] = Body(None)):
+    """Puts dismissed pictures back into that list: the ones named, or all of them without a body."""
+    return app_state.indexer.characters.restore_more(_collection(), None if req is None else req.paths)

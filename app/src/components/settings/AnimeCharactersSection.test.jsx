@@ -62,7 +62,7 @@ describe('AnimeCharactersSection', () => {
     it('asks first when files are missing, with the size, then turns it on and shows the download', async () => {
       const { backend } = await renderSection(OFF());
       expect(theSwitch().getAttribute('aria-checked')).toBe('false');
-      expect(screen.getByText(/recognizes about 2,750 popular anime characters/)).toBeTruthy();
+      expect(screen.getByText(/recognizes about 24,500 anime characters/)).toBeTruthy();
       backend.handlers['POST /characters/enabled'] = () => respond(makeStatus({
         ready: false,
         assets: { state: 'downloading', total_bytes: 200 * MIB, current_bytes: 50 * MIB, speed: 5 * MIB, eta: 30 },
@@ -246,6 +246,105 @@ describe('AnimeCharactersSection', () => {
       await renderSection(makeStatus({ ready: false, assets: { state: 'ready' } }));
       expect(screen.getByTestId('anime-broken-files').textContent).toContain("The downloaded files can't be used.");
       expect(screen.getByRole('button', { name: 'Remove downloaded files' })).toBeTruthy();
+    });
+  });
+
+  describe('an update of the files', () => {
+    const UPDATE = (extra = {}) => READY({
+      assets: { state: 'ready', update_available: true, update_bytes: 38 * MIB, update_characters: 21750, ...extra },
+    });
+
+    it('says how many characters it adds and how much it downloads, and starts it with Update', async () => {
+      const { backend } = await renderSection(UPDATE());
+      const box = screen.getByTestId('anime-update');
+      expect(box.textContent).toContain('Update available: 21,750 more characters (38 MB)');
+      backend.handlers['POST /characters/download'] = () => respond(READY({
+        assets: { state: 'downloading', total_bytes: 224 * MIB, current_bytes: 186 * MIB, update_available: true, update_bytes: 38 * MIB, update_characters: 21750 },
+      }));
+      press('Update', within(box));
+      expect(await screen.findByTestId('anime-download')).toBeTruthy();
+      expect(backend.of('POST', '/characters/download')).toHaveLength(1);
+      // the old files keep working meanwhile: the summary stays, the update line goes
+      expect(screen.queryByTestId('anime-update')).toBeNull();
+      expect(screen.getByTestId('anime-summary')).toBeTruthy();
+      expect(screen.getByText('186 MB of 224 MB')).toBeTruthy();
+    });
+
+    it('says one character in the singular, and leaves the count out when it is not known', async () => {
+      await renderSection(UPDATE({ update_characters: 1 }));
+      expect(screen.getByTestId('anime-update').textContent).toContain('Update available: 1 more character (38 MB)');
+      cleanup();
+      await renderSection(UPDATE({ update_characters: 0 }));
+      expect(screen.getByTestId('anime-update').textContent).toContain('Update available (38 MB)');
+    });
+
+    it('shows nothing without an update, or while the feature is off', async () => {
+      await renderSection(READY());
+      expect(screen.queryByTestId('anime-update')).toBeNull();
+      cleanup();
+      await renderSection(makeStatus({ enabled: false, ready: false, assets: { state: 'ready', update_available: true, update_bytes: MIB } }));
+      expect(screen.queryByTestId('anime-update')).toBeNull();
+    });
+
+    it('says when the update failed or was cancelled, and offers Retry, which starts it again', async () => {
+      const { backend } = await renderSection(UPDATE({ error: 'failed', error_detail: 'ConnectionError: reset by peer' }));
+      const box = screen.getByTestId('anime-download-error');
+      expect(box.textContent).toContain("The download didn't finish.");
+      expect(box.textContent).toContain('ConnectionError: reset by peer');
+      expect(screen.getByTestId('anime-summary')).toBeTruthy();
+      backend.handlers['POST /characters/download'] = () => respond(UPDATE());
+      press('Retry');
+      await waitFor(() => expect(screen.queryByTestId('anime-download-error')).toBeNull());
+      expect(backend.of('POST', '/characters/download')).toHaveLength(1);
+      cleanup();
+      await renderSection(UPDATE({ error: 'cancelled' }));
+      expect(screen.getByTestId('anime-download-error').textContent).toBe('The download was cancelled.');
+    });
+
+    it('says it in Chinese', async () => {
+      await i18n.changeLanguage('zh-CN');
+      await renderSection(UPDATE());
+      expect(screen.getByTestId('anime-update').textContent).toContain('有可用更新：新增 21,750 个角色（38 MB）');
+      expect(within(screen.getByTestId('anime-update')).getByRole('button', { name: '更新' })).toBeTruthy();
+    });
+  });
+
+  describe('files that cannot be read', () => {
+    const BROKEN = (extra = {}) => makeStatus({
+      ready: false,
+      assets: { state: 'broken', error_detail: 'characters.json was made for another model than head.npz', ...extra },
+    });
+
+    it('says so with the reason, and offers Download again and Remove', async () => {
+      const { backend } = await renderSection(BROKEN());
+      const box = screen.getByTestId('anime-broken-files');
+      expect(box.textContent).toContain("The downloaded files couldn't be read. Download them again, or remove them below.");
+      expect(box.textContent).toContain('characters.json was made for another model than head.npz');
+      expect(screen.getByRole('button', { name: 'Remove downloaded files' })).toBeTruthy();
+      expect(screen.queryByTestId('anime-summary')).toBeNull();
+      expect(screen.queryByTestId('anime-missing')).toBeNull();
+      backend.handlers['POST /characters/download'] = () => respond(makeStatus({
+        ready: false, assets: { state: 'downloading', total_bytes: 200 * MIB, current_bytes: 20 * MIB },
+      }));
+      press('Download again');
+      expect(await screen.findByTestId('anime-download')).toBeTruthy();
+      expect(backend.of('POST', '/characters/download')).toHaveLength(1);
+    });
+
+    it('lets the files be removed', async () => {
+      const { backend } = await renderSection(BROKEN());
+      backend.handlers['POST /characters/remove'] = () => respond(OFF());
+      press('Remove downloaded files');
+      press('Remove files', within(screen.getByTestId('anime-remove-confirm')));
+      await waitFor(() => expect(screen.queryByTestId('anime-broken-files')).toBeNull());
+      expect(backend.of('POST', '/characters/remove')).toHaveLength(1);
+    });
+
+    it('says it in Chinese', async () => {
+      await i18n.changeLanguage('zh-CN');
+      await renderSection(BROKEN());
+      expect(screen.getByTestId('anime-broken-files').textContent).toContain('已下载的文件无法读取。请重新下载，或在下方将其删除。');
+      expect(screen.getByRole('button', { name: '重新下载' })).toBeTruthy();
     });
   });
 
