@@ -67,6 +67,10 @@ _MIGRATIONS = (
             at REAL NOT NULL
         ) WITHOUT ROWID""",
     ),
+    (
+        # Pictures the user said show no one else to name (the "May show more characters" list)
+        "CREATE TABLE settled (file_key TEXT PRIMARY KEY, path TEXT NOT NULL, at REAL NOT NULL) WITHOUT ROWID",
+    ),
 )
 
 
@@ -138,6 +142,7 @@ class StoreSnapshot(NamedTuple):
     fixes: Mapping[str, Mapping[str, Fix]]  # file key -> {character id: Fix}
     hidden: frozenset = frozenset()  # file keys of the pictures hidden from Unrecognized
     covers: Mapping[str, Cover] = _EMPTY  # character id -> the picture the user chose to show for it
+    settled: Mapping[str, str] = _EMPTY  # file key -> path of the pictures that show no one else to name
 
 
 def _name_key(name: str) -> str:
@@ -234,6 +239,7 @@ class CharacterStore(SqliteFile):
                     hidden_rows = conn.execute("SELECT file_key FROM hidden").fetchall()
                     cover_rows = conn.execute(
                         "SELECT character_id, file_key, frame_ms, path, at FROM covers").fetchall()
+                    settled_rows = conn.execute("SELECT file_key, path FROM settled").fetchall()
                 except sqlite3.Error as e:
                     if self._set_aside_if_broken(e):
                         # What was read before is gone with the file: no old snapshot comes back
@@ -254,6 +260,7 @@ class CharacterStore(SqliteFile):
                 MappingProxyType({key: MappingProxyType(value) for key, value in fixes.items()}),
                 frozenset(row[0] for row in hidden_rows),
                 MappingProxyType({row[0]: Cover(*row[1:]) for row in cover_rows}),
+                MappingProxyType(dict(settled_rows)),
             )
             self._snapshot = snapshot
             return snapshot
@@ -502,6 +509,32 @@ class CharacterStore(SqliteFile):
     def unhide_all(self):
         """Shows every hidden picture in Unrecognized again."""
         self._write(lambda conn: conn.execute("DELETE FROM hidden"))
+
+    def settle(self, entries):
+        """Says that these pictures show no one else to name, so the list of pictures that may show more characters
+        leaves them out (settled stays settled). entries: (file key, path) pairs. ValueError for something that is no
+        file key or no path; nothing is written then. Not exported or imported, like `hidden`."""
+        entries = list(entries)
+        for key, path in entries:
+            if not _is_file_key(key):
+                raise ValueError(f"not a file key: {key!r}")
+            if not isinstance(path, str) or len(path) > MAX_KEY_LENGTH:
+                raise ValueError("the path must be text")
+        now = time.time()
+        self._write(lambda conn: conn.executemany("INSERT OR IGNORE INTO settled (file_key, path, at) VALUES (?, ?, ?)",
+                                                  [(key, path, now) for key, path in entries]))
+
+    def unsettle(self, file_keys=None):
+        """Puts settled pictures back into the list (one that is not settled is no error); no `file_keys`: every one.
+        ValueError for something that is no file key; nothing is written then."""
+        if file_keys is None:
+            self._write(lambda conn: conn.execute("DELETE FROM settled"))
+            return
+        file_keys = list(file_keys)
+        for key in file_keys:
+            if not _is_file_key(key):
+                raise ValueError(f"not a file key: {key!r}")
+        self._write(lambda conn: conn.executemany("DELETE FROM settled WHERE file_key = ?", [(key,) for key in file_keys]))
 
     # ------------------------------------------------------------------ import
 

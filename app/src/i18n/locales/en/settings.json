@@ -288,11 +288,19 @@
   "animeCharacters": {
     "title": "Anime characters",
     "switchLabel": "Find pictures by character",
-    "intro": "VBLIS recognizes about 2,750 popular anime characters, finds pictures by their names, and can learn other characters you show it.",
+    "intro": "VBLIS recognizes about 24,500 anime characters, finds pictures by their names, and can learn other characters you show it.",
     "unavailable": "Not available in this version yet.",
     "loading": "Reading the status…",
     "loadFailed": "Could not read the status of this feature.",
     "brokenFiles": "The downloaded files can't be used. Remove them below, then turn this on again to download them anew.",
+    "brokenRead": "The downloaded files couldn't be read. Download them again, or remove them below.",
+    "brokenAgain": "Download again",
+    "update": {
+      "available_one": "Update available: {{formatted}} more character ({{size}})",
+      "available_other": "Update available: {{formatted}} more characters ({{size}})",
+      "availableNoCount": "Update available ({{size}})",
+      "button": "Update"
+    },
     "confirmEnable": {
       "withSize": "Turn this on? VBLIS first downloads {{size}}, then looks through your pictures in the background. Your pictures aren't uploaded anywhere.",
       "noSize": "Turn this on? VBLIS first downloads some files, then looks through your pictures in the background. Your pictures aren't uploaded anywhere.",

@@ -1,6 +1,7 @@
 """Recognising anime characters from descriptions (the 768 numbers WD v3 ViT makes of a picture, anime_vit.py).
 
-* ListedHead: the model's own last layer for the 2,751 listed characters (head.npz). numpy only.
+* ListedHead: the model's own last layer for its listed characters, plus the rows VBLIS trained for more (head.npz).
+  numpy only.
 * train_own / OwnClassifier: a logistic regression for a character the user creates, trained on the user's examples
   against bundled counter-examples (negatives.npz). numpy only.
 * video_has: when a video counts as having a character.
@@ -21,10 +22,14 @@ OWN_CUTOFF = 0.90                    # a character the user created
 OWN_SINGLE_FRAME_CUTOFF = 0.97
 OWN_MIN_EXAMPLES = 5                 # fewer examples only label their own pictures
 
-CHUNK_ROWS = 2048        # rows scored at once: a chunk of float32 scores is 2,048 x 2,751 x 4 = 22 MB
+# rows scored at once: a chunk of float32 scores is 512 x about 24,500 x 4 = about 50 MB (the head has WD v3's own
+# 2,751 rows plus the rows VBLIS trained)
+CHUNK_ROWS = 512
 OWN_MAX_ITERATIONS = 200
 OWN_C = 1.0
 _LOGIT_MARGIN = 1e-3     # candidates are picked on the logit with this much slack, then judged on the score
+CANDIDATES_KEPT = 8      # names below the cutoff that tags_and_candidates keeps per picture
+CANDIDATE_FLOOR = 0.1    # ... and the lowest score such a name may have
 
 
 def _sigmoid(z):
@@ -56,12 +61,17 @@ def _unit_rows(rows: np.ndarray, dtype=np.float32):
 
 # ---------------------------------------------------------------- the listed characters
 
+ORIGIN_WD = 0        # a row that is WD v3's own
+ORIGIN_VBLIS = 1     # a row VBLIS trained on the same descriptions
+
+
 class ListedHead:
-    """The last linear layer of WD v3 ViT, cut to its character rows: score = sigmoid(description @ W.T + b)."""
+    """The last linear layer of WD v3 ViT, cut to its character rows, with the rows VBLIS trained for more characters
+    after them: score = sigmoid(description @ W.T + b). `origin` tells the two kinds of row apart."""
     ids: tuple          # "d:<Danbooru tag id>" per column
     sha: str            # SHA-256 of the official model.safetensors the head comes from
 
-    def __init__(self, weight, bias, tag_ids, sha: str):
+    def __init__(self, weight, bias, tag_ids, sha: str, origin=None):
         weight = np.asarray(weight)
         bias = np.asarray(bias)
         tag_ids = np.asarray(tag_ids)
@@ -73,8 +83,24 @@ class ListedHead:
             raise ValueError("head tag_ids must be integers")
         if not (np.isfinite(weight.astype(np.float32)).all() and np.isfinite(bias.astype(np.float32)).all()):
             raise ValueError("head weights are not finite")
+        if origin is None:  # a head from before VBLIS trained rows: every row is WD v3's own
+            origin = np.zeros(weight.shape[0], dtype=np.uint8)
+        else:
+            origin = np.asarray(origin)
+            if origin.shape != (weight.shape[0],):
+                raise ValueError("head origin must have one entry per weight row")
+            if not (np.issubdtype(origin.dtype, np.integer) or origin.dtype == np.bool_):
+                raise ValueError("head origin must be integers")
+            if not np.isin(origin, (ORIGIN_WD, ORIGIN_VBLIS)).all():
+                raise ValueError("head origin must be 0 (WD v3's own row) or 1 (trained by VBLIS)")
+            origin = np.ascontiguousarray(origin, dtype=np.uint8)
         self._weight = np.ascontiguousarray(weight, dtype=np.float32)  # float16 on disk, float32 to multiply
         self._bias = np.ascontiguousarray(bias, dtype=np.float32)
+        self._origin = origin
+        # Computed once: LookAlikes (character_groups.py) measures on WD v3's own rows, so it must not see the others
+        wd_rows = origin == ORIGIN_WD
+        self._base_weight = self._weight if wd_rows.all() or not wd_rows.any() else np.ascontiguousarray(
+            self._weight[wd_rows])
         self.ids = tuple(f"d:{int(t)}" for t in tag_ids)
         self.sha = str(sha)
 
@@ -83,7 +109,8 @@ class ListedHead:
         """Read head.npz. ValueError for a file that does not fit; a missing or unreadable file keeps its OSError."""
         try:
             with open(path, "rb") as f, np.load(f, allow_pickle=False) as data:  # (np.load leaks the file on a bad zip)
-                return cls(data["weight"], data["bias"], data["tag_ids"], str(data["sha"]))
+                origin = data["origin"] if "origin" in data.files else None  # older files have none
+                return cls(data["weight"], data["bias"], data["tag_ids"], str(data["sha"]), origin)
         except OSError:
             raise
         except (ValueError, KeyError, EOFError, zipfile.BadZipFile) as e:
@@ -99,9 +126,36 @@ class ListedHead:
         """The head's rows [K,768] float32. Read only: the array is shared."""
         return self._weight
 
+    @property
+    def origin(self) -> np.ndarray:
+        """[K] uint8: 0 for a row that is WD v3's own, 1 for a row VBLIS trained. Read only: the array is shared."""
+        return self._origin
+
+    @property
+    def base_weight(self) -> np.ndarray:
+        """The rows of `weight` that are WD v3's own [M,768] float32 (all rows when none is marked 0). Read only: the
+        array is shared."""
+        return self._base_weight
+
     def tags(self, features, cutoff: float = LISTED_CUTOFF) -> list:
         """Per row: {column: score} of the columns at or above the cutoff. Works in chunks, so a 100,000-row input
-        never allocates a 100,000 x 2,751 matrix. float16 or float32; a NaN, infinite or all-zero row has no tags."""
+        never allocates a matrix of 100,000 rows by all the head's columns. float16 or float32; a NaN, infinite or
+        all-zero row has no tags."""
+        return self._scan(features, cutoff, None, 0, 0.0)[0]
+
+    def tags_and_candidates(self, features, want, cutoff: float = LISTED_CUTOFF, keep: int = CANDIDATES_KEPT,
+                            floor: float = CANDIDATE_FLOOR) -> tuple:
+        """(tags, candidates): `tags` as tags() gives them; candidates[r] is, for a row with want[r] true, the columns
+        that score at least `floor` but stay below the cutoff, best first, as ((column, score), ...) with at most `keep`
+        of them: the names that nearly made it. () for a row that is not wanted and for one that is not usable. Chunked
+        like tags(); only the wanted rows are looked through, a row at a time."""
+        want = np.asarray(want, dtype=bool)
+        if want.shape != (len(_as_rows(features)),):
+            raise ValueError("want must have one entry per description")
+        return self._scan(features, cutoff, want, max(int(keep), 0), float(floor))
+
+    def _scan(self, features, cutoff, want, keep, candidate_floor) -> tuple:
+        """(tags, candidates) for tags() and tags_and_candidates(): `want` None looks for no candidates."""
         rows = _as_rows(features)
         cutoff = float(cutoff)
         # sigmoid(z) >= cutoff  <=>  z >= logit(cutoff): the cheap test on the whole chunk, the exact one on the hits
@@ -112,6 +166,7 @@ class ListedHead:
         else:
             floor = math.log(cutoff / (1.0 - cutoff)) - _LOGIT_MARGIN
         out = []
+        candidates = []
         for start in range(0, len(rows), CHUNK_ROWS):
             chunk = np.asarray(rows[start:start + CHUNK_ROWS], dtype=np.float32)
             ok = np.isfinite(chunk).all(axis=1) & chunk.any(axis=1)  # a zero description is no description
@@ -129,7 +184,26 @@ class ListedHead:
                     if s >= cutoff:
                         found[r][c] = s
             out.extend(found)
-        return out
+            if want is not None:
+                wanted = want[start:start + CHUNK_ROWS] & ok
+                candidates.extend(
+                    self._nearly(logits[r], len(found[r]), cutoff, keep, candidate_floor) if wanted[r] else ()
+                    for r in range(len(chunk)))
+        return out, candidates
+
+    @staticmethod
+    def _nearly(logits, found: int, cutoff, keep, candidate_floor) -> tuple:
+        """((column, score), ...) best first, of the columns of one row's logits that score from `candidate_floor` up to
+        (not including) the cutoff, at most `keep`. The `found` columns at or above the cutoff have the highest logits,
+        so looking through the best `found + keep` is enough."""
+        columns = len(logits)
+        take = min(found + keep, columns)
+        if take <= 0:
+            return ()
+        top = np.arange(columns) if take >= columns else np.argpartition(logits, columns - take)[columns - take:]
+        scores = _sigmoid(logits[top].astype(np.float64)).astype(np.float32).tolist()
+        near = sorted((-s, c) for c, s in zip(top.tolist(), scores) if candidate_floor <= s < cutoff)
+        return tuple((c, -negative) for negative, c in near[:keep])
 
 
 # ---------------------------------------------------------------- characters the user creates

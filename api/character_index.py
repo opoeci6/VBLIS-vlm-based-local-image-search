@@ -5,8 +5,10 @@ Three stages, each cached by what it depends on:
     and the key of the description each one needs. Keyed by (collection name, CachedCollection.version).
   * The tags of every description: the listed characters at or above the cutoff (head.tags) and, for each own
     character with enough examples, the score of its classifier. A photo, a landscape or a picture of text without
-    anybody in it (character_photos) gets none. Kept in memory by feature key and signature, so a rebuild only loads
-    and scores descriptions it has not seen. They survive collection switches: a description does not depend on the search model.
+    anybody in it (character_photos) gets none. For a picture that seems to show several people (character_people) the
+    best names below the cutoff are kept too: they are what CharacterView.maybe suggests. Kept in memory by feature key
+    and signature, so a rebuild only loads and scores descriptions it has not seen. They survive collection switches: a
+    description does not depend on the search model.
   * CharacterView: the answer (see the class). Keyed by (collection name and version, feature store version, user
     store version, head sha). One builder at a time; published by one assignment; `reset` forgets it.
 
@@ -21,6 +23,7 @@ from typing import Mapping, NamedTuple, Optional
 
 import numpy as np
 
+import character_people
 import character_photos
 from character_head import (
     LISTED_CUTOFF, LISTED_SINGLE_FRAME_CUTOFF, OWN_CUTOFF, OWN_MIN_EXAMPLES, OWN_SINGLE_FRAME_CUTOFF, score_own,
@@ -31,6 +34,7 @@ from media_registry import MediaRegistry
 
 STALE_SECONDS = 10.0   # how long a view is reused while the library is being indexed or tagged
 LOAD_CHUNK = 4096      # descriptions loaded and scored at once
+MAX_MAYBE = 3          # names suggested for a picture that may show more characters than it has
 _NO_TAGS = MappingProxyType({})
 _EMPTY = MappingProxyType({})
 
@@ -135,6 +139,13 @@ class CharacterView(NamedTuple):
     # character id -> its files in the order the Characters window shows them, the chosen cover (when it still shows the
     # character) first: ((registry key, position in Video.frames or None for a picture), ...)
     ordered: Mapping[str, tuple] = _EMPTY
+    # registry key -> up to MAX_MAYBE listed character ids, best first: who a picture that shows fewer names than people
+    # may show as well (every copy of the picture has the entry)
+    maybe: Mapping[str, tuple] = _EMPTY
+    # (feature key, path of the first copy, best suggestion's score or -1.0) of every such picture that is not settled:
+    # the ones with suggestions first, best score first, then the others by path
+    more: tuple = ()
+    settled_count: int = 0                # how many such pictures the user settled (they are not in `more`)
 
 
 EMPTY_VIEW = CharacterView(_EMPTY, _EMPTY, _EMPTY, _EMPTY, _EMPTY, _EMPTY, frozenset(), ())
@@ -170,6 +181,7 @@ class CharacterIndex:
         self.head = head
         self.negatives = negatives
         self._photos = character_photos.check_for(head.sha)  # None: not the model the check was made for
+        self._people = character_people.count_for(head.sha)  # None: nothing is ever said to show more people than names
         self.log = log
         self._clock = clock
         self._build_lock = threading.Lock()
@@ -179,8 +191,10 @@ class CharacterIndex:
         self._current: Optional[_Published] = None
         self._records: Optional[CollectionRecords] = None
         self._counts = None                   # (key, (total, done, failed))
-        self._listed = {}                     # feature key -> (signature, {column: score}, kind) for this head; the kind
-                                              # is PhotoCheck.kinds (0 without a PhotoCheck)
+        self._listed = {}                     # feature key -> (signature, {column: score}, kind, people, candidates) for this
+                                              # head: the kind is PhotoCheck.kinds (0 without a PhotoCheck), people the
+                                              # PeopleCount estimate (1 without one) and candidates the ((column, score),
+                                              # ...) just below the cutoff of a picture of several people (else ())
         self._own = {}                        # character id -> _OwnState
         self.builds = 0                       # views built (tests)
         self.last_loaded = 0                  # descriptions the last build loaded (tests)
@@ -421,6 +435,10 @@ class CharacterIndex:
     def _kinds(self, matrix) -> np.ndarray:
         return np.zeros(len(matrix), dtype=np.uint8) if self._photos is None else self._photos.kinds(matrix)
 
+    def _people_of(self, matrix) -> np.ndarray:
+        """[N] uint8: the estimated number of people of each description (1 for all without a PeopleCount)."""
+        return np.ones(len(matrix), dtype=np.uint8) if self._people is None else self._people.estimate(matrix)
+
     def _kind_of(self, fkey) -> int:
         entry = self._listed.get(fkey)
         return entry[2] if entry is not None else 0
@@ -447,9 +465,15 @@ class CharacterIndex:
             rows = [i for i, k in enumerate(keys) if k in listed_set]
             if rows:
                 wanted_rows = matrix if len(rows) == len(keys) else matrix[rows]
-                for row, found, kind in zip(rows, self.head.tags(wanted_rows), self._kinds(wanted_rows).tolist()):
+                kinds = self._kinds(wanted_rows)
+                people = self._people_of(wanted_rows)
+                # Only a picture of several people can have a name missing; an empty scene has no names at all
+                want = (people >= 2) & ((kinds & character_photos.EMPTY_SCENE) == 0)
+                tags, candidates = self.head.tags_and_candidates(wanted_rows, want)
+                for row, found, near, kind, count in zip(rows, tags, candidates, kinds.tolist(), people.tolist()):
                     empty = kind & character_photos.EMPTY_SCENE
-                    self._listed[keys[row]] = (present[keys[row]], found if found and not empty else _NO_TAGS, kind)
+                    self._listed[keys[row]] = (present[keys[row]], found if found and not empty else _NO_TAGS, kind,
+                                               count, near)
             asking = [cid for cid, need in own_need.items() if not need.isdisjoint(keys)]
             if not asking:
                 continue
@@ -554,6 +578,7 @@ class CharacterIndex:
             found.sort(key=lambda t: (-t[0], t[1]))
             characters_of[registry_key] = tuple((cid, source) for _, cid, source in found)
         scenes, unknown = self._kinds_of_pictures(records, present, characters_of)
+        maybe, more, settled_count = self._pictures_with_more(records, snapshot, present, characters_of)
         return CharacterView(
             MappingProxyType(files_of),
             MappingProxyType(characters_of),
@@ -564,7 +589,46 @@ class CharacterIndex:
             scenes,
             unknown,
             MappingProxyType(ordered),
+            MappingProxyType(maybe),
+            more,
+            settled_count,
         )
+
+    def _pictures_with_more(self, records, snapshot, present, characters_of) -> tuple:
+        """(maybe, more, settled_count) of a CharacterView. A picture is flagged when it has a name and the people
+        estimate of its description is higher than its number of names (listed and own, after the user's fixes). A
+        flagged picture the user settled is only counted. For every other one the stored candidates give up to
+        MAX_MAYBE suggestions: not a name it has already, not one the user marked "not this" for it. Videos and empty
+        scenes are never flagged."""
+        maybe, flagged, settled_count = {}, [], 0
+        ids = self.head.ids
+        empty_scene = character_photos.EMPTY_SCENE
+        for fkey, registry_keys in records.copies.items():
+            entry = self._listed.get(fkey) if fkey in present else None
+            if entry is None or entry[3] < 2 or entry[2] & empty_scene:
+                continue    # (a picture needs 2 people at least to have more than the one name it needs)
+            names = [character_id for character_id, _ in characters_of.get(registry_keys[0], ())]
+            if not names or entry[3] <= len(names):
+                continue
+            if fkey in snapshot.settled:
+                settled_count += 1
+                continue
+            refused = {cid for cid, fix in snapshot.fixes.get(fkey, _EMPTY).items() if fix.verdict == -1}
+            taken = set(names) | refused
+            suggestions = []
+            for column, score in entry[4]:
+                if ids[column] not in taken:
+                    suggestions.append((ids[column], score))
+                    if len(suggestions) == MAX_MAYBE:
+                        break
+            if suggestions:
+                listed = tuple(character_id for character_id, _ in suggestions)
+                for registry_key in registry_keys:
+                    maybe[registry_key] = listed
+            flagged.append((suggestions[0][1] if suggestions else -1.0, records.pictures[registry_keys[0]][0], fkey))
+        # With suggestions first (the surest first), then the rest by path
+        flagged.sort(key=lambda item: (item[0] < 0, -item[0], item[1]))
+        return maybe, tuple((fkey, path, best) for best, path, fkey in flagged), settled_count
 
     def _kinds_of_pictures(self, records, present, characters_of) -> tuple:
         """(scenes, unknown) of a CharacterView: the pictures that are empty scenes and show no character, and the
