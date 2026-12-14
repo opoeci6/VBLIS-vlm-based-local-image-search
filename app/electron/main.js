@@ -9,6 +9,10 @@ import { readEmbeddedManifest } from './runtime/manifest.js';
 import { createRuntimeManager } from './runtime/manager.js';
 import { registerRuntimeIpc } from './runtime/ipc.js';
 import { buildBackendEnv, createBackend, devLaunchSpec } from './runtime/backend.js';
+import { resolveUpdateConfig } from './updates/config.js';
+import { createUpdater } from './updates/updater.js';
+import { registerUpdatesIpc } from './updates/ipc.js';
+import { createInstallerSpawner } from './updates/spawnInstaller.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -91,6 +95,8 @@ app.on('web-contents-created', (_event, contents) => {
 let win;
 let runtime = null; // the runtime manager (packaged builds); dev uses devBackend
 let devBackend = null;
+let updater = null; // app updates (updates/updater.js), created once the app is ready
+let quitInstallHandled = false; // before-quit: the update installer has been dealt with
 
 // Shared secret between this app and its backend: the API is on localhost, so without it any
 // website or local process could call it (read files, delete folders). Dev may reuse
@@ -345,7 +351,21 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('before-quit', stopBackends);
+// Quitting kills the backends at once. When a verified update is waiting (installOnQuit), the quit is
+// held until the backend process is really gone and the installer has been started, then repeated: the
+// flag lets that second pass through. (window-all-closed calls stopBackends and app.quit(), which ends
+// up here too.)
+app.on('before-quit', (event) => {
+  stopBackends();
+  if (quitInstallHandled || !updater) return;
+  const pending = updater.installOnQuit();
+  if (!pending) return;
+  quitInstallHandled = true;
+  event.preventDefault();
+  pending
+    .catch((error) => console.error('[Updates] Could not start the installer while quitting:', error))
+    .finally(() => app.quit());
+});
 
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) {
@@ -387,6 +407,33 @@ app.whenReady().then(async () => {
   }
   createWindow();
   runtime?.start().catch((error) => console.error('[Runtime] Could not start the runtime manager:', error));
+
+  // App updates, in every build: installed builds download and install, the portable build and dev only
+  // tell (VBLIS_UPDATE_* in updates/config.js are for local tests)
+  const updateConfig = resolveUpdateConfig({
+    env: process.env,
+    isPackaged: app.isPackaged,
+    isInstalled: app.isPackaged && isInstalledBuild(),
+    dataDir: resolveDataDir(),
+    userDataDir: app.getPath('userData'),
+  });
+  updater = createUpdater({
+    currentVersion: app.getVersion(),
+    kind: updateConfig.kind,
+    downloadDir: updateConfig.downloadDir,
+    publicKeyPem: updateConfig.publicKeyPem,
+    releasesUrl: updateConfig.releasesUrl,
+    fetch: (url, init) => net.fetch(url, init),
+    getRuntimeInfo: () => runtime?.updateInfo() ?? { variant: null, installedKeys: new Set(), busy: false },
+    stopBackend: () => (runtime ? runtime.stopAndWait() : devBackend?.stop()),
+    // the installer could not be started after the backend was stopped
+    restartBackend: () => (runtime ? runtime.resumeAfterStop() : startDevBackend()),
+    spawnInstaller: createInstallerSpawner({ resourcesPath: process.resourcesPath }),
+    quit: () => app.quit(),
+    openExternal: (url) => shell.openExternal(url),
+  });
+  registerUpdatesIpc({ handleTrusted, updater, getWindow: () => win });
+  updater.cleanup().catch((error) => console.error('[Updates] Clean-up failed:', error));
   
   // IPC handlers: only our own page may call them (handleTrusted/onTrusted)
   // Since Electron 43 dialogs open in Downloads unless told otherwise: start where the last pick

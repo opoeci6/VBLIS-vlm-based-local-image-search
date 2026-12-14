@@ -1259,6 +1259,135 @@ describe('quitting', () => {
   });
 });
 
+describe('stopAndWait (for the updater)', () => {
+  it('returns only after the backend process has exited and its port is free', async () => {
+    const events = [];
+    let current = null;
+    const { manager } = await installCpu({
+      waitPortFree: async () => {
+        events.push(`port-free (running: ${current?.isBackendRunning()})`);
+      },
+    });
+    current = manager;
+    await waitFor(() => fs.existsSync(path.join(dataDir, 'backend-env.json')));
+    expect(manager.isBackendRunning()).toBe(true);
+    await manager.stopAndWait();
+    expect(manager.isBackendRunning()).toBe(false);
+    expect(events.at(-1)).toBe('port-free (running: false)');
+    expect(manager.getState().backendRunning).toBe(false);
+  });
+
+  it('still waits for the exit when shutdown() already killed the process', async () => {
+    const { manager } = await installCpu();
+    await waitFor(() => fs.existsSync(path.join(dataDir, 'backend-env.json')));
+    manager.shutdown(); // kills, does not wait
+    await manager.stopAndWait();
+    expect(manager.isBackendRunning()).toBe(false);
+  });
+
+  it('can be called twice, also at the same time', async () => {
+    const { manager } = await installCpu();
+    await waitFor(() => fs.existsSync(path.join(dataDir, 'backend-env.json')));
+    await Promise.all([manager.stopAndWait(), manager.stopAndWait()]);
+    await manager.stopAndWait();
+    expect(manager.isBackendRunning()).toBe(false);
+  });
+
+  it('behaves like shutdown: no backend starts afterwards', async () => {
+    const { manager } = await installCpu();
+    await manager.stopAndWait();
+    await manager.restartBackend();
+    await idle(manager);
+    expect(bootCalls()).toHaveLength(1);
+    expect(manager.isBackendRunning()).toBe(false);
+  });
+
+  it('works when nothing ever ran', async () => {
+    const { manager } = await create();
+    await manager.stopAndWait();
+    expect(manager.isBackendRunning()).toBe(false);
+  });
+});
+
+describe('resumeAfterStop (the installer could not be started)', () => {
+  it('starts the backend of the active variant again after stopAndWait', async () => {
+    const { manager } = await installCpu();
+    await waitFor(() => fs.existsSync(path.join(dataDir, 'backend-env.json')));
+    await manager.stopAndWait();
+    expect(manager.getState().backendRunning).toBe(false);
+    expect(bootCalls()).toHaveLength(1);
+
+    const state = await manager.resumeAfterStop();
+    expect(state).toMatchObject({ phase: 'running', backendRunning: true, error: null, exit: null });
+    expect(manager.isBackendRunning()).toBe(true);
+    await waitFor(() => bootCalls().length === 2);
+    expect(manager.updateInfo().variant).toBe('cpu');
+    // the manager works as before: a restart is possible again
+    await manager.restartBackend();
+    await idle(manager);
+    expect(bootCalls()).toHaveLength(3);
+    expect(manager.getState().backendRunning).toBe(true);
+  });
+
+  it('also resumes after shutdown() alone', async () => {
+    const { manager } = await installCpu();
+    manager.shutdown();
+    await manager.stopAndWait();
+    await manager.resumeAfterStop();
+    expect(manager.isBackendRunning()).toBe(true);
+  });
+
+  it('does nothing when the manager was not shut down', async () => {
+    const { manager } = await installCpu();
+    await manager.resumeAfterStop();
+    expect(bootCalls()).toHaveLength(1);
+    expect(manager.isBackendRunning()).toBe(true);
+  });
+
+  it('does nothing when there is no variant to start', async () => {
+    const { manager } = await create();
+    await manager.start();
+    await manager.stopAndWait();
+    await manager.resumeAfterStop();
+    expect(manager.isBackendRunning()).toBe(false);
+    expect(bootCalls()).toHaveLength(0);
+  });
+
+  it('gives up when the app shuts down again meanwhile', async () => {
+    const { manager } = await installCpu();
+    await manager.stopAndWait();
+    const pending = manager.resumeAfterStop();
+    manager.shutdown(); // the window was closed while it waited
+    await pending;
+    expect(manager.isBackendRunning()).toBe(false);
+    expect(bootCalls()).toHaveLength(1);
+  });
+});
+
+describe('updateInfo (for the updater)', () => {
+  it('names the variant and the installed packs, as a copy', async () => {
+    const { manager } = await installCpu();
+    const info = manager.updateInfo();
+    expect(info.variant).toBe('cpu');
+    expect(info.busy).toBe(false);
+    expect(info.installedKeys).toBeInstanceOf(Set);
+    expect([...info.installedKeys].sort()).toEqual([m.packs.base.key, m.packs['torch-cpu'].key].sort());
+    info.installedKeys.clear(); // the manager's own set is untouched
+    expect(manager.updateInfo().installedKeys.size).toBe(2);
+  });
+
+  it('is busy while a job runs, and has no variant before one is installed', async () => {
+    const server = await withServer();
+    const { manager } = await create({ server });
+    await manager.start();
+    expect(manager.updateInfo()).toMatchObject({ variant: null, busy: false });
+    await manager.install('cpu');
+    expect(manager.updateInfo().busy).toBe(true);
+    await idle(manager);
+    expect(manager.updateInfo()).toMatchObject({ variant: 'cpu', busy: false });
+  });
+});
+
 describe('state events', () => {
   it('throttles progress but sends the first and the last', async () => {
     const server = await withServer();

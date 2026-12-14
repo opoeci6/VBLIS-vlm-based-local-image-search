@@ -24,6 +24,10 @@ export const pickSavePath = async (kind) => (
   window.electronAPI?.saveFile ? (await window.electronAPI.saveFile(kind)) ?? null : null
 );
 
+// The app-update bridge of the Windows app ({ getState, check, install, openReleasePage, onState }), or null
+// without one (a browser, the dev page).
+export const getUpdatesApi = () => window.electronAPI?.updates ?? null;
+
 export const isDirectory = async (path) => (
   window.electronAPI?.isDirectory ? window.electronAPI.isDirectory(path) : false
 );

@@ -14,6 +14,7 @@ import { ServerSection } from './ServerSection';
 import { SharingSection } from './SharingSection';
 import { ExportSection } from './ExportSection';
 import { AccountSection } from './AccountSection';
+import { AboutUpdatesSection } from './AboutUpdatesSection';
 import { SETTINGS_GROUP_STORAGE_KEY, visibleSettingsGroups } from './settingsGroups';
 import { ReplicaNotice } from '../status/ReplicaNotice';
 import { useSession } from '../../session/sessionContext';
@@ -245,6 +246,9 @@ export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiThe
       case 'account':
         // Who is signed in from a browser: any role changes its own password here
         return [<SectionWrapper key="account"><AccountSection uiTheme={uiTheme} setToast={setToast} showTitle={false} /></SectionWrapper>];
+      case 'about':
+        // The version and app updates (state and actions come from App through UpdatesContext)
+        return [<SectionWrapper key="about"><AboutUpdatesSection /></SectionWrapper>];
       default:
         return [];
     }

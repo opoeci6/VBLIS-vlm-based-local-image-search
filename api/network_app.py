@@ -13,9 +13,9 @@ import ratelimit
 import replica
 import security
 from network_gate import OWNER_ROUTE, PUBLIC, VIEWER_ROUTE, NetworkGate
-from routers import auth, characters, fs, indexing, media, models, original, queue, search, server_settings, settings
+from routers import app_updates, auth, characters, fs, indexing, media, models, original, queue, search, server_settings, settings
 
-SHARED_ROUTERS = (settings, search, indexing, queue, models, media, characters)
+SHARED_ROUTERS = (settings, search, indexing, queue, models, media, characters, app_updates)
 NETWORK_ROUTERS = (auth, fs, original, server_settings)
 
 _VIEWER_IMAGE_SEARCH = VIEWER_ROUTE + ":image_search"
@@ -92,6 +92,8 @@ ROUTE_TABLE = {
     ("GET", "/characters/unknown/hidden"): OWNER_ROUTE,
     ("GET", "/characters/unknown/{group_id}"): OWNER_ROUTE,
     ("GET", "/characters/more"): OWNER_ROUTE,
+    ("GET", "/characters/more/settled"): OWNER_ROUTE,
+    ("GET", "/characters/refused"): OWNER_ROUTE,
     ("POST", "/characters/more/dismiss"): OWNER_ROUTE,
     ("POST", "/characters/more/restore"): OWNER_ROUTE,
     ("POST", "/characters/mark"): OWNER_ROUTE,
@@ -104,6 +106,8 @@ ROUTE_TABLE = {
     ("GET", "/characters/{character_id}/pictures"): VIEWER_ROUTE,
     ("POST", "/characters/{character_id}/names"): OWNER_ROUTE,
     ("POST", "/characters/{character_id}/cover"): OWNER_ROUTE,
+    # The owner: is there a newer release (the backend asks GitHub; the page can't)
+    ("GET", "/app/updates"): OWNER_ROUTE,
     # The owner: server settings and accounts
     ("GET", "/server/settings"): OWNER_ROUTE,
     ("GET", "/server/accounts"): OWNER_ROUTE,

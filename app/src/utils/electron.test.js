@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../i18n';
-import { copyText, getPathForFile, isDirectory, openInExplorer, pickFile, pickSavePath, translateElectronError } from './electron';
+import { copyText, getPathForFile, getUpdatesApi, isDirectory, openInExplorer, pickFile, pickSavePath, translateElectronError } from './electron';
 
 describe('electron helpers', () => {
   afterEach(() => {
@@ -184,5 +184,21 @@ describe('pickSavePath', () => {
   it('resolves to null when the dialog is cancelled', async () => {
     window.electronAPI = { saveFile: vi.fn().mockResolvedValue(null) };
     await expect(pickSavePath('export')).resolves.toBeNull();
+  });
+});
+
+describe('getUpdatesApi', () => {
+  afterEach(() => { delete window.electronAPI; });
+
+  it('returns the updates bridge when the app has one', () => {
+    const updates = { getState: vi.fn() };
+    window.electronAPI = { updates };
+    expect(getUpdatesApi()).toBe(updates);
+  });
+
+  it('returns null in a browser or an Electron window without it', () => {
+    expect(getUpdatesApi()).toBeNull();
+    window.electronAPI = {};
+    expect(getUpdatesApi()).toBeNull();
   });
 });

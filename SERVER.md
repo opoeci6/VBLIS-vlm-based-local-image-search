@@ -281,5 +281,6 @@ The interface fits a phone's screen. The search buttons sit in a row under the s
 - Names typed in full-width letters (as a Chinese or Japanese input method may) count as the same name in normal letters.
 - Each browser keeps its own interface settings (theme, language, search sliders).
 - The server keeps working when no browser is open; indexing continues in the background.
+- **New versions:** the owner's **Settings** → **About and updates** shows the server's version and can check GitHub for a newer one (Check now, or at every visit, daily or weekly; the choice is kept per browser). The server asks GitHub only when the owner's browser asks it to, and updates nothing itself: update it by hand as described for your setup.
 - Files and folders whose names aren't valid UTF-8 (possible on Linux) are skipped, by the folder picker and by indexing; the server log names the folder that holds them. Rename them to include them.
 - Indexing skips hidden folders (names starting with a dot) inside the folders you add. On Linux it also skips `@eaDir` (Synology thumbnails) and `lost+found`, and folder names that differ only in case are different folders.

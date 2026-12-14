@@ -93,6 +93,10 @@
       "account": {
         "title": "Your account",
         "description": "Change your password or sign out"
+      },
+      "about": {
+        "title": "About and updates",
+        "description": "Version and updates"
       }
     }
   },
@@ -465,5 +469,62 @@
       "turnHttpsOff": "Turn HTTPS off",
       "keepForNow": "Keep it for now"
     }
+  },
+  "updates": {
+    "version": "VBLIS {{version}}",
+    "devBuild": "(development build)",
+    "portable": "(portable)",
+    "unavailable": "Updates cannot be checked here.",
+    "schedule": {
+      "label": "Check for updates",
+      "never": "Never",
+      "start": "At every start",
+      "daily": "Daily",
+      "weekly": "Weekly"
+    },
+    "checkNow": "Check now",
+    "lastChecked": "Last checked: {{time}}",
+    "status": {
+      "upToDate": "VBLIS is up to date.",
+      "checking": "Checking…",
+      "available": "VBLIS {{version}} is available.",
+      "downloadSize": "Download size: {{size}}",
+      "packsSize": "This version also downloads {{size}} for the AI runtime when it first starts.",
+      "portableNote": "The portable version does not update itself: download the new one from the release page.",
+      "serverNote": "Update the server by hand (see SERVER.md).",
+      "downloading": "Downloading VBLIS {{version}}… {{done}} of {{total}}",
+      "downloadingLabel": "Download progress",
+      "ready": "VBLIS {{version}} is ready to install.",
+      "installOnClose": "Or it installs when you close VBLIS.",
+      "installing": "Installing…"
+    },
+    "whatsNew": "What's new",
+    "restart": "Restart to update",
+    "errors": {
+      "offline": "Could not reach GitHub. Check your connection and try again.",
+      "unavailable": "GitHub did not answer as expected. Try again later.",
+      "unverified": "The update could not be verified, so it was not downloaded. Download it from the release page instead.",
+      "no_installer": "This release has no installer for this version. Download it from the release page.",
+      "download_failed": "The download failed. Use Check now to try again.",
+      "disk_full": "There is not enough disk space for the update.",
+      "busy": "VBLIS is busy with its AI runtime. Try again when that has finished.",
+      "install_failed": "The installer could not be started. Download the update from the release page.",
+      "unknown": "The update check failed. Try again later."
+    },
+    "privacy": "A check asks GitHub for the list of VBLIS releases. Nothing about your pictures or folders is sent.",
+    "prompt": {
+      "title": "Check for updates?",
+      "body": "VBLIS can ask GitHub once a week whether a newer version is out. Nothing about your pictures or folders is sent; GitHub sees your IP address, as with any website.",
+      "weekly": "Check weekly",
+      "never": "No thanks",
+      "hint": "You can change this in Settings → About and updates."
+    },
+    "toast": {
+      "ready": "VBLIS {{version}} is ready to install.",
+      "restartNow": "Restart now",
+      "available": "VBLIS {{version}} is available.",
+      "whatsNew": "What's new"
+    },
+    "gearSuffix": ", update available"
   }
 }

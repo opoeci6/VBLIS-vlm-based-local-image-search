@@ -91,6 +91,10 @@
       "account": {
         "title": "我的账户",
         "description": "修改密码或退出登录"
+      },
+      "about": {
+        "title": "关于与更新",
+        "description": "版本与更新"
       }
     }
   },
@@ -454,5 +458,62 @@
       "turnHttpsOff": "关闭 HTTPS",
       "keepForNow": "暂时保持不变"
     }
+  },
+  "updates": {
+    "version": "VBLIS {{version}}",
+    "devBuild": "（开发版）",
+    "portable": "（便携版）",
+    "unavailable": "此处无法检查更新。",
+    "schedule": {
+      "label": "检查更新",
+      "never": "从不",
+      "start": "每次启动时",
+      "daily": "每天",
+      "weekly": "每周"
+    },
+    "checkNow": "立即检查",
+    "lastChecked": "上次检查：{{time}}",
+    "status": {
+      "upToDate": "VBLIS 已是最新版本。",
+      "checking": "正在检查…",
+      "available": "VBLIS {{version}} 已发布。",
+      "downloadSize": "下载大小：{{size}}",
+      "packsSize": "首次启动时还会为 AI 运行环境下载 {{size}}。",
+      "portableNote": "便携版不会自动更新：请从发布页面下载新版本。",
+      "serverNote": "服务器需要手动更新（见 SERVER.md）。",
+      "downloading": "正在下载 VBLIS {{version}}… {{done}} / {{total}}",
+      "downloadingLabel": "下载进度",
+      "ready": "VBLIS {{version}} 已准备好安装。",
+      "installOnClose": "或在关闭 VBLIS 时安装。",
+      "installing": "正在安装…"
+    },
+    "whatsNew": "更新内容",
+    "restart": "重启以更新",
+    "errors": {
+      "offline": "无法连接 GitHub。请检查网络后重试。",
+      "unavailable": "GitHub 未正常响应，请稍后重试。",
+      "unverified": "无法验证此更新，因此未下载。请改为从发布页面下载。",
+      "no_installer": "此发布没有对应的安装程序。请从发布页面下载。",
+      "download_failed": "下载失败。请点击“立即检查”重试。",
+      "disk_full": "磁盘空间不足，无法下载更新。",
+      "busy": "VBLIS 正在处理 AI 运行环境，请完成后再试。",
+      "install_failed": "无法启动安装程序。请从发布页面下载更新。",
+      "unknown": "检查更新失败，请稍后重试。"
+    },
+    "privacy": "检查时会向 GitHub 查询 VBLIS 的发布列表，不会发送任何图片或文件夹信息。",
+    "prompt": {
+      "title": "检查更新？",
+      "body": "VBLIS 可以每周向 GitHub 查询一次是否有新版本。不会发送任何图片或文件夹信息；与访问任何网站一样，GitHub 会看到你的 IP 地址。",
+      "weekly": "每周检查",
+      "never": "不用了",
+      "hint": "可以在“设置 → 关于与更新”中更改。"
+    },
+    "toast": {
+      "ready": "VBLIS {{version}} 已准备好安装。",
+      "restartNow": "立即重启",
+      "available": "VBLIS {{version}} 已发布。",
+      "whatsNew": "更新内容"
+    },
+    "gearSuffix": "，有可用更新"
   }
 }

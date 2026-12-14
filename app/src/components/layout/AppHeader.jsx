@@ -7,9 +7,11 @@ import { useSession } from '../../session/sessionContext';
 
 // On a phone (below md) the header has three rows: the logo with the model chip on the left and the queue badge,
 // the menu and the gear on the right; the search box; the Filters, picture and Search buttons. From md up it is one row.
-export const AppHeader = ({ models, openSettings, queue, uiTheme, handleSearch, isSearching, searchInputRef, query, setQuery, activeFilterCount, filtersOpen, onToggleFilters, hasSearchResults = false, onClearSearch, onPickImage, characters, onPickCharacter, onExactCharacter, onRemoveCharacter, characterNotice, onSearchAsWords, theme, setTheme, setUiTheme }) => {
+export const AppHeader = ({ models, openSettings, queue, uiTheme, handleSearch, isSearching, searchInputRef, query, setQuery, activeFilterCount, filtersOpen, onToggleFilters, hasSearchResults = false, onClearSearch, onPickImage, characters, onPickCharacter, onExactCharacter, onRemoveCharacter, characterNotice, onSearchAsWords, theme, setTheme, setUiTheme, updateAvailable = false }) => {
   const { t } = useTranslation('search');
   const { isOwner, mode } = useSession();
+  // A new version is available (or on its way): a dot on the gear, and the gear's name says so
+  const gearLabel = t('settings:settingsModal.title') + (updateAvailable ? t('settings:updates.gearSuffix') : '');
   return (
     <header data-ascii-protected="true" className="w-full max-w-7xl px-4 sm:px-6 py-3 sm:py-8 flex flex-wrap items-center justify-between gap-x-3 gap-y-3 md:flex-nowrap md:gap-6 relative md:mt-4">
       <div className="order-1 flex min-w-0 flex-1 items-center gap-3 md:flex-none">
@@ -55,11 +57,12 @@ export const AppHeader = ({ models, openSettings, queue, uiTheme, handleSearch, 
         {mode === 'network' && <HeaderMenu theme={theme} setTheme={setTheme} uiTheme={uiTheme} setUiTheme={setUiTheme} />}
         <button
           onClick={() => openSettings()}
-          aria-label={t('settings:settingsModal.title')}
-          title={t('settings:settingsModal.title')}
-          className="p-2.5 sm:p-3 bg-white dark:bg-neutral-900/80 hover:bg-gray-50 dark:hover:bg-neutral-800 border border-gray-200 dark:border-neutral-800 rounded-xl transition-all hover:rotate-45 active:scale-95 text-neutral-500 hover:text-neutral-900 dark:hover:text-white shadow-sm dark:shadow-none"
+          aria-label={gearLabel}
+          title={gearLabel}
+          className="relative p-2.5 sm:p-3 bg-white dark:bg-neutral-900/80 hover:bg-gray-50 dark:hover:bg-neutral-800 border border-gray-200 dark:border-neutral-800 rounded-xl transition-all hover:rotate-45 active:scale-95 text-neutral-500 hover:text-neutral-900 dark:hover:text-white shadow-sm dark:shadow-none"
         >
           <Settings className="w-5 h-5" />
+          {updateAvailable && <span data-testid="update-dot" className="model-status-dot absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-500 ring-2 ring-white dark:ring-neutral-900" aria-hidden="true" />}
         </button>
       </div>
     </header>
