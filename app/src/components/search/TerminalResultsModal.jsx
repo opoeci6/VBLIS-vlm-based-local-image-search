@@ -13,7 +13,11 @@ import { CharacterNotice } from './CharacterChips';
 import { ActiveFilterChips } from './filters/ActiveFilterChips';
 import { SearchFiltersButton } from './filters/SearchFiltersButton';
 
+import { BackToTop } from '../common/BackToTop';
+
 const NO_CHARACTERS = [];
+// In the corner of the console's panel; above the toast on a phone, as on the page.
+const MODAL_POSITION = 'absolute right-4 bottom-[calc(6rem+env(safe-area-inset-bottom,0px))] sm:right-6 sm:bottom-6 z-20';
 
 export const TerminalResultsModal = memo(function TerminalResultsModal({ showSearchResults, results, uiTheme, handleCloseSearchResults, imageSearchContext, query, videoGroups, visibleVideoGroups = videoGroups, onShowMoreVideos, imageResults, visibleImageResults, visibleResultsCount, setVisibleResultsCount, sentinelTerminalRef, scrollRef, setSelectedVideoGroup, setSelectedImage, filterChips, characters = NO_CHARACTERS, onRemoveCharacter, characterNotice = null, onSearchAsWords, onClearFilters, activeFilterCount = 0, filtersOpen = false, onToggleFilters, isBrowsing = false, browseSort = 'newest', onBrowseSortChange, browseTotal = null, showBrowseHint = false, onDismissBrowseHint }) {
   const { t, i18n } = useTranslation('search');
@@ -45,7 +49,7 @@ export const TerminalResultsModal = memo(function TerminalResultsModal({ showSea
       {...backdropDismiss}
     >
       <div
-        className="flex h-dvh w-full max-w-7xl flex-col bg-black px-safe pt-safe pb-safe sm:h-auto sm:max-h-[86dvh] sm:border sm:border-white sm:p-0"
+        className="relative flex h-dvh w-full max-w-7xl flex-col bg-black px-safe pt-safe pb-safe sm:h-auto sm:max-h-[86dvh] sm:border sm:border-white sm:p-0"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-white p-3 sm:flex-nowrap sm:gap-4 sm:p-5">
@@ -155,6 +159,9 @@ export const TerminalResultsModal = memo(function TerminalResultsModal({ showSea
             </section>
           )}
         </div>
+
+        {/* The console covers the search box, so this only scrolls. Inside the panel: under the toast and the other views. */}
+        <BackToTop scrollRef={scrollRef} className={MODAL_POSITION} />
       </div>
     </div>
   );

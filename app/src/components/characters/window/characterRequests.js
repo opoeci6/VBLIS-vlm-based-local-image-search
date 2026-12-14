@@ -38,6 +38,19 @@ export const addCharacterToPicture = (picture, characterId) => requestJson('POST
   record_id: picture.id, path: picture.path, character_id: characterId, verdict: 1,
 });
 
+// Takes back a "not this character" mark of one picture (`picture`: a result of fetchRefused); the picture may get the
+// character again. Answers like addCharacterToPicture.
+export const undoRefusal = (picture, characterId) => requestJson('POST', '/characters/fix', {
+  record_id: picture.id, path: picture.path, character_id: characterId, verdict: 0,
+});
+
+// A page of the pictures marked as having no one else to name (newest first): { count, pictures }, shaped like fetchMore's.
+export const fetchSettled = (offset, limit) => requestJson('GET', `/characters/more/settled?offset=${offset}&limit=${limit}`);
+
+// A page of the pictures with "not this character" marks (newest first): { count, pictures }, each picture with
+// `refused`: [{ id, en, zh, name, own }].
+export const fetchRefused = (offset, limit) => requestJson('GET', `/characters/refused?offset=${offset}&limit=${limit}`);
+
 // "No one else to name" for these pictures, until they are restored: { count, dismissed }
 export const dismissMore = (paths) => requestJson('POST', '/characters/more/dismiss', { paths });
 

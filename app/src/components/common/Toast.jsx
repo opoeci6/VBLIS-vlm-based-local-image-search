@@ -31,7 +31,7 @@ export const Toast = ({ toast, onClose }) => {
             toast.action.onClick();
             onClose();
           }}
-          className="-my-2 min-h-10 flex-shrink-0 rounded-lg px-3 text-sm font-bold underline-offset-2 hover:underline sm:my-0 sm:min-h-0 sm:py-1"
+          className="-my-2 min-h-10 flex-shrink-0 rounded-lg px-3 text-sm font-bold underline underline-offset-2 sm:my-0 sm:min-h-0 sm:py-1"
         >
           {toast.action.label}
         </button>

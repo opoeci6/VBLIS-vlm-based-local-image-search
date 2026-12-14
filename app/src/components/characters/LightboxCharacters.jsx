@@ -34,8 +34,8 @@ const postJson = async (route, body) => {
 /**
  * The anime characters of the picture in the full-size view, with the owner's buttons to correct them. Renders
  * nothing while finding characters is off, for an item that is not an indexed result, and when there is nothing to
- * see for a viewer or in a photo of a place or a thing (`item.no_character`). `characters` is the list to show; `onChanged(path, list)` is called with the file's
- * new list after every answer, for the path the request was made for (not the one on screen by then).
+ * see for a viewer or in a photo of a place or a thing (`item.no_character`). `characters` is the list to show; `onChanged(path, list, maybe)` is called with the file's
+ * new list (and its suggestions, when the answer had them) after every answer, for the path the request was made for (not the one on screen by then).
  */
 export const LightboxCharacters = ({ item, characters, onChanged, onShowCharacter, setToast, uiTheme }) => {
   const { t, i18n } = useTranslation('media');
@@ -95,7 +95,9 @@ export const LightboxCharacters = ({ item, characters, onChanged, onShowCharacte
           toastError(data);
           return;
         }
-        if (Array.isArray(data?.characters)) onChanged(targetPath, data.characters);
+        if (Array.isArray(data?.characters)) {
+          onChanged(targetPath, data.characters, Array.isArray(data.maybe) ? data.maybe : undefined);
+        }
         if (Array.isArray(data?.maybe)) setMaybeByPath(previous => new Map(previous).set(targetPath, data.maybe));
         const toast = done(data);
         if (toast) setToast(toast);
@@ -138,6 +140,52 @@ export const LightboxCharacters = ({ item, characters, onChanged, onShowCharacte
       [busyKey(path, character.id)],
       () => postJson('/characters/fix', { ...base, character_id: character.id, verdict: 1 }),
       (data) => ownToast(data?.own, name) ?? { message: t('characters.added', { name }), type: 'success' }
+    );
+  };
+
+  // "Not this one" for a suggestion: verdict -1. When that was the last suggestion the picture is settled for the
+  // "May show more characters" page too (dismissed there); Undo brings both back, in the same chain of requests.
+  const reject = (suggestion) => {
+    const name = characterName(suggestion, language);
+    const keys = [busyKey(path, suggestion.id)];
+    const fix = (verdict) => postJson('/characters/fix', { ...base, character_id: suggestion.id, verdict });
+    let settled = false;
+    let dismissFailed = false;
+    const undo = () => submit(
+      path,
+      keys,
+      async () => {
+        if (settled) {
+          const restored = await postJson('/characters/more/restore', { paths: [path] });
+          if (!restored.ok) return restored;
+        }
+        return fix(0);
+      },
+      () => null
+    );
+    submit(
+      path,
+      keys,
+      async () => {
+        const marked = await fix(-1);
+        if (!marked.ok || !Array.isArray(marked.data?.maybe) || marked.data.maybe.length > 0) return marked;
+        // A failure here keeps the -1: it only shows the error.
+        try {
+          const dismissed = await postJson('/characters/more/dismiss', { paths: [path] });
+          settled = dismissed.ok;
+          if (!dismissed.ok) toastError(dismissed.data);
+          dismissFailed = !dismissed.ok;
+        } catch {
+          toastError(null);
+          dismissFailed = true;
+        }
+        return marked;
+      },
+      () => (dismissFailed ? null : {
+        message: t('characters.markedNotThis', { name }),
+        type: 'success',
+        action: { label: t('characters.undo'), onClick: undo },
+      })
     );
   };
 
@@ -260,24 +308,38 @@ export const LightboxCharacters = ({ item, characters, onChanged, onShowCharacte
           {maybe.map((suggestion) => {
             const name = characterName(suggestion, language);
             const other = characterOtherName(suggestion, language);
+            const isBusy = busy.has(busyKey(path, suggestion.id));
+            const dashed = cn(
+              'inline-flex min-h-10 items-center gap-1.5 border border-dashed text-sm sm:min-h-8',
+              modern
+                ? 'border-white/30 bg-transparent text-neutral-300'
+                : 'border-neutral-400 bg-black font-mono text-neutral-300',
+              hoverable
+            );
             return (
-              <button
-                key={suggestion.id}
-                type="button"
-                onClick={() => pick(suggestion)}
-                aria-label={t('characters.maybeAdd', { name })}
-                title={other || undefined}
-                className={cn(
-                  'inline-flex min-h-10 items-center gap-1.5 border border-dashed px-3 text-sm sm:min-h-8',
-                  modern
-                    ? 'rounded-full border-white/30 bg-transparent text-neutral-300'
-                    : 'rounded-none border-neutral-400 bg-black font-mono text-neutral-300',
-                  hoverable
-                )}
-              >
-                <Plus className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
-                <span className="min-w-0 break-words text-left">{name}</span>
-              </button>
+              <span key={suggestion.id} className="inline-flex items-center">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => pick(suggestion)}
+                  aria-label={t('characters.maybeAdd', { name })}
+                  title={other || undefined}
+                  className={cn(dashed, 'border-r-0 pl-3 pr-1', modern ? 'rounded-l-full rounded-r-none' : 'rounded-none')}
+                >
+                  <Plus className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-words text-left">{name}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => reject(suggestion)}
+                  aria-label={t('characters.notThis', { name })}
+                  title={t('characters.notThis', { name })}
+                  className={cn(dashed, 'min-w-10 justify-center border-l-0 px-0 sm:min-w-8', modern ? 'rounded-l-none rounded-r-full' : 'rounded-none')}
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </span>
             );
           })}
         </div>

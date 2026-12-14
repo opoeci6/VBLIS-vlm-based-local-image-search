@@ -883,14 +883,59 @@ class CharacterService:
         if got is None:
             return {"count": 0, "dismissed": 0, "paths": []}
         view = got[0]
-        return {"count": len(view.more), "dismissed": view.settled_count,
+        return {"count": len(view.more), "dismissed": len(view.settled),
                 "paths": [path for _, path, _ in view.more[offset:offset + limit]]}
+
+    def settled_more(self, collection, offset, limit, reuse_stale=False) -> dict:
+        """What GET /characters/more/settled is made from: {"count", "paths"}: how many pictures the user settled (they
+        would be in the list of `more` otherwise) and the paths of one page of them, the newest settle first. The empty
+        form while the feature is not ready."""
+        got = self._view(collection, reuse_stale)
+        if got is None:
+            return {"count": 0, "paths": []}
+        settled = got[0].settled
+        return {"count": len(settled), "paths": [path for _, path in settled[offset:offset + limit]]}
+
+    def refused(self, collection, offset, limit, reuse_stale=False) -> dict:
+        """What GET /characters/refused is made from: {"count", "entries"}: how many files the user marked "not this
+        character" on, and one page of them, the file with the newest mark first: (record id, path, the characters
+        refused for it, the newest mark first, shaped like the "maybe" ones). A video has the record id of its first
+        frame. A character that is not known any more is left out, and a file with no known one is not listed. The
+        empty form while the feature is not ready."""
+        got = self._view(collection, reuse_stale)
+        if got is None:
+            return {"count": 0, "entries": []}
+        bundle = got[1]
+        snapshot = self.store.snapshot()
+        records = self.index.records(collection)
+        found = []   # (newest mark, path, record id, characters)
+        for fkey, per_character in snapshot.fixes.items():
+            marks = sorted(((fix.at, character_id) for character_id, fix in per_character.items() if fix.verdict == -1),
+                           reverse=True)
+            if not marks:
+                continue
+            if fkey.startswith("video:"):
+                video = records.videos.get(fkey[len("video:"):])
+                where = (video.path, video.frames[0].record_id) if video is not None and video.frames else None
+            else:
+                registry_keys = records.copies.get(fkey)
+                picture = records.pictures.get(registry_keys[0]) if registry_keys else None
+                where = (picture[0], picture[2]) if picture is not None else None
+            if where is None:
+                continue
+            characters = [c for c in (self._describe(character_id, snapshot, bundle.catalog) for _, character_id in marks)
+                          if c is not None]
+            if characters:
+                found.append((marks[0][0], where[0], where[1], characters))
+        found.sort(key=lambda item: (-item[0], item[1]))
+        return {"count": len(found), "entries": [(record_id, path, characters)
+                                                 for _, path, record_id, characters in found[offset:offset + limit]]}
 
     def _more_counts(self, collection) -> dict:
         got = self._view(collection)
         if got is None:
             return {"count": 0, "dismissed": 0}
-        return {"count": len(got[0].more), "dismissed": got[0].settled_count}
+        return {"count": len(got[0].more), "dismissed": len(got[0].settled)}
 
     def dismiss_more(self, collection, paths) -> dict:
         """Says that these pictures show no one else to name (a path that is no picture of the collection is skipped);

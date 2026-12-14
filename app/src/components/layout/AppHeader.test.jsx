@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import i18n from '../../i18n';
 import { AppHeader } from './AppHeader';
 import { DESKTOP_SESSION, SessionContext } from '../../session/sessionContext';
 
@@ -140,5 +141,27 @@ describe('AppHeader', () => {
     const chip = screen.getByText('m'.repeat(80));
     expect(chip.className).toContain('truncate');
     expect(chip.closest('button').className).toContain('max-w-full');
+  });
+
+  it('has no dot on the gear by default, and the gear is named Settings', () => {
+    renderHeader();
+    expect(screen.queryByTestId('update-dot')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
+  });
+
+  it('shows a dot on the gear and says so in its name when an update is available', () => {
+    renderHeader({ updateAvailable: true });
+    const gear = screen.getByRole('button', { name: 'Settings, update available' });
+    expect(gear.title).toBe('Settings, update available');
+    const dot = screen.getByTestId('update-dot');
+    expect(gear.contains(dot)).toBe(true);
+    expect(dot.getAttribute('aria-hidden')).toBe('true');
+    expect(dot.className).toContain('model-status-dot');
+  });
+
+  it('names the gear in Chinese with the update note', async () => {
+    await i18n.changeLanguage('zh-CN');
+    renderHeader({ updateAvailable: true });
+    expect(screen.getByRole('button', { name: '设置，有可用更新' })).toBeTruthy();
   });
 });

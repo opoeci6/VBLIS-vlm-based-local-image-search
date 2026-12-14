@@ -5,6 +5,9 @@ import { cn } from './utils/cn';
 import { useTaskQueue } from './hooks/useTaskQueue';
 import { useThemePreferences } from './hooks/useThemePreferences';
 import { useToast } from './hooks/useToast';
+import { hasUpdateAvailable, useAppUpdates } from './hooks/useAppUpdates';
+import { useUpdateToasts } from './hooks/useUpdateToasts';
+import { UpdatesContext } from './hooks/updatesContext';
 import { useBackendStatus } from './hooks/useBackendStatus';
 import { useModelManager } from './hooks/useModelManager';
 import { useMediaSearch } from './hooks/useMediaSearch';
@@ -18,6 +21,8 @@ import { QueueDrawer } from './components/queue/QueueDrawer';
 import { ModelSwitchWarningModal } from './components/modals/ModelSwitchWarningModal';
 import { DragOverlay } from './components/common/DragOverlay';
 import { Toast } from './components/common/Toast';
+import { BackToTop } from './components/common/BackToTop';
+import { UpdatePrompt } from './components/updates/UpdatePrompt';
 import { AppHeader } from './components/layout/AppHeader';
 import { IndexingStatusBar } from './components/status/IndexingStatusBar';
 import { IndexingErrorsAlert } from './components/status/IndexingErrorsAlert';
@@ -61,6 +66,9 @@ function App() {
   const [droppedFolderNames, setDroppedFolderNames] = useState(null);
   const { theme, setTheme, uiTheme, setUiTheme } = useThemePreferences();
   const { toast, setToast } = useToast();
+  // New versions of VBLIS: the one-time question, the dot on the gear, the toasts and Settings -> About and updates
+  const updates = useAppUpdates();
+  useUpdateToasts(updates, setToast);
   const queue = useTaskQueue(API_BASE, setToast);
   const { status, setStatus, showErrorAlert, setShowErrorAlert, isCancellingIndexing, handleCancelIndexing } = useBackendStatus({ setToast });
   // Whether the library is a read-only copy of an index made on another computer (and what is known about it):
@@ -238,10 +246,11 @@ function App() {
   const leaveWindowForResults = useCallback(() => {
     if (viewerFromWindow) setCharactersWindow(null);
   }, [viewerFromWindow]);
-  // The pictures keep the corrected characters; the window's list (counts) is loaded again
-  const handleCharactersChanged = useCallback((path, list) => {
+  // The pictures keep the corrected characters; the window hears of it too (its list counts, and the card of the
+  // picture on the "May show more characters" page, which takes the suggestions that are left)
+  const handleCharactersChanged = useCallback((path, list, maybe) => {
     setResultCharacters(path, list);
-    windowCharactersChanged();
+    windowCharactersChanged(path, list, maybe);
   }, [setResultCharacters, windowCharactersChanged]);
   // From the full-size view: the library with that character only.
   const showCharacter = useCallback((character) => {
@@ -404,6 +413,8 @@ function App() {
     handleRebuildVideoThumbnails
   } = useCacheStats({ isSettingsOpen: showSettings, status, setToast });
   const searchInputRef = useRef(null);
+  // After Back to top: the search box is ready for the next search. The page is already scrolling up, so it must not jump.
+  const focusSearchInput = useCallback(() => searchInputRef.current?.focus({ preventScroll: true }), []);
   const showNoMatches = results.length === 0 && !isSearching && hasSearched && Boolean(models.active_model) && !isSwitchingModel && (query.length > 0 || Boolean(imageSearchContext) || isBrowsing);
 
   const handleOpenFolder = async () => {
@@ -546,7 +557,7 @@ function App() {
       <FolderContentsModal showFolderContents={showFolderContents} browsingFolder={browsingFolder} folderContents={folderContents} isFetchingFolderContents={isFetchingFolderContents} isCleaningGhostRecords={isCleaningGhostRecords} setIsCleaningGhostRecords={setIsCleaningGhostRecords} folderVisibleLimit={folderVisibleLimit} setFolderVisibleLimit={setFolderVisibleLimit} handleCloseFolderContents={handleCloseFolderContents} handleReindexFolder={handleReindexFolder} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} />
 
       {/* Header */}
-      <AppHeader models={models} openSettings={openSettings} queue={queue} uiTheme={uiTheme} handleSearch={handleSearchSubmit} isSearching={isSearching} searchInputRef={searchInputRef} query={query} setQuery={setQuery} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} hasSearchResults={results.length > 0 || hasSearched} onClearSearch={clearSearchBox} onPickImage={handleImageSearch} characters={characters} onPickCharacter={pickCharacter} onExactCharacter={pickExactCharacter} onRemoveCharacter={removeCharacterChip} characterNotice={characterNotice} onSearchAsWords={searchAsWords} theme={theme} setTheme={setTheme} setUiTheme={setUiTheme} />
+      <AppHeader models={models} openSettings={openSettings} queue={queue} uiTheme={uiTheme} handleSearch={handleSearchSubmit} isSearching={isSearching} searchInputRef={searchInputRef} query={query} setQuery={setQuery} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} hasSearchResults={results.length > 0 || hasSearched} onClearSearch={clearSearchBox} onPickImage={handleImageSearch} characters={characters} onPickCharacter={pickCharacter} onExactCharacter={pickExactCharacter} onRemoveCharacter={removeCharacterChip} characterNotice={characterNotice} onSearchAsWords={searchAsWords} theme={theme} setTheme={setTheme} setUiTheme={setUiTheme} updateAvailable={updates.enabled && hasUpdateAvailable(updates.state)} />
 
       {/* A browser on plain HTTP: its password and pictures are readable on the network */}
       <HttpWarningBanner />
@@ -572,6 +583,9 @@ function App() {
 
       {/* Global toast notification system */}
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
+
+      {/* Asks once whether to check for new versions (bottom-left, under every overlay) */}
+      <UpdatePrompt updates={updates} />
 
       {/* Inline / Floating Folder Manager */}
       {models.active_model && (
@@ -619,6 +633,9 @@ function App() {
         <TerminalResultsModal showSearchResults={showSearchResults} results={results} uiTheme={uiTheme} handleCloseSearchResults={handleCloseSearchResults} imageSearchContext={imageSearchContext} query={query} videoGroups={videoGroups} visibleVideoGroups={visibleVideoGroups} onShowMoreVideos={showMoreVideos} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelTerminalRef={sentinelTerminalRef} scrollRef={consoleScrollRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} filterChips={filterChips} characters={characters} onRemoveCharacter={removeCharacterChip} characterNotice={characterNotice} onSearchAsWords={searchAsWords} onClearFilters={clearFilters} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
       </main>
 
+      {/* Back to the search box from far down in the results (the Terminal theme's console has its own button) */}
+      {uiTheme !== 'terminal' && (results.length > 0 || isBrowsing) && <BackToTop scrollRef={pageRef} onDone={focusSearchInput} />}
+
       {/* Background Task Queue Drawer (owner only: a viewer has no queue) */}
       {isOwner && (
         <QueueDrawer
@@ -661,7 +678,9 @@ function App() {
   // anime characters is ready (useCharactersReady)
   return (
     <ReplicaContext.Provider value={replicaInfo}>
-      <CharactersReadyContext.Provider value={charactersReady}>{content}</CharactersReadyContext.Provider>
+      <CharactersReadyContext.Provider value={charactersReady}>
+        <UpdatesContext.Provider value={updates}>{content}</UpdatesContext.Provider>
+      </CharactersReadyContext.Provider>
     </ReplicaContext.Provider>
   );
 }

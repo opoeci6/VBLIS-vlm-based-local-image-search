@@ -124,6 +124,7 @@ export function createRuntimeManager(options) {
   let dialogOpen = false;
   let lastAction = null;
   let shuttingDown = false;
+  let shutdownCount = 0; // how often shutdown() ran: resumeAfterStop() gives up when it runs again meanwhile
   let cleanupTimer = null;
   let emitTimer = null;
   let lastEmit = 0;
@@ -839,11 +840,43 @@ export function createRuntimeManager(options) {
     // For quitting: stop what runs, no waiting
     shutdown() {
       shuttingDown = true;
+      shutdownCount += 1;
       clearTimeout(cleanupTimer);
       clearTimeout(emitTimer);
       job?.abort.abort();
       backend.killNow();
     },
+
+    // For the updater: shutdown(), then wait until the backend process has really exited (also when
+    // shutdown() or an earlier call already killed it) and its port is free. Safe to call twice.
+    async stopAndWait() {
+      api.shutdown();
+      await backend.stop();
+      s.backendRunning = false;
+      await waitPortFree();
+    },
+
+    // For the updater, when the installer could not be started after stopAndWait(): undoes the shutdown and
+    // starts the backend of the active variant again (the same start as after an install or a restart).
+    // Does nothing when the manager was not shut down, has no variant to start, or shuts down again meanwhile
+    // (the app is quitting after all).
+    async resumeAfterStop() {
+      if (!shuttingDown) return getState();
+      const count = shutdownCount;
+      await Promise.resolve(job?.promise); // the aborted job has ended before the state is touched
+      if (shutdownCount !== count) return getState();
+      const current = manifest && runtimeDir ? await readCurrent(runtimeDir).catch(() => null) : null;
+      if (shutdownCount !== count) return getState();
+      const variant = [s.variant, current?.variant].find((name) => hasVariant(manifest, name)) ?? null;
+      shuttingDown = false;
+      if (!variant || backend.isRunning()) return getState();
+      startBackend(variant);
+      scheduleCleanup();
+      return getState();
+    },
+
+    // For the updater: what it needs to know about the engine in use
+    updateInfo: () => ({ variant: s.variant, installedKeys: new Set(s.installedKeys), busy: busy() }),
 
     isBackendRunning: () => backend.isRunning(),
     openLogFolderPath: () => (dataDir ? logsDir(dataDir) : null),

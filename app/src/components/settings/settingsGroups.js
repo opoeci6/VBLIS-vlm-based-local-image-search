@@ -1,4 +1,4 @@
-import { CircleUser, Cpu, Images, Palette, Search, Server, Share2 } from 'lucide-react';
+import { CircleUser, Cpu, Images, Info, Palette, Search, Server, Share2 } from 'lucide-react';
 
 // The groups (pages) of the Settings window: who sees each, its icon, its title and its one-line description.
 // `title` and `description` take the translate function and the session ({ isOwner, mode }) so that every key
@@ -58,6 +58,14 @@ export const SETTINGS_GROUPS = [
     isVisible: ({ mode }) => mode === 'network',
     title: (t) => t('settings:settingsModal.groups.account.title'),
     description: (t) => t('settings:settingsModal.groups.account.description'),
+  },
+  {
+    // Version and updates: the Windows app, and the owner of a server (a viewer cannot update it)
+    id: 'about',
+    Icon: Info,
+    isVisible: ({ isOwner, mode }) => mode === 'desktop' || (mode === 'network' && Boolean(isOwner)),
+    title: (t) => t('settings:settingsModal.groups.about.title'),
+    description: (t) => t('settings:settingsModal.groups.about.description'),
   },
 ];
 

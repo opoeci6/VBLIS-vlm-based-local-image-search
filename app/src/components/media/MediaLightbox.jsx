@@ -72,10 +72,10 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
     isOpenRef.current = isOpen;
     if (!isOpen) setCorrectedCharacters(previous => (previous.size === 0 ? previous : new Map()));
   }, [isOpen]);
-  const handleCharactersChanged = useCallback((path, characters) => {
+  const handleCharactersChanged = useCallback((path, characters, maybe) => {
     // The results get the new list in every case, also when the view was closed while the answer was on its way:
-    // opening the picture again must not show the old one.
-    onCharactersChanged?.(path, characters);
+    // opening the picture again must not show the old one. `maybe` is the answer's new suggestions, if it had any.
+    onCharactersChanged?.(path, characters, maybe);
     if (!isOpenRef.current) return;
     setCorrectedCharacters(previous => new Map(previous).set(path, characters));
   }, [onCharactersChanged]);

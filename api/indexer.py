@@ -2418,6 +2418,42 @@ class Indexer:
         out["pictures"] = self._results_of_entries(collection, entries)
         return out
 
+    def character_settled(self, offset=0, limit=60):
+        """One page of the pictures the user settled as showing no one else to name (CharacterService.settled_more), the
+        newest settle first, in the shape of search results like character_more; a picture whose record or file is gone
+        is left out. {"count", "pictures"}; with the feature off or not ready: 0 and none."""
+        collection = self._search_collection() if self.characters.ready else None   # none made while it is off
+        page = self.characters.settled_more(collection, offset, limit, reuse_stale=self._characters_stale())
+        out = {"count": page["count"], "pictures": []}
+        if not page["paths"]:
+            return out
+        pictures = self.characters.index.records(collection).pictures
+        entries = []
+        for path in page["paths"]:
+            picture = pictures.get(MediaRegistry.key_for(path))
+            if picture is not None:
+                entries.append((picture[2], picture[0]))
+        out["pictures"] = self._results_of_entries(collection, entries)
+        return out
+
+    def character_refused(self, offset=0, limit=60):
+        """One page of the files the user marked "not this character" on (CharacterService.refused), the newest mark
+        first, in the shape of search results like character_more; each carries `refused`: the characters refused for it
+        ({"id", "en", "zh", "name", "own"}, the newest first). The `id` and `path` of a result are what POST
+        /characters/fix takes to take a mark back (verdict 0). A file that is gone is left out of its page.
+        {"count", "pictures"}; with the feature off or not ready: 0 and none."""
+        collection = self._search_collection() if self.characters.ready else None   # none made while it is off
+        page = self.characters.refused(collection, offset, limit, reuse_stale=self._characters_stale())
+        out = {"count": page["count"], "pictures": []}
+        if not page["entries"]:
+            return out
+        refused_of = {record_id: characters for record_id, _, characters in page["entries"]}
+        pictures = self._results_of_entries(collection, [(record_id, path) for record_id, path, _ in page["entries"]])
+        for picture in pictures:
+            picture["refused"] = refused_of.get(picture["id"], [])
+        out["pictures"] = pictures
+        return out
+
     def _results_of_entries(self, collection, entries):
         """Search-shaped results (score None, score_kind "none") for [(record id, path)], in that order; a file that is
         gone or a record that vanished is left out. One read of the records, not one per file."""
