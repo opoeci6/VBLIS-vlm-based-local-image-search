@@ -18,6 +18,7 @@ import character_people_rows
 from character_head import FEATURE_DIM
 
 PEOPLE_CUTOFF = 0.7   # a row says "at least this many people" at or above this score
+PEOPLE_CAP = character_people_rows.MINS[-1]   # the highest row: an estimate of this many means "this many or more"
 
 
 class PeopleCount:
