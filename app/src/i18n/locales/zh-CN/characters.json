@@ -150,7 +150,19 @@
     "added": "已添加 {{name}}",
     "dismissedOne": "已标记为没有其他角色",
     "dismissed_other": "已标记 {{formatted}} 张图片没有其他角色",
-    "showAgain": "重新显示"
+    "showAgain": "重新显示",
+    "seeMarked": "查看已标记的图片",
+    "noSuggestions": "没有更多建议"
+  },
+  "marked": {
+    "title": "已标记的图片",
+    "hint": "你标记为没有其他角色的图片，以及你说过图片中没有的角色。撤销标记即可恢复。",
+    "back": "返回“可能有其他角色”",
+    "settled": "没有其他角色",
+    "settledEmpty": "没有标记为没有其他角色的图片。",
+    "refused": "不是这个角色",
+    "refusedEmpty": "没有标记为“不是这个角色”的图片。",
+    "undoNot": "撤销：不是 {{name}}"
   },
   "button": {
     "choose": "选择角色",

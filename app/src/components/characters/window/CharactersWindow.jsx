@@ -23,6 +23,7 @@ import { CharacterPicturesPage } from './CharacterPicturesPage';
 import { SectionMenu, SectionTabs } from './SectionNav';
 import { SelectionFooter } from './SelectionFooter';
 import { HiddenPage } from './HiddenPage';
+import { MarkedPage } from './MarkedPage';
 import { MoreSection } from './MoreSection';
 import { UnknownGroupPage } from './UnknownGroupPage';
 import { Busy, Failed, UnknownSection } from './UnknownSection';
@@ -52,7 +53,8 @@ const readPrefs = () => {
  *  - `onOpenPicture(pictures, index, options)`: show a picture of a character full size over the window, stepping
  *    through `pictures`. `options`: `canSetCover`, `isCover(picture)`, `onSetCover(picture)` (answers true when the
  *    cover was set; a refusal is a toast already), `onClosed(lastPicture)` when the view is closed, and
- *    `onCharactersChanged()` when the user corrected the characters of a picture in it.
+ *    `onCharactersChanged(path, characters, maybe)` when the user corrected the characters of a picture in it
+ *    (`maybe`: the suggestions of the picture afterwards, or undefined).
  */
 export function CharactersWindow({ isOpen, ...props }) {
   return isOpen ? <WindowContent {...props} /> : null;
@@ -80,6 +82,8 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
   const [picturesVersion, setPicturesVersion] = useState(0);
   // The page of the pictures the user hid (in Unrecognized)
   const [hiddenOpen, setHiddenOpen] = useState(false);
+  // The page of the pictures marked in "May show more characters" (no one else, not this character)
+  const [markedOpen, setMarkedOpen] = useState(false);
   const scrollRef = useRef(null);
 
   useEscapeKey(true, onClose);
@@ -118,6 +122,7 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
   const more = useMorePictures(canEdit && activeSection === SECTION_MORE, picturesVersion);
   const openGroup = showingGroups && groupId ? unknown.groups.find((group) => group.id === groupId) : null;
   const showingHidden = showingGroups && hiddenOpen;
+  const showingMarked = showingMore && markedOpen;
 
   const shown = useMemo(() => sortCharacters(
     filterCharacters(list.characters, { section: activeSection, needle, keys: model.keys }),
@@ -159,6 +164,7 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
     setPicturesId(null);
     setGroupId(null);
     setHiddenOpen(false);
+    setMarkedOpen(false);
   };
   const search = (text) => {
     setFind(text);
@@ -192,9 +198,31 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
         if (!result.ok) setToast?.({ message: result.text, type: 'error' });
         return result.ok;
       },
-      onCharactersChanged: charactersChanged,
+      // The page that opens it may take the change in itself (the More page changes its card, the list is not loaded again)
+      onCharactersChanged: options.onCharactersChanged ?? charactersChanged,
     });
   }, [onOpenPicture, charactersChanged, setToast]);
+  // A correction made in the full-size view opened from "May show more characters": the card changes in place, with
+  // the suggestions the view answered (or the old ones less the characters the picture has now), and only the counts of
+  // the list load again: the page does not load again, so the card does not disappear.
+  const morePatch = more.patch;
+  const moreReload = more.reload;
+  const moreChanged = useCallback((path, characters, maybe) => {
+    reloadList();
+    if (!Array.isArray(characters)) {
+      moreReload();
+      return;
+    }
+    morePatch(path, (current) => ({
+      characters,
+      maybe: Array.isArray(maybe)
+        ? maybe
+        : (Array.isArray(current.maybe) ? current.maybe : []).filter((entry) => !characters.some((character) => character.id === entry.id)),
+    }));
+  }, [reloadList, morePatch, moreReload]);
+  const openMorePicture = useCallback((pictures, index, options) => {
+    openPicture(pictures, index, { ...options, onCharactersChanged: moreChanged });
+  }, [openPicture, moreChanged]);
   const pictureViewed = useCallback((picture) => setViewed({ id: picturesId, picture }), [picturesId]);
   const reloadUnknown = unknown.reload;
   const groupDone = useCallback(() => {
@@ -210,6 +238,12 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
 
   const openHidden = useCallback(() => setHiddenOpen(true), []);
   const closeHidden = useCallback(() => setHiddenOpen(false), []);
+  const openMarked = useCallback(() => setMarkedOpen(true), []);
+  // Pictures that were marked "no one else" may be back: the More page loads again
+  const closeMarked = useCallback(() => {
+    setMarkedOpen(false);
+    moreReload();
+  }, [moreReload]);
 
   // ---- what the right part shows
   const ownCount = list.characters.reduce((total, character) => total + (character.own ? 1 : 0), 0);
@@ -225,7 +259,7 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
   if (showingGroups) {
     body = <UnknownSection unknown={unknown} onOpen={setGroupId} onShowHidden={openHidden} />;
   } else if (showingMore) {
-    body = <MoreSection more={more} onOpenPicture={openPicture} onChanged={charactersChanged} setToast={setToast} />;
+    body = <MoreSection more={more} onOpenPicture={openMorePicture} onChanged={reloadList} onShowMarked={openMarked} setToast={setToast} />;
   } else if (!list.loaded) {
     body = list.status === 'failed'
       ? <Failed onRetry={list.reload}>{t('list.failed')}</Failed>
@@ -300,6 +334,8 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {showingHidden ? (
             <HiddenPage onBack={closeHidden} onChanged={reloadUnknown} setToast={setToast} />
+          ) : showingMarked ? (
+            <MarkedPage onBack={closeMarked} onChanged={reloadList} onOpenPicture={openPicture} setToast={setToast} />
           ) : openGroup ? (
             <UnknownGroupPage
               key={openGroup.id}
@@ -351,7 +387,7 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
             </>
           )}
 
-          {selected.length > 0 && !openGroup && !showingHidden && (
+          {selected.length > 0 && !openGroup && !showingHidden && !showingMarked && (
             <SelectionFooter
               selected={selected}
               onRemove={(entry) => handleToggle(charactersById.get(entry.id) ?? entry)}

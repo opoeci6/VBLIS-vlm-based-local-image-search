@@ -25,6 +25,7 @@ import numpy as np
 
 import character_people
 import character_photos
+from character_people import PEOPLE_CAP
 from character_head import (
     LISTED_CUTOFF, LISTED_SINGLE_FRAME_CUTOFF, OWN_CUTOFF, OWN_MIN_EXAMPLES, OWN_SINGLE_FRAME_CUTOFF, score_own,
     train_own, video_has,
@@ -145,7 +146,9 @@ class CharacterView(NamedTuple):
     # (feature key, path of the first copy, best suggestion's score or -1.0) of every such picture that is not settled:
     # the ones with suggestions first, best score first, then the others by path
     more: tuple = ()
-    settled_count: int = 0                # how many such pictures the user settled (they are not in `more`)
+    # (feature key, path of the first copy) of every such picture the user settled (they are not in `more`), the newest
+    # settle first
+    settled: tuple = ()
 
 
 EMPTY_VIEW = CharacterView(_EMPTY, _EMPTY, _EMPTY, _EMPTY, _EMPTY, _EMPTY, frozenset(), ())
@@ -578,7 +581,7 @@ class CharacterIndex:
             found.sort(key=lambda t: (-t[0], t[1]))
             characters_of[registry_key] = tuple((cid, source) for _, cid, source in found)
         scenes, unknown = self._kinds_of_pictures(records, present, characters_of)
-        maybe, more, settled_count = self._pictures_with_more(records, snapshot, present, characters_of)
+        maybe, more, settled = self._pictures_with_more(records, snapshot, present, characters_of)
         return CharacterView(
             MappingProxyType(files_of),
             MappingProxyType(characters_of),
@@ -591,16 +594,17 @@ class CharacterIndex:
             MappingProxyType(ordered),
             MappingProxyType(maybe),
             more,
-            settled_count,
+            settled,
         )
 
     def _pictures_with_more(self, records, snapshot, present, characters_of) -> tuple:
-        """(maybe, more, settled_count) of a CharacterView. A picture is flagged when it has a name and the people
-        estimate of its description is higher than its number of names (listed and own, after the user's fixes). A
-        flagged picture the user settled is only counted. For every other one the stored candidates give up to
-        MAX_MAYBE suggestions: not a name it has already, not one the user marked "not this" for it. Videos and empty
-        scenes are never flagged."""
-        maybe, flagged, settled_count = {}, [], 0
+        """(maybe, more, settled) of a CharacterView. A picture is flagged when it has a name and the people estimate
+        of its description is higher than its number of names (listed and own, after the user's fixes). The highest
+        estimate (PEOPLE_CAP) means "that many or more": a picture with that many names or more is flagged too, but only
+        when it has a suggestion. A flagged picture the user settled goes to `settled` (newest first) instead. For
+        every other one the stored candidates give up to MAX_MAYBE suggestions: not a name it has already, not one the
+        user marked "not this" for it. Videos and empty scenes are never flagged."""
+        maybe, flagged, settled = {}, [], []
         ids = self.head.ids
         empty_scene = character_photos.EMPTY_SCENE
         for fkey, registry_keys in records.copies.items():
@@ -608,10 +612,10 @@ class CharacterIndex:
             if entry is None or entry[3] < 2 or entry[2] & empty_scene:
                 continue    # (a picture needs 2 people at least to have more than the one name it needs)
             names = [character_id for character_id, _ in characters_of.get(registry_keys[0], ())]
-            if not names or entry[3] <= len(names):
+            if not names:
                 continue
-            if fkey in snapshot.settled:
-                settled_count += 1
+            over = entry[3] > len(names)
+            if not over and not (entry[3] >= PEOPLE_CAP and len(names) >= PEOPLE_CAP):
                 continue
             refused = {cid for cid, fix in snapshot.fixes.get(fkey, _EMPTY).items() if fix.verdict == -1}
             taken = set(names) | refused
@@ -621,6 +625,11 @@ class CharacterIndex:
                     suggestions.append((ids[column], score))
                     if len(suggestions) == MAX_MAYBE:
                         break
+            if not over and not suggestions:
+                continue    # (at the cap the estimate says "or more": without a name to suggest there is nothing to see)
+            if fkey in snapshot.settled:
+                settled.append((-snapshot.settled_at.get(fkey, 0.0), records.pictures[registry_keys[0]][0], fkey))
+                continue
             if suggestions:
                 listed = tuple(character_id for character_id, _ in suggestions)
                 for registry_key in registry_keys:
@@ -628,7 +637,9 @@ class CharacterIndex:
             flagged.append((suggestions[0][1] if suggestions else -1.0, records.pictures[registry_keys[0]][0], fkey))
         # With suggestions first (the surest first), then the rest by path
         flagged.sort(key=lambda item: (item[0] < 0, -item[0], item[1]))
-        return maybe, tuple((fkey, path, best) for best, path, fkey in flagged), settled_count
+        settled.sort()    # the newest settle first, then by path
+        return (maybe, tuple((fkey, path, best) for best, path, fkey in flagged),
+                tuple((fkey, path) for _, path, fkey in settled))
 
     def _kinds_of_pictures(self, records, present, characters_of) -> tuple:
         """(scenes, unknown) of a CharacterView: the pictures that are empty scenes and show no character, and the

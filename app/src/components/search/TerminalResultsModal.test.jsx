@@ -154,6 +154,29 @@ describe('TerminalResultsModal', () => {
     render(<TerminalResultsModal {...makeProps()} />);
     expect(screen.queryByText(/LOAD MORE/)).toBeNull();
   });
+
+  it('shows Back to top for its own scroll area once scrolled down, and scrolls it up', () => {
+    const scrollRef = { current: null };
+    render(<TerminalResultsModal {...makeProps({ scrollRef })} />);
+    const scroller = scrollRef.current;
+    expect(scroller).toBeTruthy();
+    scroller.scrollTo = vi.fn();
+    expect(screen.queryByRole('button', { name: 'Back to top' })).toBeNull();
+
+    act(() => {
+      scroller.scrollTop = 800;
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+    const button = screen.getByRole('button', { name: 'Back to top' });
+    // Inside the console's panel, not fixed to the window
+    expect(button.className).toContain('absolute');
+    expect(button.className).not.toContain('fixed');
+    expect(button.closest('.relative')).toBeTruthy();
+
+    fireEvent.click(button);
+    expect(scroller.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+  });
+
   describe('filter chips', () => {
     const makeChips = (labels) => labels.map(label => ({ key: label, label, onRemove: vi.fn() }));
 

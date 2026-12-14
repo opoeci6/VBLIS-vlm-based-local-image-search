@@ -140,11 +140,8 @@ describe('May show more characters: the page', () => {
 describe('May show more characters: adding a character', () => {
   const AFTER = { characters: [named(MIDORI), MOMOI], own: null, maybe: [AMIYA] };
 
-  it('sends the picture and the character, updates the card at once, tells it and loads the list again', async () => {
-    backend.on('POST /characters/fix', () => {
-      backend.more = makeMore([{ ...FIRST(), characters: AFTER.characters, maybe: AFTER.maybe }, SECOND(), THIRD()], { dismissed: 2 });
-      return respond(AFTER);
-    });
+  it('sends the picture and the character, updates the card in place, tells it and loads the list but not the page again', async () => {
+    backend.on('POST /characters/fix', () => respond(AFTER));
     const { setToast } = await openMore();
     const lists = count('GET', '/characters/list');
     const loads = moreCalls();
@@ -160,28 +157,38 @@ describe('May show more characters: adding a character', () => {
     expect(card(0).getByRole('button', { name: 'Amiya' })).toBeTruthy();
     expect(setToast).toHaveBeenCalledWith({ message: 'Momoi added', type: 'success' });
     await waitFor(() => expect(count('GET', '/characters/list')).toBe(lists + 1));
-    await waitFor(() => expect(moreCalls()).toBe(loads + 1));
+    // The page is not loaded again: the card stays where it is, and the count of the tab is the same
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(moreCalls()).toBe(loads);
     expect(cardsOnScreen()).toHaveLength(3);
+    expect(namesOf(0)).toBe('Midori, Momoi');
+    expect(inDialog().getByRole('tab', { name: `${TAB} 3` })).toBeTruthy();
   });
 
-  it('takes away the suggestions when the reply has none, and a picture that has enough names leaves on the refresh', async () => {
-    backend.on('POST /characters/fix', () => {
-      backend.more = makeMore([SECOND(), THIRD()], { dismissed: 2 });
-      return respond({ characters: [named(MIDORI), MOMOI], own: null, maybe: [] });
-    });
+  it('keeps the card with a short line and its No one else button when no suggestion is left', async () => {
+    backend.on('POST /characters/fix', () => respond({ characters: [named(MIDORI), MOMOI], own: null, maybe: [] }));
     await openMore();
     fireEvent.click(card(0).getByRole('button', { name: 'Momoi' }));
-    await waitFor(() => expect(cardsOnScreen()).toHaveLength(2));
-    expect(namesOf(0)).toBe('Midori');
-    expect(inDialog().getByRole('tab', { name: `${TAB} 2` })).toBeTruthy();
+    await waitFor(() => expect(namesOf(0)).toBe('Midori, Momoi'));
+    expect(cardsOnScreen()).toHaveLength(3);
+    expect(card(0).queryByText('Maybe also:')).toBeNull();
+    expect(card(0).getByText('No more suggestions')).toBeTruthy();
+    expect(card(0).getByRole('button', { name: 'No one else to name in this picture' }).disabled).toBe(false);
+    expect(moreCalls()).toBe(1);
+  });
+
+  it('keeps the old suggestions less the added character when the reply has none', async () => {
+    backend.on('POST /characters/fix', () => respond({ characters: [named(MIDORI), MOMOI] }));
+    await openMore();
+    fireEvent.click(card(0).getByRole('button', { name: 'Momoi' }));
+    await waitFor(() => expect(namesOf(0)).toBe('Midori, Momoi'));
+    expect(card(0).queryByRole('button', { name: 'Momoi' })).toBeNull();
+    expect(card(0).getByRole('button', { name: 'Amiya' })).toBeTruthy();
   });
 
   it('turns the buttons of that card off while the request runs, and no other', async () => {
     const answer = deferred();
-    backend.on('POST /characters/fix', () => {
-      backend.more = makeMore([{ ...FIRST(), characters: [named(MIDORI), AMIYA], maybe: [MOMOI] }, SECOND(), THIRD()], { dismissed: 2 });
-      return answer.promise;
-    });
+    backend.on('POST /characters/fix', () => answer.promise);
     await openMore();
     fireEvent.click(card(0).getByRole('button', { name: 'Amiya' }));
     await waitFor(() => expect(card(0).getByRole('button', { name: 'Amiya' }).disabled).toBe(true));
@@ -274,7 +281,7 @@ describe('May show more characters: no one else', () => {
     expect(inDialog().getByRole('tab', { name: `${TAB} 4` })).toBeTruthy();
   });
 
-  it('says one picture in the singular, and keeps the footer when nothing is left to check', async () => {
+  it('says one picture in the singular, and keeps the row of the marks when nothing is left to check', async () => {
     backend.more = makeMore([], { dismissed: 1 });
     renderWindow({ startSection: 'more' });
     expect(await inDialog().findByText('1 picture marked as having no one else')).toBeTruthy();
@@ -294,6 +301,11 @@ describe('May show more characters: no one else', () => {
 
 describe('May show more characters: paging and refreshing', () => {
   const MANY = Array.from({ length: 130 }, (_, index) => makeMorePicture(`/m/p${String(index).padStart(3, '0')}.jpg`));
+  // Closing the page of the marked pictures loads this page again
+  const reloadThroughMarked = async () => {
+    fireEvent.click(inDialog().getByRole('button', { name: 'See marked pictures' }));
+    fireEvent.click(await inDialog().findByRole('button', { name: 'Back to May show more characters' }));
+  };
 
   beforeEach(() => {
     backend.more = makeMore(MANY);
@@ -326,17 +338,15 @@ describe('May show more characters: paging and refreshing', () => {
     await waitFor(() => expect(cardsOnScreen()).toHaveLength(120));
   });
 
-  it('asks again for as many pictures as are shown after a correction, and keeps the grid meanwhile', async () => {
-    const { onOpenPicture } = await openMore();
+  it('asks again for as many pictures as are shown when the page is loaded again, and keeps the grid meanwhile', async () => {
+    await openMore();
     fireEvent.click(inDialog().getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(cardsOnScreen()).toHaveLength(120));
 
     const first = deferred();
     backend.on(`GET ${MORE(0)}`, () => first.promise);
     const fresh = MANY.slice(1);
-    onOpenPicture.mockClear();
-    fireEvent.click(inDialog().getByRole('button', { name: 'Open picture 1' }));
-    onOpenPicture.mock.calls[0][2].onCharactersChanged();
+    await reloadThroughMarked();
 
     await waitFor(() => expect(backend.of('GET', MORE(0))).toHaveLength(2));
     expect(cardsOnScreen()).toHaveLength(120);
@@ -349,15 +359,14 @@ describe('May show more characters: paging and refreshing', () => {
   });
 
   it('drops the answer of a page that was asked for before the grid was replaced', async () => {
-    const { onOpenPicture } = await openMore();
+    await openMore();
     const late = deferred();
     backend.on(`GET ${MORE(60)}`, () => late.promise);
     fireEvent.click(inDialog().getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(count('GET', MORE(60))).toBe(1));
     backend.on(`GET ${MORE(60)}`, () => respond({ ...backend.more, pictures: MANY.slice(60, 120) }));
     backend.more = makeMore(MANY.slice(0, 10));
-    fireEvent.click(inDialog().getByRole('button', { name: 'Open picture 1' }));
-    onOpenPicture.mock.calls[0][2].onCharactersChanged();
+    await reloadThroughMarked();
     await waitFor(() => expect(cardsOnScreen()).toHaveLength(10));
     late.resolve(respond({ count: 130, dismissed: 0, pictures: MANY.slice(60, 120) }));
     await new Promise((resolve) => { setTimeout(resolve, 20); });
@@ -366,7 +375,13 @@ describe('May show more characters: paging and refreshing', () => {
 });
 
 describe('May show more characters: the full-size view', () => {
-  it('opens a picture over the window with the pictures loaded, and a correction in it loads everything again', async () => {
+  const openFirst = async () => {
+    const view = await openMore();
+    fireEvent.click(inDialog().getByRole('button', { name: 'Open picture 1' }));
+    return { ...view, options: view.onOpenPicture.mock.calls[0][2] };
+  };
+
+  it('opens a picture over the window with the pictures loaded', async () => {
     const { onOpenPicture } = await openMore();
     fireEvent.click(inDialog().getByRole('button', { name: 'Open picture 2' }));
     expect(onOpenPicture).toHaveBeenCalledTimes(1);
@@ -374,12 +389,94 @@ describe('May show more characters: the full-size view', () => {
     expect(pictures.map((picture) => picture.path)).toEqual(['/m/a.jpg', '/m/b.jpg', '/m/c.jpg']);
     expect(index).toBe(1);
     expect(options.canSetCover).toBe(false);
+  });
 
+  it('changes the card in place after a correction in it, with the suggestions it answers, and loads the list only', async () => {
+    const { options } = await openFirst();
     const lists = count('GET', '/characters/list');
     const loads = moreCalls();
-    options.onCharactersChanged();
+    options.onCharactersChanged('/m/a.jpg', [named(MIDORI), MOMOI], [AMIYA]);
+    await waitFor(() => expect(namesOf(0)).toBe('Midori, Momoi'));
+    expect(card(0).queryByRole('button', { name: 'Momoi' })).toBeNull();
+    expect(card(0).getByRole('button', { name: 'Amiya' })).toBeTruthy();
     await waitFor(() => expect(count('GET', '/characters/list')).toBe(lists + 1));
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(moreCalls()).toBe(loads);
+    expect(cardsOnScreen()).toHaveLength(3);
+    expect(namesOf(1)).toBe('Midori');
+  });
+
+  it('shows the line for no suggestions when the picture has none left, and keeps the card', async () => {
+    const { options } = await openFirst();
+    options.onCharactersChanged('/m/a.jpg', [named(MIDORI), MOMOI, AMIYA], []);
+    await waitFor(() => expect(card(0).getByText('No more suggestions')).toBeTruthy());
+    expect(cardsOnScreen()).toHaveLength(3);
+    expect(card(0).getByRole('button', { name: 'No one else to name in this picture' })).toBeTruthy();
+  });
+
+  it('keeps the old suggestions the picture does not have yet when the view answers none', async () => {
+    const { options } = await openFirst();
+    options.onCharactersChanged('/m/a.jpg', [named(MIDORI), MOMOI]);
+    await waitFor(() => expect(namesOf(0)).toBe('Midori, Momoi'));
+    expect(card(0).queryByRole('button', { name: 'Momoi' })).toBeNull();
+    expect(card(0).getByRole('button', { name: 'Amiya' })).toBeTruthy();
+  });
+
+  it('loads the page again when the view tells no characters', async () => {
+    const { options } = await openFirst();
+    const loads = moreCalls();
+    options.onCharactersChanged();
     await waitFor(() => expect(moreCalls()).toBe(loads + 1));
+  });
+});
+
+describe('May show more characters: the cards in a row', () => {
+  it('fill the height of the row, with the suggestions taking what is free and the button at the bottom', async () => {
+    await openMore();
+    // One suggestion, two, and none: the same classes, so that the buttons of a row are level (jsdom has no layout)
+    for (const index of [0, 1, 2]) {
+      const root = cardsOnScreen()[index];
+      expect(root.className.split(/\s+/)).toContain('h-full');
+      expect(within(root).getByTestId('more-suggestions').className.split(/\s+/)).toContain('flex-1');
+      expect(within(root).getByRole('button', { name: 'No one else to name in this picture' }).className.split(/\s+/)).toContain('mt-auto');
+    }
+  });
+});
+
+describe('May show more characters: the row of the marks', () => {
+  it('sits at the top, above the intro and the cards, so it is found without scrolling', async () => {
+    backend.more = makeMore([SECOND()], { dismissed: 2 });
+    renderWindow({ startSection: 'more' });
+    const marks = await inDialog().findByTestId('more-marks');
+    const intro = inDialog().getByText(/^These pictures seem to show more people/);
+    const firstCard = inDialog().getAllByTestId('more-card')[0];
+    expect(marks.compareDocumentPosition(intro) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(marks.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(marks).getByText('2 pictures marked as having no one else')).toBeTruthy();
+    expect(within(marks).getByRole('button', { name: 'See marked pictures' })).toBeTruthy();
+    expect(within(marks).getByRole('button', { name: 'Show them again' })).toBeTruthy();
+  });
+
+  it('always has the button for the marked pictures, with the count and Show them again only when there are some', async () => {
+    backend.more = makeMore([SECOND()], { dismissed: 0 });
+    renderWindow({ startSection: 'more' });
+    expect(await inDialog().findByRole('button', { name: 'See marked pictures' })).toBeTruthy();
+    expect(inDialog().queryByText(/marked as having no one else/)).toBeNull();
+    expect(inDialog().queryByRole('button', { name: 'Show them again' })).toBeNull();
+    cleanup();
+
+    backend.more = makeMore([SECOND()], { dismissed: 2 });
+    renderWindow({ startSection: 'more' });
+    expect(await inDialog().findByRole('button', { name: 'See marked pictures' })).toBeTruthy();
+    expect(inDialog().getByText('2 pictures marked as having no one else')).toBeTruthy();
+    expect(inDialog().getByRole('button', { name: 'Show them again' })).toBeTruthy();
+  });
+
+  it('is there when there is nothing to check', async () => {
+    backend.more = makeMore([], { dismissed: 0 });
+    renderWindow({ startSection: 'more' });
+    expect(await inDialog().findByText(/^Nothing to check right now\./)).toBeTruthy();
+    expect(inDialog().getByRole('button', { name: 'See marked pictures' })).toBeTruthy();
   });
 });
 
@@ -396,14 +493,13 @@ describe('May show more characters: in Chinese', () => {
     expect(card(0).getByRole('button', { name: '这张图片中没有其他可命名的角色' }).textContent).toBe('没有其他角色');
     expect(inDialog().getByText('已标记 2 张图片没有其他角色')).toBeTruthy();
     expect(inDialog().getByRole('button', { name: '重新显示' })).toBeTruthy();
+    expect(inDialog().getByRole('button', { name: '查看已标记的图片' })).toBeTruthy();
 
-    backend.on('POST /characters/fix', () => {
-      backend.more = makeMore([{ ...FIRST(), characters: [named(MIDORI), MOMOI], maybe: [] }, SECOND(), THIRD()], { dismissed: 2 });
-      return respond({ characters: [named(MIDORI), MOMOI], own: null, maybe: [] });
-    });
+    backend.on('POST /characters/fix', () => respond({ characters: [named(MIDORI), MOMOI], own: null, maybe: [] }));
     fireEvent.click(card(0).getByRole('button', { name: '才羽桃井' }));
     await waitFor(() => expect(setToast).toHaveBeenCalledWith({ message: '已添加 才羽桃井', type: 'success' }));
     expect(namesOf(0)).toBe('才羽绿, 才羽桃井');
+    expect(card(0).getByText('没有更多建议')).toBeTruthy();
   });
 
   it('says there is nothing to check in Chinese', async () => {

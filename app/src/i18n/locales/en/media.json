@@ -35,6 +35,8 @@
     "pictureCount_other": "{{count}} pictures",
     "added": "{{name}} added",
     "removed": "Not marked as {{name}} any more",
+    "markedNotThis": "Marked: not {{name}}",
+    "undo": "Undo",
     "examples": "{{current}} of {{needed}} examples. Add {{missing}} more so VBLIS can find others.",
     "looksForMore": "VBLIS now looks for more pictures of {{name}}.",
     "errorDuplicateName": "You already have a character with that name.",

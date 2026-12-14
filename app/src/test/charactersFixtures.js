@@ -77,12 +77,23 @@ export const makeMorePicture = (path, { characters = [makeNamed('d:1', 'Midori',
 // The answer of that route; `count` is the pictures listed in all, which may be more than `pictures`
 export const makeMore = (pictures, { count, dismissed = 0 } = {}) => ({ count: count ?? pictures.length, dismissed, pictures });
 
+// A picture of GET /characters/refused: its names, and the characters marked "not this" (en, zh, name, own, id)
+export const makeRefusedPicture = (path, refused, { characters = [], ...over } = {}) => (
+  makePicture(path, { media_type: 'image', characters, refused, ...over })
+);
+
+// The answer of GET /characters/more/settled and /characters/refused (all their pictures, which the routes page through)
+export const makeMarked = (pictures, { count } = {}) => ({ count: count ?? pictures.length, pictures });
+
 export const installCharactersBackend = ({ list = makeList([]), unknown = makeUnknown([]) } = {}) => {
   const backend = {
     list,
     unknown,
     // The answer of GET /characters/more (all its pictures, which the route pages through), when a test sets it
     more: null,
+    // The answers of GET /characters/more/settled and GET /characters/refused, likewise (empty unless a test sets them)
+    settled: makeMarked([]),
+    refused: makeMarked([]),
     // The pictures of a character by id, cover first, for GET /characters/{id}/pictures. A character without an entry
     // has one picture: its preview.
     pictures: {},
@@ -107,6 +118,12 @@ export const installCharactersBackend = ({ list = makeList([]), unknown = makeUn
     if (method === 'GET' && page && backend.more) {
       const start = Number(page[1]);
       return respond({ ...backend.more, pictures: backend.more.pictures.slice(start, start + Number(page[2])) });
+    }
+    const marked = /^\/characters\/(more\/settled|refused)\?offset=(\d+)&limit=(\d+)$/.exec(path);
+    if (method === 'GET' && marked) {
+      const answer = marked[1] === 'refused' ? backend.refused : backend.settled;
+      const start = Number(marked[2]);
+      return respond({ ...answer, pictures: answer.pictures.slice(start, start + Number(marked[3])) });
     }
     // The suggestions of the "Who is this?" picker: none unless a test says so
     if (path.startsWith('/characters/suggest')) return respond({ suggestions: backend.suggestions });

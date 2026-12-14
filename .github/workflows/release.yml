@@ -58,11 +58,41 @@ jobs:
           "version=$tag" >> $env:GITHUB_OUTPUT
           "publish=$env:PUBLISH" >> $env:GITHUB_OUTPUT
 
+      # Only api/version.py: the job needs nothing else of the repository
+      - name: Check out api/version.py
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: api/version.py
+          sparse-checkout-cone-mode: false
+
+      # The servers check for updates against this number, so a release whose tag and version.py differ
+      # would offer itself as an update (or never be offered). v0.10.1-rc.1 needs 0.10.1.
+      - name: Check api/version.py Matches the Tag
+        env:
+          TAG: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          # v0.10.1-rc.1 -> 0.10.1
+          $expected = ($env:TAG -replace '^v', '') -replace '-.*$', ''
+          $text = Get-Content -LiteralPath api/version.py -Raw
+          $found = [regex]::Match($text, '(?m)^VERSION = "([^"]*)"\s*$')
+          if (-not $found.Success) {
+            Write-Output "::error::api/version.py has no line VERSION = `"x.y.z`""
+            exit 1
+          }
+          $actual = $found.Groups[1].Value
+          if ($actual -cne $expected) {
+            Write-Output "::error::api/version.py says VERSION = $actual, but the tag $env:TAG needs $expected. Change api/version.py and tag again."
+            exit 1
+          }
+          Write-Output "api/version.py $actual matches $env:TAG"
+
       - name: Refuse to Overwrite an Existing Release
         if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          # No checkout in this job, so gh needs to be told the repository
+          # Told explicitly, not left to the sparse checkout's git remote
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.version.outputs.version }}
         run: |
@@ -247,6 +277,26 @@ jobs:
           [IO.File]::WriteAllText((Join-Path $PWD "SHA256SUMS.txt"), ($lines -join "`n") + "`n")
           Get-Content SHA256SUMS.txt
 
+      # The app checks this signature before it installs an update (the public key is built into the app).
+      # A build-only run may lack the key (a fork, or a secret not set yet); a run that publishes must not.
+      - name: Sign SHA256SUMS.txt
+        env:
+          VBLIS_UPDATE_SIGNING_KEY: ${{ secrets.VBLIS_UPDATE_SIGNING_KEY }}
+          PUBLISH: ${{ needs.prepare.outputs.publish }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not $env:VBLIS_UPDATE_SIGNING_KEY) {
+            if ($env:PUBLISH -eq "true") {
+              Write-Output "::error::The secret VBLIS_UPDATE_SIGNING_KEY is empty, so this release cannot be signed and the app could not install it as an update. Add the secret and run again."
+              exit 1
+            }
+            Write-Output "::warning::The secret VBLIS_UPDATE_SIGNING_KEY is empty: SHA256SUMS.txt is not signed in this build-only run."
+            exit 0
+          }
+          node tools/release/sign-sums.mjs app/dist-built/SHA256SUMS.txt
+          Get-Content app/dist-built/SHA256SUMS.txt.sig
+
       - name: Upload Installer (.exe)
         uses: actions/upload-artifact@v7
         with:
@@ -254,6 +304,7 @@ jobs:
           path: |
             app/dist-built/*.exe
             app/dist-built/SHA256SUMS.txt
+            app/dist-built/SHA256SUMS.txt.sig
           retention-days: 30
 
       - name: Upload Portable Archive (.7z)
@@ -263,6 +314,7 @@ jobs:
           path: |
             app/dist-built/*.7z
             app/dist-built/SHA256SUMS.txt
+            app/dist-built/SHA256SUMS.txt.sig
           retention-days: 30
 
       - name: Upload Web Interface (.zip)
@@ -272,6 +324,7 @@ jobs:
           path: |
             app/dist-built/*.zip
             app/dist-built/SHA256SUMS.txt
+            app/dist-built/SHA256SUMS.txt.sig
           retention-days: 30
 
       - name: Upload Runtime Manifest
@@ -281,6 +334,7 @@ jobs:
           path: |
             app/dist-built/runtime-manifest.json
             app/dist-built/SHA256SUMS.txt
+            app/dist-built/SHA256SUMS.txt.sig
           retention-days: 30
 
   release:
@@ -311,7 +365,8 @@ jobs:
           name: Release ${{ env.VERSION }}
           # Review the notes and assets, then publish by hand
           draft: true
-          prerelease: ${{ inputs.prerelease == true }}
+          # A tag like v0.10.1-rc.1 is a pre-release too, also when pushed (inputs is empty then)
+          prerelease: ${{ inputs.prerelease == true || contains(env.VERSION, '-') }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           body: |
@@ -324,5 +379,6 @@ jobs:
             release-files/*.zip
             release-files/runtime-manifest.json
             release-files/SHA256SUMS.txt
+            release-files/SHA256SUMS.txt.sig
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

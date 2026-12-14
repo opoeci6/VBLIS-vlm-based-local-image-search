@@ -12,7 +12,8 @@ const INITIAL = Object.freeze({ loaded: false, status: 'idle', message: '', coun
  * is open) and again when `refresh` (a number) goes up, then as many as are shown, replacing the grid without clearing
  * it. `count` is the pictures listed in all, `dismissed` those marked as having no one else. `status` is idle, loading,
  * ready or failed (the last good data stays on screen meanwhile), `more` the state of `loadMore()`: idle, loading or
- * failed. `reload()` loads again, `patch(path, changes)` changes one picture in place, `remove(path, totals)` takes
+ * failed. `reload()` loads again, `patch(path, changes)` changes one picture in place (`changes`: an object, or a
+ * function of the picture that answers one), `remove(path, totals)` takes
  * one out (`totals`: { count, dismissed } as the server answered). Only the newest load counts: an answer that
  * arrives after the grid was replaced, or after `enabled` turned off, is dropped.
  */
@@ -102,7 +103,9 @@ export function useMorePictures(enabled, refresh) {
 
   const patch = useCallback((path, changes) => setState((previous) => ({
     ...previous,
-    pictures: previous.pictures.map((picture) => (picture.path === path ? { ...picture, ...changes } : picture)),
+    pictures: previous.pictures.map((picture) => (
+      picture.path === path ? { ...picture, ...(typeof changes === 'function' ? changes(picture) : changes) } : picture
+    )),
   })), []);
 
   const remove = useCallback((path, totals) => setState((previous) => ({

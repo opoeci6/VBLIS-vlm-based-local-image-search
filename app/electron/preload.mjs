@@ -32,8 +32,25 @@ const runtime = {
   },
 };
 
+// App updates (app/electron/updates/ipc.js), in every desktop build. No arguments: the page chooses
+// nothing but the action.
+const updates = {
+  getState: () => ipcRenderer.invoke('updates:getState'),
+  check: () => ipcRenderer.invoke('updates:check'),
+  install: () => ipcRenderer.invoke('updates:install'),
+  openReleasePage: () => ipcRenderer.invoke('updates:openReleasePage'),
+  onState: (callback) => {
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('updates:state', listener);
+    return () => {
+      ipcRenderer.removeListener('updates:state', listener);
+    };
+  },
+};
+
 contextBridge.exposeInMainWorld('electronAPI', {
   apiToken,
+  updates,
   ...(hasRuntime ? { runtime } : {}),
   openDirectory: () => ipcRenderer.invoke('dialog:openDirectory'),
   openFile: (kind) => ipcRenderer.invoke('dialog:openFile', kind),

@@ -84,6 +84,7 @@
     "noModelTitle": "No model currently loaded into memory. Click to select and activate a model in Settings.",
     "noModel": "No Model Loaded"
   },
+  "backToTop": "Back to top",
   "searchBar": {
     "placeholder": "Search images (e.g. 'golden retriever')...",
     "clear": "Clear search text",

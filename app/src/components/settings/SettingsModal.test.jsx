@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { setNetworkModeForTests } from '../../config';
 import { resetBackToCloseForTests } from '../../hooks/useBackToClose';
 import { resetEscapeKeyForTests, useEscapeKey } from '../../hooks/useEscapeKey';
+import { DISABLED_UPDATES, UpdatesContext } from '../../hooks/updatesContext';
+import { DISABLED_STATE } from '../../hooks/useAppUpdates';
 import { ReplicaContext } from '../../session/replicaContext';
 import { SessionContext } from '../../session/sessionContext';
 import { AccountsModal } from './AccountsModal';
@@ -366,7 +368,9 @@ describe('SettingsModal', () => {
       render(<SettingsModal {...makeProps()} />);
       const tabs = screen.getAllByRole('tab');
       expect(follows(screen.getByRole('tab', { name: 'Library' }), screen.getByRole('tab', { name: 'Network sharing' }))).toBe(true);
-      expect(tabs[tabs.length - 1].textContent).toBe('Network sharing');
+      // About and updates is the last group of all
+      expect(tabs[tabs.length - 2].textContent).toBe('Network sharing');
+      expect(tabs[tabs.length - 1].textContent).toBe('About and updates');
       clickTab('Network sharing');
       // The page title is the group's: the section has no heading of its own.
       expect(screen.getAllByRole('heading', { name: 'Network sharing' })).toHaveLength(1);
@@ -394,8 +398,8 @@ describe('SettingsModal', () => {
     });
 
     it.each([
-      ['the desktop owner', null, ['Appearance', 'Search', 'Models and GPU', 'Library', 'Network sharing']],
-      ['a network owner', 'owner', ['Appearance', 'Search', 'Models and GPU', 'Library', 'Server', 'Your account']],
+      ['the desktop owner', null, ['Appearance', 'Search', 'Models and GPU', 'Library', 'Network sharing', 'About and updates']],
+      ['a network owner', 'owner', ['Appearance', 'Search', 'Models and GPU', 'Library', 'Server', 'Your account', 'About and updates']],
       ['a network viewer', 'viewer', ['Appearance', 'Search', 'Your account']],
     ])('lists the groups of %s in order, as a vertical tab list with one selected tab', (_name, role, names) => {
       if (role) renderAs(networkSession(role)); else render(<SettingsModal {...makeProps()} />);
@@ -475,6 +479,21 @@ describe('SettingsModal', () => {
       renderAs(networkSession('viewer'));
       expect(screen.queryByRole('tab', { name: 'Network sharing' })).toBeNull();
     });
+
+    it('shows About and updates to the desktop and to a network owner, not to a viewer, with the section inside', () => {
+      const updates = { ...DISABLED_UPDATES, enabled: true, state: { ...DISABLED_STATE, version: '0.10.1', kind: 'installer' } };
+      render(<UpdatesContext.Provider value={updates}><SettingsModal {...makeProps()} /></UpdatesContext.Provider>);
+      clickTab('About and updates');
+      expect(screen.getByRole('heading', { name: 'About and updates' })).toBeTruthy();
+      expect(screen.getByText('VBLIS 0.10.1')).toBeTruthy();
+      expect(screen.getByRole('radiogroup', { name: 'Check for updates' })).toBeTruthy();
+      cleanup();
+      renderAs(networkSession('owner'));
+      expect(screen.getByRole('tab', { name: 'About and updates' })).toBeTruthy();
+      cleanup();
+      renderAs(networkSession('viewer'));
+      expect(screen.queryByRole('tab', { name: 'About and updates' })).toBeNull();
+    });
   });
 
   describe('keyboard on the tab list', () => {
@@ -494,7 +513,7 @@ describe('SettingsModal', () => {
       press('ArrowUp');
       expect(selectedTab().textContent).toBe('Appearance');
       press('ArrowUp');
-      expect(selectedTab().textContent).toBe('Network sharing');
+      expect(selectedTab().textContent).toBe('About and updates');
       expect(document.activeElement).toBe(selectedTab());
       press('ArrowDown');
       expect(selectedTab().textContent).toBe('Appearance');
@@ -506,7 +525,7 @@ describe('SettingsModal', () => {
       clickTab('Models and GPU');
       screen.getByRole('tab', { name: 'Models and GPU' }).focus();
       press('End');
-      expect(selectedTab().textContent).toBe('Network sharing');
+      expect(selectedTab().textContent).toBe('About and updates');
       expect(document.activeElement).toBe(selectedTab());
       press('Home');
       expect(selectedTab().textContent).toBe('Appearance');
@@ -666,6 +685,7 @@ describe('SettingsModal', () => {
         ['Models and GPU', 'Models, anime characters and GPU acceleration'],
         ['Library', 'Thumbnails, export and the index'],
         ['Network sharing', 'Let browsers on your network open the library'],
+        ['About and updates', 'Version and updates'],
       ];
       for (const [title, description] of expected) {
         const item = listItem(description);

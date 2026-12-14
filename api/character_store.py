@@ -143,6 +143,7 @@ class StoreSnapshot(NamedTuple):
     hidden: frozenset = frozenset()  # file keys of the pictures hidden from Unrecognized
     covers: Mapping[str, Cover] = _EMPTY  # character id -> the picture the user chose to show for it
     settled: Mapping[str, str] = _EMPTY  # file key -> path of the pictures that show no one else to name
+    settled_at: Mapping[str, float] = _EMPTY  # file key -> when the user settled it (time.time())
 
 
 def _name_key(name: str) -> str:
@@ -239,7 +240,7 @@ class CharacterStore(SqliteFile):
                     hidden_rows = conn.execute("SELECT file_key FROM hidden").fetchall()
                     cover_rows = conn.execute(
                         "SELECT character_id, file_key, frame_ms, path, at FROM covers").fetchall()
-                    settled_rows = conn.execute("SELECT file_key, path FROM settled").fetchall()
+                    settled_rows = conn.execute("SELECT file_key, path, at FROM settled").fetchall()
                 except sqlite3.Error as e:
                     if self._set_aside_if_broken(e):
                         # What was read before is gone with the file: no old snapshot comes back
@@ -260,7 +261,8 @@ class CharacterStore(SqliteFile):
                 MappingProxyType({key: MappingProxyType(value) for key, value in fixes.items()}),
                 frozenset(row[0] for row in hidden_rows),
                 MappingProxyType({row[0]: Cover(*row[1:]) for row in cover_rows}),
-                MappingProxyType(dict(settled_rows)),
+                MappingProxyType({row[0]: row[1] for row in settled_rows}),
+                MappingProxyType({row[0]: row[2] for row in settled_rows}),
             )
             self._snapshot = snapshot
             return snapshot

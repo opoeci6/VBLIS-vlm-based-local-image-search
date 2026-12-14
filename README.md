@@ -29,6 +29,7 @@ VBLIS is a powerful, privacy-focused local image search application that uses ad
 - **English and Simplified Chinese**: The interface follows the Windows language, or the language you choose in the settings.
 - **Server Mode**: Use your library from browsers on other devices, phones included, with an account for each person and per-account permissions. Turn on **Share on my network** in the Windows app's Settings, or run VBLIS as a server on Linux (also in Docker) or Windows. See [SERVER.md](SERVER.md).
 - **Replica Mode**: Index on your PC, export the index into one file, and import it on a small machine (an Orange Pi, a NAS, a server) that then serves the library read-only without indexing anything itself. See [SERVER.md](SERVER.md).
+- **Updates**: VBLIS can check GitHub for a new version (never, at every start, daily or weekly; it asks you once). The installed version downloads it in the background and installs it when you restart; it installs only files that match the release's signed list of fingerprints. The portable version and servers tell you about it.
 
 ## System Requirements
 
@@ -81,7 +82,7 @@ For a server on Linux or in Docker, follow [SERVER.md](SERVER.md) instead. The r
 9. **Anime Characters**: Turn on **Find pictures by character** in the settings (**Models and GPU** → **Anime characters**). VBLIS downloads about 208 MB once and looks through your pictures in the background; new pictures follow by themselves.
    - **Find a character:** type a name and pick the suggestion (or press Enter on the full name). Pick a second character to see both together, and add words to rank those pictures ("playing games"). **Choose characters** in the Filters panel shows every character found, with pictures, by series.
    - **Correct a picture:** open it full size and use the × next to a name, or **Add character**.
-   - **Group pictures:** VBLIS may name some of the characters and miss others. **Choose characters** → **May show more characters** lists the named pictures that seem to show more people than they have names, with "Maybe also" suggestions to add in one click, or **No one else** to take a picture off the list. The same suggestions appear in the full-size view.
+   - **Group pictures:** VBLIS may name some of the characters and miss others. **Choose characters** → **May show more characters** lists the named pictures that seem to show more people than they have names, with "Maybe also" suggestions to add in one click, or **No one else** to take a picture off the list. The same suggestions appear in the full-size view, where the × next to one says that character isn't there. **See marked pictures** at the bottom of the page lists what you marked, each with **Undo**.
    - **Teach it a character that isn't on the list:** open **Choose characters** → **Unrecognized**. VBLIS has put pictures that look alike into groups; tick the right ones and type a name. Or open any picture → **Add character** → **Create**. After 5 pictures, VBLIS looks for more by itself; removing a wrong one teaches it too.
    - **Nicknames and series:** in the same window, open a character's details and choose **Edit**.
 10. **Model Management**: You can download, switch, and delete models in the settings.
@@ -89,9 +90,11 @@ For a server on Linux or in Docker, follow [SERVER.md](SERVER.md) instead. The r
 12. **Language**: Choose English or Simplified Chinese in the settings, or let VBLIS follow Windows. Searching works best with English queries; in Chinese, use common words.
 13. **Share on Your Network**: Turn on **Share on my network** in the settings, add an account for each person with **Manage accounts**, and open one of the addresses it shows in a browser on a phone or another computer. Sharing uses HTTPS with a certificate the app makes itself, so each browser shows a warning on the first visit; the app explains how to continue. Sharing lasts while the app is open. See [SERVER.md](SERVER.md) for HTTPS, permissions and running VBLIS as a server.
 14. **Copy the Index to Another Device**: In the settings, **Library** → **Export for another device** writes the index into one file. Import it on the other machine with `import-index`, which maps your PC's folders to where the pictures are there; see [SERVER.md](SERVER.md).
+15. **Updates**: **Settings** → **About and updates** shows your version, **Check now** and how often VBLIS checks (never, at every start, daily or weekly). A check asks GitHub for the list of VBLIS releases; nothing about your pictures or folders is sent. When the installed version has downloaded an update, choose **Restart to update**, or it installs when you close VBLIS.
 
 ## Upgrading
 
+- **From v0.10.0 or older to v0.10.1:** install v0.10.1 by hand once (older versions can't update themselves). From then on VBLIS can download and install new versions for you.
 - **From v0.7.x to v0.8.0:** the download is small now. The first start downloads the AI engine once (see [How to Use](#how-to-use)); updates after that keep it. Your index, models, settings and accounts are kept and nothing needs re-indexing. If you choose the DirectML engine, it downloads its own copy of the model you use (the ONNX version) the first time; the index stays. When you turn on **Share on my network**, Windows asks again whether to let VBLIS through the firewall, because the search engine now runs as `python.exe` from the app's folder: allow it on private networks.
 - **Uninstalling** removes the downloaded AI engine (`%LOCALAPPDATA%\VBLIS\runtime`) and keeps your index, models and settings. An installation for all users leaves the AI engine in place and says where it is.
 - Your index, downloaded models and settings are kept. The installer keeps them in `%LOCALAPPDATA%\VBLIS`, and the portable version in the `VBLIS-data` folder next to `VBLIS.exe`. When you install over an older version, its data is moved there automatically.
@@ -117,6 +120,7 @@ For a server on Linux or in Docker, follow [SERVER.md](SERVER.md) instead. The r
 - [x] Replica mode: index on a PC and search a copy of the index on a small machine.
 - [x] NVIDIA RTX 50-series GPUs.
 - [x] Anime characters by name.
+- [x] Update notifications, and download and install for the installed version.
 
 ## Credits
 

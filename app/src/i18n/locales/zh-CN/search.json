@@ -75,6 +75,7 @@
     "noModelTitle": "内存中当前没有已加载的模型。点击可在设置中选择并激活模型。",
     "noModel": "未加载模型"
   },
+  "backToTop": "回到顶部",
   "searchBar": {
     "placeholder": "搜索图片（例如“金毛犬”）……",
     "clear": "清除搜索文本",
