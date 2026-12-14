@@ -55,8 +55,10 @@ const PictureCell = memo(function PictureCell({ picture, index, isCover, canEdit
  * tagged, 60 per request and the next ones when the end comes near. A click opens the picture full size over the
  * window (`onOpenPicture(pictures, index, options)`, stepping through the pictures loaded so far); for whoever may
  * edit, "Use as cover" shows on a picture on hover. `onViewed(picture)`: the full-size view was closed on this one.
+ * `refresh`: a number that goes up when the characters of a picture were corrected; the pictures shown are then asked
+ * for again (as many as are shown) and replace the grid, so a picture that left the character goes and the count moves.
  */
-export function CharacterPicturesPage({ character, name, seriesText, canEdit, onBack, onChanged, onOpenPicture, onViewed }) {
+export function CharacterPicturesPage({ character, name, seriesText, canEdit, onBack, onChanged, refresh, onOpenPicture, onViewed }) {
   const { t } = useTranslation('characters');
   const phrases = usePhrases();
   const cover = useCover({ character, onChanged });
@@ -68,6 +70,7 @@ export function CharacterPicturesPage({ character, name, seriesText, canEdit, on
   const [sentinel, setSentinel] = useState(null);
   const nextRef = useRef(null);
   const askingRef = useRef(false);
+  const epochRef = useRef(0); // goes up when the grid was replaced by a fresh load
 
   useEscapeKey(true, onBack);
   useBackToClose(true, onBack);
@@ -97,13 +100,68 @@ export function CharacterPicturesPage({ character, name, seriesText, canEdit, on
     return () => { current = false; };
   }, [id, attempt]);
 
+  // The characters of a picture were corrected in the full-size view: ask again for as many pictures as are shown and
+  // put them in place of the grid, which stays on screen meanwhile. A failed request leaves the grid as it is.
+  const statusRef = useRef(first.status);
+  const shownRef = useRef(0);
+  useEffect(() => {
+    statusRef.current = first.status;
+    shownRef.current = pictures.length;
+  });
+  const handledRef = useRef(refresh);
+  useEffect(() => {
+    if (handledRef.current === refresh) return undefined;
+    handledRef.current = refresh;
+    // Still loading (or failed): that load starts again, nothing is shown that could be old
+    if (statusRef.current !== 'ready') {
+      setAttempt((count) => count + 1);
+      return undefined;
+    }
+    let current = true;
+    (async () => {
+      const wanted = shownRef.current;
+      const known = new Set();
+      const found = [];
+      let offset = 0;
+      let following = null;
+      let count = null;
+      do {
+        const result = await fetchCharacterPictures(id, offset, PAGE_SIZE);
+        if (!current) return;
+        const results = Array.isArray(result.data?.results) ? result.data.results : null;
+        if (!result.ok || !results) return;
+        for (const picture of results) {
+          if (!known.has(keyOf(picture))) {
+            known.add(keyOf(picture));
+            found.push(picture);
+          }
+        }
+        following = Number.isInteger(result.data.next_offset) ? result.data.next_offset : null;
+        count = Number.isFinite(result.data.count) ? result.data.count : null;
+        offset = following;
+      } while (following !== null && found.length < wanted);
+      // An answer to a request for more that was sent before this one is out of date
+      epochRef.current += 1;
+      nextRef.current = following;
+      setPictures(found);
+      setNext(following);
+      setFirst({ status: 'ready', count });
+    })();
+    return () => { current = false; };
+  }, [id, refresh]);
+
   const loadMore = useCallback(async () => {
     const offset = nextRef.current;
     if (offset === null || askingRef.current) return;
     askingRef.current = true;
+    const epoch = epochRef.current;
     setMore('loading');
     const result = await fetchCharacterPictures(id, offset, PAGE_SIZE);
     askingRef.current = false;
+    if (epoch !== epochRef.current) {
+      setMore('idle');
+      return;
+    }
     const results = Array.isArray(result.data?.results) ? result.data.results : null;
     if (!result.ok || !results) {
       setMore('failed');

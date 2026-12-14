@@ -34,7 +34,7 @@ const Field = ({ id, label, hint, children }) => (
  */
 export function CharacterDetails({
   character, seriesById, seriesSuggestions, selected, full, canEdit, onToggle, onClose, onChanged,
-  onOpenPicture, onShowAll, startPicture,
+  refresh, onOpenPicture, onShowAll, startPicture,
 }) {
   const { t, i18n } = useTranslation('characters');
   const language = i18n.language;
@@ -151,6 +151,7 @@ export function CharacterDetails({
           character={character}
           canEdit={canEdit}
           onChanged={onChanged}
+          refresh={refresh}
           onOpenPicture={onOpenPicture}
           onShowAll={onShowAll}
           startPicture={startPicture}

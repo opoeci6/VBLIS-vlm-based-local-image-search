@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { resetBackToCloseForTests } from '../../../hooks/useBackToClose';
 import { resetEscapeKeyForTests } from '../../../hooks/useEscapeKey';
 import {
-  deferred, failure, installCharactersBackend, makeCharacter, makeList, makePicture, respond,
+  deferred, failure, installCharactersBackend, makeCharacter, makeList, makePicture, picturesPage, respond,
 } from '../../../test/charactersFixtures';
 import { VIEWER, renderWindow } from '../../../test/charactersWindowHarness';
 
@@ -406,6 +406,135 @@ describe('the cover', () => {
     act(() => { options.onCharactersChanged(); });
     await waitFor(() => expect(reloads()).toBe(before + 1));
   });
+
+  describe('when the characters of a picture are corrected in the full-size view', () => {
+    const CHECK = '/characters/d%3A1/pictures?offset=0&limit=200';
+    // Midori with `list` as its pictures (the cover is still the first picture of the library)
+    const setMidori = (list) => {
+      backend.pictures['d:1'] = list;
+      backend.list = makeList(
+        [{ ...MIDORI, count: list.length }, SMALL, ONE],
+        { series: SERIES }
+      );
+    };
+    const without = (...indexes) => MIDORI_PICTURES.filter((_, index) => !indexes.includes(index));
+    // Opens the full-size view on the fourth picture of the belt; `changed()` is what the app calls when the user
+    // corrected the characters of a picture in it
+    const openFourth = async () => {
+      const window = renderWindow();
+      await openBelt();
+      for (let step = 0; step < 3; step += 1) fireEvent.keyDown(belt(), { key: 'ArrowRight' });
+      fireEvent.click(middle());
+      const [items, , options] = window.onOpenPicture.mock.calls[0];
+      return { ...window, items, options, changed: () => act(() => { options.onCharactersChanged(); }) };
+    };
+    const neighbour = (distance) => places().find((place) => place.dataset.place === String(distance));
+    const gotBack = (count) => waitFor(() => expect(backend.of('GET', CHECK)).toHaveLength(count));
+
+    it('puts the next picture in the place of the middle one that left, with no loading in between', async () => {
+      const { changed, options, items } = await openFourth();
+      expect(inPanel().getByText('4 / 20')).toBeTruthy();
+      expect(srcOf(middle())).toContain('midori-3.jpg');
+      const held = deferred();
+      backend.on(`GET ${CHECK}`, () => held.promise);
+      setMidori(without(3));
+      changed();
+      await gotBack(1);
+      // Not answered yet: the belt is as it was
+      expect(inPanel().getByText('4 / 20')).toBeTruthy();
+      expect(inPanel().queryByRole('status')).toBeNull();
+      await act(async () => { held.resolve(respond({ ...picturesPage(without(3), 0, 200), id: 'd:1' })); });
+      expect(inPanel().getByText('4 / 19')).toBeTruthy();
+      expect(srcOf(middle())).toContain('midori-4.jpg');
+      expect(srcOf(neighbour(-1))).toContain('midori-2.jpg');
+      expect(inPanel().queryByRole('status')).toBeNull();
+      // The full-size view closes on a picture it knew by its old place: the belt looks for it as it is now
+      act(() => { options.onClosed(items[5]); });
+      expect(inPanel().getByText('5 / 19')).toBeTruthy();
+      expect(srcOf(middle())).toContain('midori-5.jpg');
+      // The end of the belt follows: 19 pictures, then the tile, which says how many the character has now
+      for (let step = 0; step < 14; step += 1) fireEvent.keyDown(belt(), { key: 'ArrowRight' });
+      expect(inPanel().getByText('19 / 19')).toBeTruthy();
+      fireEvent.keyDown(belt(), { key: 'ArrowRight' });
+      await waitFor(() => expect(middle().textContent).toBe('All 129 pictures'));
+      expect(inPanel().getByText(/^129 pictures/)).toBeTruthy();
+    });
+
+    it('keeps the middle picture when one before it left', async () => {
+      const { changed } = await openFourth();
+      setMidori(without(1));
+      changed();
+      await waitFor(() => expect(inPanel().getByText('3 / 19')).toBeTruthy());
+      expect(srcOf(middle())).toContain('midori-3.jpg');
+      expect(srcOf(neighbour(-1))).toContain('midori-2.jpg');
+      expect(srcOf(neighbour(-2))).toContain('midori-0.jpg');
+      expect(srcOf(neighbour(1))).toContain('midori-4.jpg');
+    });
+
+    it('stays on the tile, and drops the tile when nothing more is left than the belt holds', async () => {
+      const { changed } = await openFourth();
+      for (let step = 0; step < 16; step += 1) fireEvent.keyDown(belt(), { key: 'ArrowRight' });
+      expect(inPanel().getByText('20 / 20')).toBeTruthy();
+      fireEvent.keyDown(belt(), { key: 'ArrowRight' });
+      expect(middle().textContent).toBe('All 130 pictures');
+      setMidori(without(0));
+      changed();
+      await waitFor(() => expect(middle().textContent).toBe('All 129 pictures'));
+      expect(middle().querySelectorAll('img')).toHaveLength(4);
+      // What is left of the character is all on the belt: no tile any more
+      setMidori(MIDORI_PICTURES.slice(2, 20));
+      changed();
+      await gotBack(2);
+      await waitFor(() => expect(inPanel().getByText('18 / 18')).toBeTruthy());
+      expect(places().some((place) => place.textContent.startsWith('All '))).toBe(false);
+      expect(srcOf(middle())).toContain('midori-19.jpg');
+    });
+
+    it('does not put a picture that was added on the belt, nor change the order of the others', async () => {
+      const { changed } = await openFourth();
+      const added = makePicture('/pictures/midori-new.jpg');
+      setMidori([MIDORI_PICTURES[0], added, ...MIDORI_PICTURES.slice(1)]);
+      changed();
+      await gotBack(1);
+      await act(async () => {});
+      expect(inPanel().getByText('4 / 20')).toBeTruthy();
+      expect(srcOf(middle())).toContain('midori-3.jpg');
+      // A picture left in the same correction: the added one still is not on the belt
+      setMidori([MIDORI_PICTURES[0], added, ...without(0, 3)]);
+      changed();
+      await gotBack(2);
+      await waitFor(() => expect(inPanel().getByText('4 / 19')).toBeTruthy());
+      expect(srcOf(middle())).toContain('midori-4.jpg');
+      expect(belt().innerHTML).not.toContain('midori-new');
+    });
+
+    it('keeps the belt as it is when the pictures cannot be asked for again', async () => {
+      const { changed } = await openFourth();
+      backend.on(`GET ${CHECK}`, () => failure(500, null));
+      setMidori(without(3));
+      changed();
+      await gotBack(1);
+      await act(async () => {});
+      expect(inPanel().getByText('4 / 20')).toBeTruthy();
+      expect(srcOf(middle())).toContain('midori-3.jpg');
+      expect(inPanel().queryByRole('alert')).toBeNull();
+      expect(inPanel().queryByRole('status')).toBeNull();
+    });
+
+    it('ignores the new answer when the panel was closed meanwhile', async () => {
+      const { changed } = await openFourth();
+      const held = deferred();
+      backend.on(`GET ${CHECK}`, () => held.promise);
+      setMidori(without(3));
+      changed();
+      await gotBack(1);
+      fireEvent.click(inPanel().getByRole('button', { name: 'Back' }));
+      expect(screen.queryByRole('complementary')).toBeNull();
+      await act(async () => { held.resolve(respond({ ...picturesPage(without(3), 0, 200), id: 'd:1' })); });
+      expect(screen.queryByRole('complementary')).toBeNull();
+      expect(inDialog().getByRole('button', { name: /^Midori/ })).toBeTruthy();
+    });
+  });
 });
 
 describe('the page of all pictures', () => {
@@ -548,6 +677,135 @@ describe('the page of all pictures', () => {
     }));
     fireEvent.click(inDialog().getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(cells()).toHaveLength(60));
+  });
+
+  describe('when the characters of a picture are corrected in the full-size view', () => {
+    const MAPLE_PICTURES = pictures(25, 'maple');
+    const MAPLE_FIRST_PAGE = '/characters/d%3A4/pictures?offset=0&limit=60';
+    // Maple has more pictures than the belt holds, so its panel has the "All 25 pictures" button
+    const setMaple = (list) => {
+      backend.pictures['d:4'] = list;
+      backend.list = makeList(
+        [MIDORI, SMALL, ONE, makeCharacter('d:4', { en: 'Maple', count: list.length, preview: coverOf(list) })],
+        { series: SERIES }
+      );
+    };
+    const answer = (list, count = list.length) => respond({ ...picturesPage(list, 0, 60, count), id: 'd:4' });
+    // Opens the page of Maple and a picture on it, and gives what the app would call when the user corrected it
+    const openMaple = async () => {
+      const window = renderWindow();
+      await openPage('Maple');
+      fireEvent.click(cells()[0]);
+      const options = window.onOpenPicture.mock.calls[0][2];
+      return { ...window, changed: () => act(() => { options.onCharactersChanged(); }) };
+    };
+    const srcs = () => cells().map((cell) => cell.querySelector('img').getAttribute('src'));
+
+    beforeEach(() => setMaple(MAPLE_PICTURES));
+
+    it('takes the picture that left the character off the page without emptying it, and updates the count and the cover', async () => {
+      const { changed } = await openMaple();
+      expect(cells()).toHaveLength(25);
+      expect(inDialog().getByText('25 pictures')).toBeTruthy();
+      const held = deferred();
+      backend.on(`GET ${MAPLE_FIRST_PAGE}`, () => held.promise);
+      const before = reloads();
+      // The fewest pictures the grid ever showed from here on
+      let fewest = Infinity;
+      const watcher = new MutationObserver(() => {
+        fewest = Math.min(fewest, document.querySelectorAll('[aria-label^="Open picture"]').length);
+      });
+      watcher.observe(document.body, { childList: true, subtree: true });
+      try {
+        setMaple(MAPLE_PICTURES.slice(1));
+        changed();
+        await waitFor(() => expect(reloads()).toBe(before + 1));
+        await waitFor(() => expect(backend.of('GET', MAPLE_FIRST_PAGE)).toHaveLength(2));
+        // The new answer is not here yet: the old pictures stay, with no "loading"
+        expect(cells()).toHaveLength(25);
+        expect(inDialog().queryByRole('status')).toBeNull();
+        await act(async () => { held.resolve(answer(MAPLE_PICTURES.slice(1))); });
+        await waitFor(() => expect(cells()).toHaveLength(24));
+      } finally {
+        watcher.disconnect();
+      }
+      expect(fewest).toBeGreaterThanOrEqual(24);
+      expect(inDialog().getByText('24 pictures')).toBeTruthy();
+      expect(srcs().some((src) => src.includes('maple-0.jpg'))).toBe(false);
+      expect(srcs()[0]).toContain('maple-1.jpg');
+      // The list has loaded again: the new cover (the first picture now) is ringed
+      await waitFor(() => expect(cells()[0].closest('div').className).toContain('ring-'));
+      expect(inDialog().getAllByText('Cover')).toHaveLength(1);
+    });
+
+    it('shows a picture that was added to the character, in the place the backend gives it', async () => {
+      const { changed } = await openMaple();
+      const added = makePicture('/pictures/maple-new.jpg');
+      setMaple([MAPLE_PICTURES[0], added, ...MAPLE_PICTURES.slice(1)]);
+      changed();
+      await waitFor(() => expect(cells()).toHaveLength(26));
+      expect(inDialog().getByText('26 pictures')).toBeTruthy();
+      expect(srcs()[1]).toContain('maple-new.jpg');
+      expect(srcs()[2]).toContain('maple-1.jpg');
+    });
+
+    it('asks again for every page it has loaded, and goes on from where the new answer ends', async () => {
+      const { onOpenPicture } = renderWindow();
+      await openPage();
+      await scrollToEnd();
+      await waitFor(() => expect(cells()).toHaveLength(120));
+      fireEvent.click(cells()[0]);
+      const options = onOpenPicture.mock.calls[0][2];
+      backend.pictures['d:1'] = MIDORI_PICTURES.filter((_, index) => index !== 5);
+      act(() => { options.onCharactersChanged(); });
+      await waitFor(() => expect(inDialog().getByText('129 pictures · Blue Archive')).toBeTruthy());
+      expect(cells()).toHaveLength(120);
+      expect(cells()[5].querySelector('img').getAttribute('src')).toContain('midori-6.jpg');
+      expect(backend.of('GET', '/characters/d%3A1/pictures?offset=0&limit=60')).toHaveLength(2);
+      expect(backend.of('GET', '/characters/d%3A1/pictures?offset=60&limit=60')).toHaveLength(2);
+      expect(backend.calls.filter((call) => call.path.includes('offset=120'))).toHaveLength(0);
+      // Not at the end: the next 60 follow, from the new answer's next offset
+      await scrollToEnd();
+      await waitFor(() => expect(cells()).toHaveLength(129));
+      expect(backend.of('GET', '/characters/d%3A1/pictures?offset=120&limit=60')).toHaveLength(1);
+    });
+
+    it('keeps the pictures it shows when the new answer does not come', async () => {
+      const { changed } = await openMaple();
+      backend.on(`GET ${MAPLE_FIRST_PAGE}`, () => failure(500, null));
+      setMaple(MAPLE_PICTURES.slice(1));
+      changed();
+      await waitFor(() => expect(backend.of('GET', MAPLE_FIRST_PAGE)).toHaveLength(2));
+      await act(async () => {});
+      expect(cells()).toHaveLength(25);
+      expect(inDialog().getByText('25 pictures')).toBeTruthy();
+      expect(inDialog().queryByRole('status')).toBeNull();
+      expect(inDialog().queryByRole('alert')).toBeNull();
+    });
+
+    it('ignores the new answer when the page was left meanwhile', async () => {
+      const { changed } = await openMaple();
+      const held = deferred();
+      backend.on(`GET ${MAPLE_FIRST_PAGE}`, () => held.promise);
+      setMaple(MAPLE_PICTURES.slice(1));
+      changed();
+      await waitFor(() => expect(backend.of('GET', MAPLE_FIRST_PAGE)).toHaveLength(2));
+      fireEvent.click(inDialog().getByRole('button', { name: 'Back' }));
+      expect(inPanel().getByRole('heading', { name: 'Maple' })).toBeTruthy();
+      await act(async () => { held.resolve(answer(MAPLE_PICTURES.slice(1))); });
+      expect(screen.queryByRole('button', { name: /^Open picture/ })).toBeNull();
+      expect(inPanel().getByRole('heading', { name: 'Maple' })).toBeTruthy();
+    });
+
+    it('leaves the page when the character is gone from the list', async () => {
+      const { changed } = await openMaple();
+      backend.on(`GET ${MAPLE_FIRST_PAGE}`, () => failure(404, null));
+      backend.list = makeList([MIDORI, SMALL, ONE], { series: SERIES });
+      changed();
+      expect(await inDialog().findByRole('button', { name: /^Midori/ })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /^Open picture/ })).toBeNull();
+      expect(inDialog().queryByRole('button', { name: /^Maple/ })).toBeNull();
+    });
   });
 
   it('is gone when a section is chosen, and asks nothing while the list is shown', async () => {

@@ -8,6 +8,7 @@
     "all": "All",
     "own": "Your characters",
     "unknown": "Unrecognized",
+    "more": "May show more characters",
     "series": "Series",
     "searching": "Search results"
   },
@@ -147,6 +148,18 @@
     "seeHidden": "Show hidden pictures",
     "undo": "Undo",
     "restoredToast": "The group is back."
+  },
+  "more": {
+    "intro": "These pictures seem to show more people than VBLIS has named. Add the characters you know, or mark a picture as having no one else to name.",
+    "empty": "Nothing to check right now. When a named picture seems to show more people than it has names, it shows up here.",
+    "maybeAlso": "Maybe also:",
+    "noOneElse": "No one else",
+    "noOneElseHint": "No one else to name in this picture",
+    "added": "{{name}} added",
+    "dismissedOne": "Marked as having no one else",
+    "dismissed_one": "{{formatted}} picture marked as having no one else",
+    "dismissed_other": "{{formatted}} pictures marked as having no one else",
+    "showAgain": "Show them again"
   },
   "button": {
     "choose": "Choose characters",

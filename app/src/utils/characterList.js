@@ -8,6 +8,7 @@ import { characterName, seriesName } from './characterNames';
 export const SECTION_ALL = 'all';
 export const SECTION_OWN = 'own';
 export const SECTION_UNKNOWN = 'unknown';
+export const SECTION_MORE = 'more';
 const SERIES_PREFIX = 'series:';
 
 export const seriesSection = (id) => `${SERIES_PREFIX}${id}`;

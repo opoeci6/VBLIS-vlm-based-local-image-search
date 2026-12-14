@@ -66,10 +66,23 @@ export const picturesPage = (pictures, offset, limit, count = pictures.length) =
   };
 };
 
+// A character as a picture of "May show more characters" names it
+export const makeNamed = (id, en, zh = null, over = {}) => ({ id, en, zh, name: null, own: false, source: 'auto', ...over });
+
+// A picture of GET /characters/more: named `characters`, and `maybe` suggestions (the key is absent without any)
+export const makeMorePicture = (path, { characters = [makeNamed('d:1', 'Midori', '才羽绿')], maybe = [], ...over } = {}) => (
+  makePicture(path, { media_type: 'image', characters, ...(maybe.length > 0 ? { maybe } : {}), ...over })
+);
+
+// The answer of that route; `count` is the pictures listed in all, which may be more than `pictures`
+export const makeMore = (pictures, { count, dismissed = 0 } = {}) => ({ count: count ?? pictures.length, dismissed, pictures });
+
 export const installCharactersBackend = ({ list = makeList([]), unknown = makeUnknown([]) } = {}) => {
   const backend = {
     list,
     unknown,
+    // The answer of GET /characters/more (all its pictures, which the route pages through), when a test sets it
+    more: null,
     // The pictures of a character by id, cover first, for GET /characters/{id}/pictures. A character without an entry
     // has one picture: its preview.
     pictures: {},
@@ -90,6 +103,11 @@ export const installCharactersBackend = ({ list = makeList([]), unknown = makeUn
     if (backend.handlers[key]) return backend.handlers[key](body);
     if (key === 'GET /characters/list') return respond(backend.list);
     if (key === 'GET /characters/unknown') return respond(backend.unknown);
+    const page = /^\/characters\/more\?offset=(\d+)&limit=(\d+)$/.exec(path);
+    if (method === 'GET' && page && backend.more) {
+      const start = Number(page[1]);
+      return respond({ ...backend.more, pictures: backend.more.pictures.slice(start, start + Number(page[2])) });
+    }
     // The suggestions of the "Who is this?" picker: none unless a test says so
     if (path.startsWith('/characters/suggest')) return respond({ suggestions: backend.suggestions });
     const pictures = /^\/characters\/([^/?]+)\/pictures\?offset=(\d+)&limit=(\d+)$/.exec(path);

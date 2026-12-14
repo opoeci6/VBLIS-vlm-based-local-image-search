@@ -63,9 +63,10 @@ describe('CharactersWindow: the list', () => {
     expect(tab('All 5').getAttribute('aria-selected')).toBe('true');
     expect(tab('Your characters 2')).toBeTruthy();
     expect(tab('Unrecognized')).toBeTruthy();
+    expect(tab('May show more characters')).toBeTruthy();
     // The series, the one with most pictures first
     const tabs = inDialog().getAllByRole('tab').map((entry) => entry.textContent);
-    expect(tabs.slice(3)).toEqual(['Blue Archive2', 'My Story1', 'Arknights1']);
+    expect(tabs.slice(4)).toEqual(['Blue Archive2', 'My Story1', 'Arknights1']);
     expect(inDialog().getByText('Series', { selector: 'p' })).toBeTruthy();
   });
 
@@ -361,6 +362,7 @@ describe('CharactersWindow: who sees what', () => {
     renderWindow({ session: DESKTOP_SESSION, readOnly: true });
     await loaded();
     expect(inDialog().queryByRole('tab', { name: /Unrecognized/ })).toBeNull();
+    expect(inDialog().queryByRole('tab', { name: /May show more/ })).toBeNull();
     expect(inDialog().queryByText(/To add another/)).toBeNull();
   });
 });
@@ -374,7 +376,7 @@ describe('CharactersWindow: the narrow window', () => {
     fireEvent.click(menu);
     const list = screen.getByRole('listbox');
     expect(within(list).getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'All5', 'Your characters2', 'Unrecognized', 'Blue Archive2', 'My Story1', 'Arknights1',
+      'All5', 'Your characters2', 'Unrecognized', 'May show more characters', 'Blue Archive2', 'My Story1', 'Arknights1',
     ]);
     expect(within(list).getByText('Series')).toBeTruthy();
     fireEvent.click(within(list).getByRole('option', { name: 'Arknights 1' }));
