@@ -6,6 +6,7 @@ import { LanguageSection } from './LanguageSection';
 import { PerformanceSection } from './PerformanceSection';
 import { ModelManagementSection } from './ModelManagementSection';
 import { RuntimeSection } from './RuntimeSection';
+import { ProxyControl } from './ProxyControl';
 import { AnimeCharactersSection } from './AnimeCharactersSection';
 import { SearchTuningSection } from './SearchTuningSection';
 import { IndexDangerZone } from './IndexDangerZone';
@@ -203,6 +204,9 @@ export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiThe
               isDeletingModel={isDeletingModel}
             />
           </SectionWrapper>,
+          // How the Windows app reaches the internet for updates, the AI engine and models (nothing, and so an
+          // empty hidden wrapper, without the app's bridge)
+          <SectionWrapper key="proxy"><ProxyControl /></SectionWrapper>,
         ];
       case 'library':
         return [

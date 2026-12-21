@@ -5,8 +5,10 @@ import { DownloadSourceControl } from './DownloadSourceControl';
 import { RuntimeProgress } from './RuntimeProgress';
 import { RuntimeShell } from './RuntimeShell';
 import { VARIANTS, errorText, reasonText, uniqueGpuNames, variantDescription, variantName } from './runtimeText';
+import { ProxyControl } from '../components/settings/ProxyControl';
 import { cardClass, errorClass, primaryButton, secondaryButton } from '../components/settings/serverUi';
 import { cn } from '../utils/cn';
+import { getProxyApi } from '../utils/electron';
 import { formatBytes } from '../utils/formatters';
 
 // The neutral view of the first moment, while the main process still looks at the machine and the packs.
@@ -134,6 +136,12 @@ function OfflineSection({ state, api, variant }) {
       <div className="border-t border-gray-200 dark:border-neutral-800 pt-3">
         <DownloadSourceControl api={api} source={state.downloadSource} />
       </div>
+      {/* Someone who needs a proxy needs it before the first download, so it is here too (the divider only with the bridge) */}
+      {getProxyApi() && (
+        <div className="border-t border-gray-200 dark:border-neutral-800 pt-3">
+          <ProxyControl compact />
+        </div>
+      )}
     </section>
   );
 }

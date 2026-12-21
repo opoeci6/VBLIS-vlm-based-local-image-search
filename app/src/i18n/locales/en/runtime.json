@@ -101,6 +101,22 @@
     "invalidUrl": "This address is not valid. Enter an address that starts with https://.",
     "failed": "The download source could not be saved. Try again."
   },
+  "proxy": {
+    "title": "Proxy",
+    "description": "How VBLIS reaches the internet for updates, the AI engine and models. This computer and your home network never go through the proxy.",
+    "system": "Use the Windows settings",
+    "none": "No proxy",
+    "custom": "Custom",
+    "address": "Proxy address",
+    "addressHint": "An HTTP proxy, for example 127.0.0.1:7890.",
+    "currentProxy": "Right now: proxy {{address}}",
+    "currentDirect": "Right now: no proxy",
+    "socksNote": "Model downloads can't use a SOCKS proxy. If your proxy app also has an HTTP port, choose Custom and enter it.",
+    "save": "Save",
+    "saved": "Saved. The next download uses it.",
+    "invalidAddress": "This address is not valid. Enter it as host:port, for example 127.0.0.1:7890.",
+    "failed": "The proxy could not be saved. Try again."
+  },
   "stopped": {
     "title": "The VBLIS engine stopped unexpectedly",
     "exitCode": "Exit code: {{code}}",

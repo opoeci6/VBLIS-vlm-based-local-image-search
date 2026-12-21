@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../i18n';
-import { copyText, getPathForFile, getUpdatesApi, isDirectory, openInExplorer, pickFile, pickSavePath, translateElectronError } from './electron';
+import { copyText, getPathForFile, getProxyApi, getUpdatesApi, isDirectory, openInExplorer, pickFile, pickSavePath, translateElectronError } from './electron';
 
 describe('electron helpers', () => {
   afterEach(() => {
@@ -200,5 +200,21 @@ describe('getUpdatesApi', () => {
     expect(getUpdatesApi()).toBeNull();
     window.electronAPI = {};
     expect(getUpdatesApi()).toBeNull();
+  });
+});
+
+describe('getProxyApi', () => {
+  afterEach(() => { delete window.electronAPI; });
+
+  it('returns the proxy bridge when the app has one', () => {
+    const proxy = { get: vi.fn(), set: vi.fn() };
+    window.electronAPI = { proxy };
+    expect(getProxyApi()).toBe(proxy);
+  });
+
+  it('returns null in a browser or an Electron window without it', () => {
+    expect(getProxyApi()).toBeNull();
+    window.electronAPI = {};
+    expect(getProxyApi()).toBeNull();
   });
 });
