@@ -8,6 +8,7 @@ from collections import deque
 from pathlib import Path
 
 import model_source
+from outgoing_proxy import ProxySession
 
 WEIGHT_EXTENSIONS = {".safetensors", ".bin"}
 
@@ -330,7 +331,7 @@ class ModelDownloader:
             self._speed_window = deque()
             self._update_progress_metrics()
 
-            session = requests.Session()
+            session = ProxySession()   # the proxy of Settings, per request (outgoing_proxy.py)
             session.headers.update({
                 "User-Agent": "huggingface_hub/0.20.0 python/3.10 VBLIS/1.0"
             })
