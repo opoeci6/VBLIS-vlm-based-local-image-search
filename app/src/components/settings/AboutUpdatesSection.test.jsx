@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import i18n from '../../i18n';
 import { DISABLED_UPDATES, UpdatesContext } from '../../hooks/updatesContext';
 import { AboutUpdatesSection } from './AboutUpdatesSection';
@@ -18,7 +18,10 @@ const renderSection = (state, overrides = {}) => {
     setSchedule: vi.fn(),
     check: vi.fn(),
     install: vi.fn(),
+    download: vi.fn(),
+    cancel: vi.fn(),
     openReleasePage: vi.fn(),
+    showNotes: vi.fn(),
     ...overrides
   };
   render(<UpdatesContext.Provider value={updates}><AboutUpdatesSection /></UpdatesContext.Provider>);
@@ -27,7 +30,10 @@ const renderSection = (state, overrides = {}) => {
 const button = (name) => screen.queryByRole('button', { name });
 
 describe('AboutUpdatesSection', () => {
-  afterEach(cleanup);
+  afterEach(async () => {
+    cleanup();
+    await i18n.changeLanguage('en');
+  });
 
   it('says updates are not available where there is no transport', () => {
     render(<AboutUpdatesSection />);
@@ -97,7 +103,8 @@ describe('AboutUpdatesSection', () => {
     expect(screen.getByText('Download size: 1.46 GB')).toBeTruthy();
     expect(screen.getByText('This version also downloads 2 GB for the AI runtime when it first starts.')).toBeTruthy();
     fireEvent.click(button("What's new"));
-    expect(updates.openReleasePage).toHaveBeenCalledTimes(1);
+    expect(updates.showNotes).toHaveBeenCalledTimes(1);
+    expect(updates.openReleasePage).not.toHaveBeenCalled();
   });
 
   it('leaves out sizes that are unknown or zero', () => {
@@ -148,12 +155,12 @@ describe('AboutUpdatesSection', () => {
   });
 
   const ERRORS = [
-    ['offline', 'Could not reach GitHub. Check your connection and try again.'],
+    ['offline', 'Could not reach GitHub. Check your connection, or the proxy under Settings → Models and GPU, and try again.'],
     ['unavailable', 'GitHub did not answer as expected. Try again later.'],
     ['unverified', 'The update could not be verified, so it was not downloaded. Download it from the release page instead.'],
     ['no_installer', 'This release has no installer for this version. Download it from the release page.'],
-    ['download_failed', 'The download failed. Use Check now to try again.'],
-    ['disk_full', 'There is not enough disk space for the update.'],
+    ['download_failed', 'The download failed. Choose Update to try again.'],
+    ['disk_full', 'There is not enough disk space for the update. Free some space, then choose Update again.'],
     ['busy', 'VBLIS is busy with its AI runtime. Try again when that has finished.'],
     ['install_failed', 'The installer could not be started. Download the update from the release page.'],
   ];
@@ -168,7 +175,12 @@ describe('AboutUpdatesSection', () => {
     const updates = renderSection(makeState({ phase: 'error', latest: LATEST, error: { code } }));
     expect(screen.getByRole('alert').textContent).toBe(text);
     fireEvent.click(button("What's new"));
-    expect(updates.openReleasePage).toHaveBeenCalledTimes(1);
+    expect(updates.showNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send the owner of a server to the proxy setting of this app when GitHub cannot be reached', () => {
+    renderSection(makeState({ kind: 'server', phase: 'available', latest: { version: '0.10.2' }, error: { code: 'offline' } }));
+    expect(screen.getByRole('alert').textContent).toBe('Could not reach GitHub. Check your connection and try again.');
   });
 
   it('shows an unknown error code as a generic line', () => {
@@ -194,7 +206,7 @@ describe('AboutUpdatesSection', () => {
     expect(screen.getByRole('radiogroup', { name: '检查更新' })).toBeTruthy();
     expect(screen.getByLabelText('每次启动时')).toBeTruthy();
     fireEvent.click(button('更新内容'));
-    expect(updates.openReleasePage).toHaveBeenCalledTimes(1);
+    expect(updates.showNotes).toHaveBeenCalledTimes(1);
     expect(button('立即检查')).toBeTruthy();
     expect(screen.getByText('（便携版）')).toBeTruthy();
   });
@@ -208,5 +220,102 @@ describe('AboutUpdatesSection', () => {
     expect(screen.getByText('VBLIS 0.10.2 已准备好安装。')).toBeTruthy();
     expect(button('重启以更新')).toBeTruthy();
     expect(screen.getByText('或在关闭 VBLIS 时安装。')).toBeTruthy();
+  });
+
+  describe('the Update, Cancel and Restart buttons', () => {
+    it.each(['installer', 'dry-run'])('offers Update for an available update of a %s build, and downloads on a click', (kind) => {
+      const updates = renderSection(makeState({ kind, phase: 'available', latest: LATEST }));
+      fireEvent.click(button('Update'));
+      expect(updates.download).toHaveBeenCalledTimes(1);
+      expect(button('Cancel')).toBeNull();
+    });
+
+    it.each(['portable', 'dev', 'server'])('offers no Update on a %s build', (kind) => {
+      renderSection(makeState({ kind, phase: 'available', latest: LATEST }));
+      expect(button('Update')).toBeNull();
+      expect(button("What's new")).toBeTruthy();
+    });
+
+    it.each(['idle', 'checking', 'downloading', 'ready', 'installing', 'error'])('offers no Update while the phase is %s', (phase) => {
+      renderSection(makeState({ phase, latest: LATEST }));
+      expect(button('Update')).toBeNull();
+    });
+
+    it('keeps Update after a failed download, so a click tries again', () => {
+      const updates = renderSection(makeState({ phase: 'available', latest: LATEST, error: { code: 'download_failed' } }));
+      expect(screen.getByRole('alert').textContent).toBe('The download failed. Choose Update to try again.');
+      fireEvent.click(button('Update'));
+      expect(updates.download).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps Update when a re-check of a known update failed', () => {
+      renderSection(makeState({ phase: 'available', latest: LATEST, error: { code: 'offline' } }));
+      expect(button('Update')).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toContain('Could not reach GitHub.');
+    });
+
+    it('offers Cancel, and only Cancel, while downloading', () => {
+      const updates = renderSection(makeState({ phase: 'downloading', latest: LATEST, progress: { bytesDone: 1, bytesTotal: 10 } }));
+      expect(button('Update')).toBeNull();
+      fireEvent.click(button('Cancel'));
+      expect(updates.cancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not start a second download on a double click, and takes the button back when the call ends', async () => {
+      let finish;
+      const download = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+      renderSection(makeState({ phase: 'available', latest: LATEST }), { download });
+      fireEvent.click(button('Update'));
+      expect(button('Update').disabled).toBe(true);
+      fireEvent.click(button('Update'));
+      expect(download).toHaveBeenCalledTimes(1);
+      await act(async () => { finish(); });
+      expect(button('Update').disabled).toBe(false);
+    });
+
+    it('does not install twice on a double click of Restart to update', () => {
+      const install = vi.fn(() => new Promise(() => {}));
+      renderSection(makeState({ phase: 'ready', latest: LATEST }), { install });
+      fireEvent.click(button('Restart to update'));
+      fireEvent.click(button('Restart to update'));
+      expect(install).toHaveBeenCalledTimes(1);
+      expect(button('Restart to update').disabled).toBe(true);
+    });
+
+    it('does not cancel twice on a double click', () => {
+      const cancel = vi.fn(() => new Promise(() => {}));
+      renderSection(makeState({ phase: 'downloading', latest: LATEST }), { cancel });
+      fireEvent.click(button('Cancel'));
+      fireEvent.click(button('Cancel'));
+      expect(cancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('frees Update again when the phase changes, even if the call has not ended', () => {
+      const updates = { ...DISABLED_UPDATES, enabled: true, schedule: 'never', download: vi.fn(() => new Promise(() => {})) };
+      const view = (state) => <UpdatesContext.Provider value={{ ...updates, state }}><AboutUpdatesSection /></UpdatesContext.Provider>;
+      const { rerender } = render(view(makeState({ phase: 'available', latest: LATEST })));
+      fireEvent.click(button('Update'));
+      expect(button('Update').disabled).toBe(true);
+      rerender(view(makeState({ phase: 'downloading', latest: LATEST })));
+      expect(button('Update')).toBeNull();
+      rerender(view(makeState({ phase: 'available', latest: LATEST })));
+      expect(button('Update').disabled).toBe(false);
+    });
+
+    it('has the buttons in Chinese', async () => {
+      await i18n.changeLanguage('zh-CN');
+      renderSection(makeState({ phase: 'available', latest: LATEST, error: { code: 'download_failed' } }));
+      expect(button('更新')).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toBe('下载失败。请点击“更新”重试。');
+      cleanup();
+      renderSection(makeState({ phase: 'downloading', latest: LATEST }));
+      expect(button('取消')).toBeTruthy();
+    });
+
+    it('says in Chinese where to look for the proxy', async () => {
+      await i18n.changeLanguage('zh-CN');
+      renderSection(makeState({ phase: 'error', error: { code: 'offline' } }));
+      expect(screen.getByRole('alert').textContent).toBe('无法连接 GitHub。请检查网络，或“设置 → 模型与 GPU”中的代理设置，然后重试。');
+    });
   });
 });

@@ -5,7 +5,12 @@ owner's browser calls GET /app/updates?check=1 and the backend asks. The desktop
 Releases are GitHub releases of this repository, tagged vX.Y.Z or vX.Y.Z-pre (v0.10.1-rc.1). The
 runtime-packs release is no app release (its tag is no version), drafts are never listed, and a pre-release
 is offered only to a copy that is a pre-release itself. Nothing is downloaded or installed here: the result
-says what the newest version is and where its release page is.
+says what the newest version is, where its release page is and what its release notes say. A check that
+fails keeps the newest version known from the last check that worked, so a short network problem does not
+hide an update that was already found.
+
+The request goes through outgoing_proxy: the proxy chosen in Settings of the desktop app (its backend also
+answers an owner's browser on another device), else the usual proxy variables.
 
 Versions follow semantic versioning's precedence: 0.10.1-rc.1 < 0.10.1-rc.2 < 0.10.1 < 0.10.2, and numbers
 compare as numbers (0.10.0 > 0.9.0)."""
@@ -20,6 +25,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from outgoing_proxy import open_url
 from version import VERSION
 
 REPO = "opoeci6/VBLIS-vlm-based-local-image-search"
@@ -28,13 +34,16 @@ PAGE_PREFIX = f"https://github.com/{REPO}/releases/"
 PAGE_FALLBACK = f"https://github.com/{REPO}/releases"
 ENV_URL = "VBLIS_UPDATE_RELEASES_URL"   # replaces RELEASES_URL (https, or http to this computer), for tests
 TIMEOUT_SECONDS = 15
-MAX_BYTES = 2 * 1024 * 1024
+MAX_BYTES = 8 * 1024 * 1024   # as in the desktop app: 30 releases with long notes
+MAX_NOTES_CHARS = 20000
 
 OFFLINE = "offline"          # no answer: no network, DNS, timeout
 UNAVAILABLE = "unavailable"  # an answer that is no list of releases: rate limit, outage, bad JSON
 
 _NUMBER = r"(0|[1-9][0-9]*)"
 _IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+# Control characters except line feed and tab, and the characters that reverse the direction of text
+_NOT_IN_NOTES = re.compile("[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _VERSION = re.compile(rf"^v?{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-({_IDENTIFIER}(?:\.{_IDENTIFIER})*))?$")
 
 
@@ -114,7 +123,7 @@ def _fetch(url):
         "User-Agent": f"VBLIS/{VERSION}",
     })
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS, context=_ssl_context()) as response:
+        with open_url(request, TIMEOUT_SECONDS, _ssl_context()) as response:
             return response.status, response.read(MAX_BYTES)
     except urllib.error.HTTPError as e:   # an answer, with a status: 403 when rate limited, 5xx in an outage
         e.close()
@@ -126,9 +135,27 @@ def _page_url(release):
     return url if isinstance(url, str) and url.startswith(PAGE_PREFIX) else PAGE_FALLBACK
 
 
+def _clean_notes(body):
+    """The release's text for showing: line ends as \\n, no control or direction-changing characters, no
+    blank edges, at most MAX_NOTES_CHARS (cut at a line end when there is one, with a mark that it was cut).
+    None when there is no text. The desktop app does the same to the text it gets from GitHub."""
+    if not isinstance(body, str):
+        return None
+    text = _NOT_IN_NOTES.sub("", body.replace("\r\n", "\n").replace("\r", "\n")).strip()
+    if not text:
+        return None
+    if len(text) > MAX_NOTES_CHARS:
+        text = text[:MAX_NOTES_CHARS]
+        end = text.rfind("\n")
+        if end > 0:
+            text = text[:end]
+        text += "\n\n…"
+    return text
+
+
 def newest(releases, current):
-    """The newest release of the list that is strictly above `current`, as {"version", "published_at", "url"},
-    or None. Drafts, tags that are no versions and (unless `current` is a pre-release) pre-releases are skipped."""
+    """The newest release of the list that is strictly above `current`, as {"version", "published_at", "url",
+    "notes"}, or None. Drafts, tags that are no versions and (unless `current` is a pre-release) pre-releases are skipped."""
     current_key = parse_version(current)
     allow_pre = is_prerelease(current)
     best_key, best = None, None
@@ -150,6 +177,7 @@ def newest(releases, current):
                 "version": tag[1:] if tag.startswith("v") else tag,
                 "published_at": published if isinstance(published, str) else None,
                 "url": _page_url(release),
+                "notes": _clean_notes(release.get("body")),
             }
     return best
 
@@ -161,19 +189,21 @@ def _result(current, latest, now, error):
     return {"version": current, "latest": latest, "checked_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "error": error}
 
 
-def _check_once(current, fetch, now):
+def _check_once(current, fetch, now, known=None):
+    """`known` is the newest version of the last check that worked: a check that fails keeps it."""
+    known = None if known is None else dict(known)
     try:
         status, body = (fetch or _fetch)(releases_url())
     except (OSError, ValueError):   # no network; ValueError: a malformed URL from the override
-        return _result(current, None, now, OFFLINE)
+        return _result(current, known, now, OFFLINE)
     if status != 200:
-        return _result(current, None, now, UNAVAILABLE)
+        return _result(current, known, now, UNAVAILABLE)
     try:
         releases = json.loads(body)
     except (TypeError, ValueError):
-        return _result(current, None, now, UNAVAILABLE)
+        return _result(current, known, now, UNAVAILABLE)
     if not isinstance(releases, list):
-        return _result(current, None, now, UNAVAILABLE)
+        return _result(current, known, now, UNAVAILABLE)
     return _result(current, newest(releases, current), now, None)
 
 
@@ -206,7 +236,8 @@ def check(current=VERSION, fetch=None, now=None):
         with _lock:
             if _generation != seen and _last is not None:
                 return _copy(_last)
-        result = _check_once(current, fetch, now)
+            known = None if _last is None else _last["latest"]
+        result = _check_once(current, fetch, now, known)
         with _lock:
             _last = result
             _generation += 1

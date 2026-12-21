@@ -1,7 +1,8 @@
-// The updater: looks for a newer release on GitHub, checks it against the signed SHA256SUMS.txt,
-// downloads the installer in the background and installs it when the user restarts (or when the app is
-// closed). Nothing is trusted but the signature: the release list only says where to look, and every file
-// is compared with a hash from the signed list. Everything outside this file is injected (see
+// The updater: looks for a newer release on GitHub and checks it against the signed SHA256SUMS.txt. The
+// user is asked before anything is downloaded: download() fetches the installer in the background (cancel()
+// stops it, and a later download() resumes it), and install() starts it when the user restarts (or when
+// the app is closed). Nothing is trusted but the signature: the release list only says where to look, and
+// every file is compared with a hash from the signed list. Everything outside this file is injected (see
 // createUpdater), so tests run without Electron, a network or a process.
 //
 // State (getState), sent to the window as it changes:
@@ -10,12 +11,19 @@
 //             installer: an NSIS install, downloads and installs. portable, dev: tell only. dry-run: like
 //             installer, but install() only logs what it would run (local tests, never a packaged build).
 //   phase     idle | checking | available | downloading | ready | installing | error
-//   latest    null, or {version, publishedAt, installerBytes, packsBytes}. packsBytes is what the runtime
-//             packs of the new version would download for the variant in use (0: nothing, null: unknown).
+//             available: a verified update is known and waits for download() (builds that cannot
+//             download only tell). A download that failed (download_failed, disk_full), a cancelled one
+//             and a check that could not reach GitHub while an update was known all go back to available,
+//             so the user can press Update again without a new check.
+//   latest    null, or {version, publishedAt, installerBytes, packsBytes, notes}. packsBytes is what the
+//             runtime packs of the new version would download for the variant in use (0: nothing, null:
+//             unknown). notes is the release text (plain text, untrusted, may be null). While a new check
+//             runs, the latest known update stays in place.
 //   progress  null, or {bytesDone, bytesTotal} while downloading
 //   error     null, or {code}: offline | unavailable | unverified | no_installer | download_failed |
 //             disk_full | busy | install_failed. `latest` stays set when the release is known, so the
-//             window can still offer the release page.
+//             window can still offer the release page. In phase available it says why the last download
+//             or check failed.
 //   checkedAt ISO time of the last answer from GitHub, or null
 import crypto from 'node:crypto';
 import nodeFs from 'node:fs';
@@ -89,6 +97,8 @@ export function createUpdater(options) {
   const subscribers = new Set();
   const abort = new AbortController();
   let htmlUrl = null; // of the release in `latest`, already checked (releases.js)
+  let verified = null; // {part: {name, size, sha256}, url} of the installer that was checked against the signed list
+  let downloadAbort = null; // stops the download that is running (cancel), and only that one
   let readyFile = null; // the verified installer, in phase ready
   let readyHash = null; // the signed SHA-256 it was downloaded against (checked again before it is started)
   let quitInstallStarted = false;
@@ -145,6 +155,16 @@ export function createUpdater(options) {
     s.progress = null;
     readyFile = null;
     readyHash = null;
+    verified = null;
+    emit();
+  }
+
+  // Back to a verified update that waits for the user, `error` says what went wrong on the way (or null)
+  function backToAvailable(code, detail) {
+    if (code) logger.warn?.(`[Updates] ${code}${detail ? `: ${detail}` : ''}`);
+    s.phase = 'available';
+    s.error = code ? { code } : null;
+    s.progress = null;
     emit();
   }
 
@@ -216,23 +236,32 @@ export function createUpdater(options) {
     }
   }
 
+  // The check stops at `available`: the installer is only requested when the user asks (download).
   async function runCheck() {
+    // An update that is known now (verified, waiting) survives a check that cannot reach GitHub. Any real
+    // answer replaces it. `latest` and the release page stay in place while the check runs.
+    const known = verified ? { latest: s.latest, htmlUrl, verified } : null;
+    verified = null;
     s.phase = 'checking';
     s.error = null;
-    s.latest = null;
     s.progress = null;
     readyFile = null;
-    htmlUrl = null;
     emit();
 
     let release;
     try {
       release = await findUpdate({ fetch: fetchFn, currentVersion, url: releasesUrl, signal: abort.signal });
     } catch (error) {
-      return failFrom(error);
+      if (!known) {
+        s.latest = null;
+        htmlUrl = null;
+      }
+      return checkFailed(error, known);
     }
     s.checkedAt = new Date(now()).toISOString();
     if (!release) {
+      s.latest = null;
+      htmlUrl = null;
       s.phase = 'idle';
       emit();
       return undefined;
@@ -241,13 +270,19 @@ export function createUpdater(options) {
     const name = installerName(release.version);
     const installer = release.assets.get(name) ?? null;
     htmlUrl = release.htmlUrl;
-    s.latest = { version: release.version, publishedAt: release.publishedAt, installerBytes: installer ? installer.size : null, packsBytes: null };
+    s.latest = {
+      version: release.version,
+      publishedAt: release.publishedAt,
+      installerBytes: installer ? installer.size : null,
+      packsBytes: null,
+      notes: release.notes ?? null,
+    };
 
     let sums;
     try {
       sums = await loadSignedSums(release);
     } catch (error) {
-      return failFrom(error);
+      return checkFailed(error, known);
     }
 
     const hash = sums.get(name);
@@ -257,11 +292,25 @@ export function createUpdater(options) {
     }
 
     s.latest.packsBytes = await packsBytesOf(release, sums);
+    verified = { part: { name, size: installer.size, sha256: hash }, url: installer.url };
     s.phase = 'available';
     emit();
-    if (!canDownload) return undefined;
-    downloadPromise = download({ name, size: installer.size, sha256: hash }, installer.url);
     return undefined;
+  }
+
+  // A check that failed: when GitHub could not be reached and an update was known, that update stays on offer
+  function checkFailed(error, known) {
+    const isUpdateError = error instanceof UpdateError;
+    const code = isUpdateError ? error.code : 'unavailable';
+    const detail = isUpdateError ? error.detail : String(error?.message ?? error);
+    if (!isUpdateError) logger.error?.('[Updates] Unexpected error:', error);
+    if (known && (code === 'offline' || code === 'unavailable')) {
+      s.latest = known.latest;
+      htmlUrl = known.htmlUrl;
+      verified = known.verified;
+      return backToAvailable(code, detail);
+    }
+    return fail(code, detail);
   }
 
   function failFrom(error) {
@@ -272,9 +321,13 @@ export function createUpdater(options) {
 
   // ---- downloading ------------------------------------------------------------------------
 
-  // downloadPart resumes a partial file and reuses a complete one whose SHA-256 matches (without a request)
-  async function download(part, url) {
+  // downloadPart resumes a partial file and reuses a complete one whose SHA-256 matches (without a request).
+  // It never throws. Each download has its own AbortController, so cancel() stops this one only.
+  async function runDownload(part, url) {
+    const controller = new AbortController();
+    downloadAbort = controller;
     s.phase = 'downloading';
+    s.error = null;
     s.progress = { bytesDone: 0, bytesTotal: part.size };
     emit();
     try {
@@ -283,7 +336,7 @@ export function createUpdater(options) {
         url,
         dir: downloadDir,
         fetch: fetchFn,
-        signal: abort.signal,
+        signal: AbortSignal.any([abort.signal, controller.signal]),
         onProgress: ({ bytesDone, bytesTotal }) => {
           s.progress = { bytesDone, bytesTotal };
           emit({ throttle: true });
@@ -296,9 +349,22 @@ export function createUpdater(options) {
       s.error = null;
       emit();
     } catch (error) {
+      // A cancel is what the user's own controller says, not what the error looks like: a network failure
+      // that comes with a "cancelled" code is still a failure. The partial file stays and resumes.
+      if (controller.signal.aborted && !abort.signal.aborted) {
+        backToAvailable(null);
+        return;
+      }
       const problem = error instanceof RuntimeError ? error : fromFsError(error);
-      const code = problem.code === 'disk_full' ? 'disk_full' : problem.code === 'hash_mismatch' ? 'unverified' : 'download_failed';
-      fail(code, `${problem.code}: ${problem.detail}`);
+      const detail = `${problem.code}: ${problem.detail}`;
+      if (problem.code === 'hash_mismatch') {
+        fail('unverified', detail);
+      } else {
+        // The release is still verified: the user can press Update again without a new check
+        backToAvailable(problem.code === 'disk_full' ? 'disk_full' : 'download_failed', detail);
+      }
+    } finally {
+      if (downloadAbort === controller) downloadAbort = null;
     }
   }
 
@@ -312,7 +378,7 @@ export function createUpdater(options) {
       return () => subscribers.delete(callback);
     },
 
-    // Resolves when the check is done; a download that follows goes on in the background (state events)
+    // Resolves when the check is done. An update waits in phase `available` until the user asks for it.
     async check() {
       if (WORKING_PHASES.has(s.phase)) return getState();
       checkPromise = runCheck().catch(failFrom);
@@ -320,7 +386,27 @@ export function createUpdater(options) {
       return getState();
     },
 
-    // Test helper: resolves when the check and the download after it have ended
+    // "Update": starts the download of the verified installer, and does not wait for it (the state goes
+    // out as it changes, phase `downloading` is already set in the answer). Only from `available`, and only
+    // in builds that install; anything else changes nothing. A second call while it runs does nothing.
+    async download() {
+      if (s.phase !== 'available' || !canDownload || !verified) return getState();
+      downloadPromise = runDownload(verified.part, verified.url);
+      return getState();
+    },
+
+    // Stops the download that is running and waits until it has ended. Back in `available` with the same
+    // update, so download() can start again; the partial file stays and is resumed. If the file was just
+    // finished, it stays `ready`: a verified installer is never thrown away. Anything else changes nothing.
+    async cancel() {
+      if (s.phase !== 'downloading' || !downloadAbort) return getState();
+      const running = downloadPromise;
+      downloadAbort.abort();
+      await running;
+      return getState();
+    },
+
+    // Test helper: resolves when the check and the download have ended
     async whenIdle() {
       await checkPromise;
       await downloadPromise;
@@ -441,6 +527,7 @@ export function createUpdater(options) {
     dispose() {
       clearTimeout(emitTimer);
       abort.abort();
+      downloadAbort?.abort();
     },
   };
   return api;

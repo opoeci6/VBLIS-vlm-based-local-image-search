@@ -29,7 +29,7 @@ VBLIS is a powerful, privacy-focused local image search application that uses ad
 - **English and Simplified Chinese**: The interface follows the Windows language, or the language you choose in the settings.
 - **Server Mode**: Use your library from browsers on other devices, phones included, with an account for each person and per-account permissions. Turn on **Share on my network** in the Windows app's Settings, or run VBLIS as a server on Linux (also in Docker) or Windows. See [SERVER.md](SERVER.md).
 - **Replica Mode**: Index on your PC, export the index into one file, and import it on a small machine (an Orange Pi, a NAS, a server) that then serves the library read-only without indexing anything itself. See [SERVER.md](SERVER.md).
-- **Updates**: VBLIS can check GitHub for a new version (never, at every start, daily or weekly; it asks you once). The installed version downloads it in the background and installs it when you restart; it installs only files that match the release's signed list of fingerprints. The portable version and servers tell you about it.
+- **Updates**: VBLIS can check GitHub for a new version (never, at every start, daily or weekly; it asks you once) and shows its release notes. In the installed version, **Update** downloads it and it installs when you restart; nothing downloads until you choose to, and VBLIS installs only files that match the release's signed list of fingerprints. The portable version and servers tell you about it.
 
 ## System Requirements
 
@@ -90,11 +90,13 @@ For a server on Linux or in Docker, follow [SERVER.md](SERVER.md) instead. The r
 12. **Language**: Choose English or Simplified Chinese in the settings, or let VBLIS follow Windows. Searching works best with English queries; in Chinese, use common words.
 13. **Share on Your Network**: Turn on **Share on my network** in the settings, add an account for each person with **Manage accounts**, and open one of the addresses it shows in a browser on a phone or another computer. Sharing uses HTTPS with a certificate the app makes itself, so each browser shows a warning on the first visit; the app explains how to continue. Sharing lasts while the app is open. See [SERVER.md](SERVER.md) for HTTPS, permissions and running VBLIS as a server.
 14. **Copy the Index to Another Device**: In the settings, **Library** → **Export for another device** writes the index into one file. Import it on the other machine with `import-index`, which maps your PC's folders to where the pictures are there; see [SERVER.md](SERVER.md).
-15. **Updates**: **Settings** → **About and updates** shows your version, **Check now** and how often VBLIS checks (never, at every start, daily or weekly). A check asks GitHub for the list of VBLIS releases; nothing about your pictures or folders is sent. When the installed version has downloaded an update, choose **Restart to update**, or it installs when you close VBLIS.
+15. **Updates**: **Settings** → **About and updates** shows your version, **Check now** and how often VBLIS checks (never, at every start, daily or weekly). A check asks GitHub for the list of VBLIS releases; nothing about your pictures or folders is sent. **What's new** shows the release notes of a new version. In the installed version, **Update** downloads it (you can cancel, and continue later); then choose **Restart to update**, or it installs when you close VBLIS.
+16. **Proxy** (Windows app): VBLIS uses the proxy set in Windows for everything it downloads: updates, the AI engine and models. **Settings** → **Models and GPU** → **Proxy** changes that to no proxy or to your own HTTP proxy, for example `127.0.0.1:7890`; the next download uses it, without a restart. The same setting is on the first-start setup screen. Your PC itself and your home network never go through the proxy. SOCKS proxies and proxies that ask for a password are not supported.
 
 ## Upgrading
 
-- **From v0.10.0 or older to v0.10.1:** install v0.10.1 by hand once (older versions can't update themselves). From then on VBLIS can download and install new versions for you.
+- **From v0.10.0 or older:** install the newest version by hand once (these versions can't update themselves). From then on VBLIS can download and install new versions for you.
+- **From v0.10.1:** VBLIS downloads v0.10.2 by itself when it finds it. From v0.10.2 on, it asks first.
 - **From v0.7.x to v0.8.0:** the download is small now. The first start downloads the AI engine once (see [How to Use](#how-to-use)); updates after that keep it. Your index, models, settings and accounts are kept and nothing needs re-indexing. If you choose the DirectML engine, it downloads its own copy of the model you use (the ONNX version) the first time; the index stays. When you turn on **Share on my network**, Windows asks again whether to let VBLIS through the firewall, because the search engine now runs as `python.exe` from the app's folder: allow it on private networks.
 - **Uninstalling** removes the downloaded AI engine (`%LOCALAPPDATA%\VBLIS\runtime`) and keeps your index, models and settings. An installation for all users leaves the AI engine in place and says where it is.
 - Your index, downloaded models and settings are kept. The installer keeps them in `%LOCALAPPDATA%\VBLIS`, and the portable version in the `VBLIS-data` folder next to `VBLIS.exe`. When you install over an older version, its data is moved there automatically.
@@ -120,7 +122,8 @@ For a server on Linux or in Docker, follow [SERVER.md](SERVER.md) instead. The r
 - [x] Replica mode: index on a PC and search a copy of the index on a small machine.
 - [x] NVIDIA RTX 50-series GPUs.
 - [x] Anime characters by name.
-- [x] Update notifications, and download and install for the installed version.
+- [x] Update notifications with release notes, and download and install for the installed version.
+- [x] Proxy settings for downloads.
 
 ## Credits
 

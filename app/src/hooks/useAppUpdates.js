@@ -14,8 +14,12 @@ import { readJson, writeJson } from '../utils/storage';
 // State (the desktop shape): { version, kind, phase, latest, progress, error, checkedAt }
 //  kind:  'installer' | 'portable' | 'dev' | 'dry-run' | 'server'
 //  phase: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'installing' | 'error'
-//  latest: null | { version, publishedAt, installerBytes, packsBytes, url? }  (url: the release page, server only)
+//  latest: null | { version, publishedAt, installerBytes, packsBytes, notes, url? }
+//    notes: the release notes as Markdown (untrusted text from GitHub) or null; url: the release page, server only
 //  error: null | { code }
+// An installed build stops at 'available' until the user chooses Update (download()). A failed download goes back to
+// 'available' with an error, so Update stays there for another try; cancel() ends there too, without an error.
+// While 'checking', `latest` may still hold the update that was known before.
 
 export const SCHEDULE_STORAGE_KEY = 'vblis.updates.schedule';
 export const LAST_CHECK_STORAGE_KEY = 'vblis.updates.lastCheck';
@@ -34,9 +38,11 @@ export const DISABLED_STATE = Object.freeze({
   version: '', kind: null, phase: 'idle', latest: null, progress: null, error: null, checkedAt: null
 });
 
-// An update is there for the user: found, on its way, or ready. A failed step that still knows the release counts too.
+// An update is there for the user: found, on its way, or ready. A failed step that still knows the release counts too,
+// and so does a re-check of a known update (the dot on the gear must not flicker while it runs).
 export const hasUpdateAvailable = (state) => (
-  ['available', 'downloading', 'ready'].includes(state.phase) || Boolean(state.latest && state.error)
+  ['available', 'downloading', 'ready'].includes(state.phase)
+  || Boolean(state.latest && (state.error || state.phase === 'checking'))
 );
 
 const readSchedule = () => {
@@ -63,6 +69,7 @@ export const mapServerState = (data) => {
       publishedAt: data.latest.published_at ?? null,
       installerBytes: null,
       packsBytes: null,
+      notes: typeof data.latest.notes === 'string' ? data.latest.notes : null,
       url: typeof data.latest.url === 'string' ? data.latest.url : null
     }
     : null;
@@ -100,7 +107,8 @@ const desktopTransport = (api) => ({
   check: () => api.check()
 });
 
-// `updates` is { enabled, state, schedule, setSchedule, check, install, openReleasePage }. Call it once, in App.
+// `updates` is { enabled, state, schedule, setSchedule, check, install, download, cancel, openReleasePage }.
+// Call it once, in App (which adds showNotes for the release notes window).
 export const useAppUpdates = () => {
   const { mode, isOwner } = useSession();
   const desktopApi = getUpdatesApi();
@@ -172,6 +180,25 @@ export const useAppUpdates = () => {
     }
   }, [transport]);
 
+  // Update and Cancel of the installed app. A bridge from an older build may not have them.
+  const download = useCallback(async () => {
+    if (transport?.kind !== 'desktop' || typeof transport.api.download !== 'function') return;
+    try {
+      await transport.api.download();
+    } catch {
+      // The main process reports a failed download through its state.
+    }
+  }, [transport]);
+
+  const cancel = useCallback(async () => {
+    if (transport?.kind !== 'desktop' || typeof transport.api.cancel !== 'function') return;
+    try {
+      await transport.api.cancel();
+    } catch {
+      // The state tells what became of the download.
+    }
+  }, [transport]);
+
   const openReleasePage = useCallback(async () => {
     if (!transport) return;
     if (transport.kind === 'desktop') {
@@ -220,6 +247,8 @@ export const useAppUpdates = () => {
     setSchedule,
     check,
     install,
+    download,
+    cancel,
     openReleasePage
-  }), [transport, state, schedule, setSchedule, check, install, openReleasePage]);
+  }), [transport, state, schedule, setSchedule, check, install, download, cancel, openReleasePage]);
 };

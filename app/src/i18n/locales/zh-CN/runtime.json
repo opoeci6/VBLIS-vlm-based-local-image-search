@@ -101,6 +101,22 @@
     "invalidUrl": "地址无效。请输入以 https:// 开头的地址。",
     "failed": "无法保存下载来源。请重试。"
   },
+  "proxy": {
+    "title": "代理",
+    "description": "VBLIS 下载更新、AI 引擎和模型时如何连接互联网。本机和家庭网络始终不经过代理。",
+    "system": "使用 Windows 的设置",
+    "none": "不使用代理",
+    "custom": "自定义",
+    "address": "代理地址",
+    "addressHint": "HTTP 代理，例如 127.0.0.1:7890。",
+    "currentProxy": "当前：代理 {{address}}",
+    "currentDirect": "当前：未使用代理",
+    "socksNote": "模型下载无法使用 SOCKS 代理。如果代理软件还提供 HTTP 端口，请选择“自定义”并填写该端口。",
+    "save": "保存",
+    "saved": "已保存，下次下载时生效。",
+    "invalidAddress": "地址无效。请按“主机:端口”填写，例如 127.0.0.1:7890。",
+    "failed": "无法保存代理设置，请重试。"
+  },
   "stopped": {
     "title": "VBLIS 引擎意外停止",
     "exitCode": "退出代码：{{code}}",

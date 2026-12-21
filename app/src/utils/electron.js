@@ -28,6 +28,9 @@ export const pickSavePath = async (kind) => (
 // without one (a browser, the dev page).
 export const getUpdatesApi = () => window.electronAPI?.updates ?? null;
 
+// The proxy bridge of the Windows app ({ get, set }), or null without one (a browser, the dev page, a server).
+export const getProxyApi = () => window.electronAPI?.proxy ?? null;
+
 export const isDirectory = async (path) => (
   window.electronAPI?.isDirectory ? window.electronAPI.isDirectory(path) : false
 );

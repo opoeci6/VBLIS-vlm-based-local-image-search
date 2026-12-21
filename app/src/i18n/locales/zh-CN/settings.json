@@ -488,14 +488,24 @@
       "installing": "正在安装…"
     },
     "whatsNew": "更新内容",
+    "update": "更新",
+    "cancel": "取消",
     "restart": "重启以更新",
+    "openReleasePage": "打开发布页面",
+    "notes": {
+      "title": "VBLIS {{version}} 更新内容",
+      "published": "发布于 {{date}}",
+      "empty": "此版本没有更新说明。",
+      "label": "更新说明"
+    },
     "errors": {
       "offline": "无法连接 GitHub。请检查网络后重试。",
+      "offlineDesktop": "无法连接 GitHub。请检查网络，或“设置 → 模型与 GPU”中的代理设置，然后重试。",
       "unavailable": "GitHub 未正常响应，请稍后重试。",
       "unverified": "无法验证此更新，因此未下载。请改为从发布页面下载。",
       "no_installer": "此发布没有对应的安装程序。请从发布页面下载。",
-      "download_failed": "下载失败。请点击“立即检查”重试。",
-      "disk_full": "磁盘空间不足，无法下载更新。",
+      "download_failed": "下载失败。请点击“更新”重试。",
+      "disk_full": "磁盘空间不足，无法下载更新。请腾出空间后再点击“更新”。",
       "busy": "VBLIS 正在处理 AI 运行环境，请完成后再试。",
       "install_failed": "无法启动安装程序。请从发布页面下载更新。",
       "unknown": "检查更新失败，请稍后重试。"
