@@ -23,6 +23,7 @@ import { DragOverlay } from './components/common/DragOverlay';
 import { Toast } from './components/common/Toast';
 import { BackToTop } from './components/common/BackToTop';
 import { UpdatePrompt } from './components/updates/UpdatePrompt';
+import { UpdateNotesDialog } from './components/updates/UpdateNotesDialog';
 import { AppHeader } from './components/layout/AppHeader';
 import { IndexingStatusBar } from './components/status/IndexingStatusBar';
 import { IndexingErrorsAlert } from './components/status/IndexingErrorsAlert';
@@ -67,8 +68,13 @@ function App() {
   const { theme, setTheme, uiTheme, setUiTheme } = useThemePreferences();
   const { toast, setToast } = useToast();
   // New versions of VBLIS: the one-time question, the dot on the gear, the toasts and Settings -> About and updates
-  const updates = useAppUpdates();
-  useUpdateToasts(updates, setToast);
+  const appUpdates = useAppUpdates();
+  // The release notes window ("What's new in VBLIS x.y.z"); the toast, Settings and the window itself open it.
+  const [showUpdateNotes, setShowUpdateNotes] = useState(false);
+  const openUpdateNotes = useCallback(() => setShowUpdateNotes(true), []);
+  const closeUpdateNotes = useCallback(() => setShowUpdateNotes(false), []);
+  const updates = useMemo(() => ({ ...appUpdates, showNotes: openUpdateNotes }), [appUpdates, openUpdateNotes]);
+  useUpdateToasts(updates, setToast, showUpdateNotes);
   const queue = useTaskQueue(API_BASE, setToast);
   const { status, setStatus, showErrorAlert, setShowErrorAlert, isCancellingIndexing, handleCancelIndexing } = useBackendStatus({ setToast });
   // Whether the library is a read-only copy of an index made on another computer (and what is known about it):
@@ -580,6 +586,9 @@ function App() {
 
       {/* Lightbox Modal */}
       <MediaLightbox selectedImage={selectedImage} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} navItems={windowViewer.items ?? lightboxItems} onShowCharacter={showCharacter} onCharactersChanged={handleCharactersChanged} onFindSimilar={showSimilar} extraAction={windowViewer.extraAction} />
+
+      {/* What's new in the latest VBLIS (same level as the full-size view, and after it, so it is on top) */}
+      <UpdateNotesDialog open={showUpdateNotes} onClose={closeUpdateNotes} uiTheme={uiTheme} />
 
       {/* Global toast notification system */}
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}

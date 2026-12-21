@@ -29,6 +29,8 @@ const installUpdatesApi = (initial = makeState()) => {
     getState: vi.fn(() => Promise.resolve(initial)),
     check: vi.fn(() => Promise.resolve()),
     install: vi.fn(() => Promise.resolve()),
+    download: vi.fn(() => Promise.resolve()),
+    cancel: vi.fn(() => Promise.resolve()),
     openReleasePage: vi.fn(() => Promise.resolve()),
     onState: vi.fn((callback) => {
       listeners.add(callback);
@@ -99,21 +101,54 @@ describe('useAppUpdates: desktop transport', () => {
     await flush();
     await act(async () => { await result.current.check(); });
     await act(async () => { await result.current.install(); });
+    await act(async () => { await result.current.download(); });
+    await act(async () => { await result.current.cancel(); });
     await act(async () => { await result.current.openReleasePage(); });
     expect(api.check).toHaveBeenCalledTimes(1);
     expect(api.install).toHaveBeenCalledTimes(1);
+    expect(api.download).toHaveBeenCalledTimes(1);
+    expect(api.cancel).toHaveBeenCalledTimes(1);
     expect(api.openReleasePage).toHaveBeenCalledTimes(1);
     expect(requestJson).not.toHaveBeenCalled();
+  });
+
+  it('follows the states a download and a cancel push', async () => {
+    const { api, emit } = installUpdatesApi(makeState({ phase: 'available', latest: LATEST }));
+    const { result } = renderUpdates();
+    await flush();
+    await act(async () => { await result.current.download(); });
+    emit(makeState({ phase: 'downloading', latest: LATEST, progress: { bytesDone: 1, bytesTotal: 10 } }));
+    expect(result.current.state.phase).toBe('downloading');
+    await act(async () => { await result.current.cancel(); });
+    emit(makeState({ phase: 'available', latest: LATEST }));
+    expect(result.current.state.phase).toBe('available');
+    expect(api.download).toHaveBeenCalledTimes(1);
+    expect(api.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps working with a bridge from an older build that has no download or cancel', async () => {
+    const { api } = installUpdatesApi();
+    delete api.download;
+    delete api.cancel;
+    const { result } = renderUpdates();
+    await flush();
+    await act(async () => { await result.current.download(); });
+    await act(async () => { await result.current.cancel(); });
+    expect(result.current.enabled).toBe(true);
   });
 
   it('does not throw when the bridge rejects', async () => {
     const { api } = installUpdatesApi();
     api.check.mockRejectedValue(new Error('x'));
     api.install.mockRejectedValue(new Error('x'));
+    api.download.mockRejectedValue(new Error('x'));
+    api.cancel.mockRejectedValue(new Error('x'));
     const { result } = renderUpdates();
     await flush();
     await act(async () => { await result.current.check(); });
     await act(async () => { await result.current.install(); });
+    await act(async () => { await result.current.download(); });
+    await act(async () => { await result.current.cancel(); });
   });
 
   it('prefers the desktop bridge to the server', async () => {
@@ -139,7 +174,7 @@ describe('useAppUpdates: server transport', () => {
       version: '0.10.1',
       kind: 'server',
       phase: 'available',
-      latest: { version: '0.10.2', publishedAt: '2026-12-20T10:00:00Z', installerBytes: null, packsBytes: null, url: 'https://github.com/o/r/releases/tag/v0.10.2' },
+      latest: { version: '0.10.2', publishedAt: '2026-12-20T10:00:00Z', installerBytes: null, packsBytes: null, notes: null, url: 'https://github.com/o/r/releases/tag/v0.10.2' },
       progress: null,
       error: null,
       checkedAt: '2026-12-21T10:00:00Z'
@@ -201,12 +236,31 @@ describe('useAppUpdates: server transport', () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it('has no install', async () => {
+  it('has no install, download or cancel', async () => {
     requestJson.mockResolvedValue(serverAnswer());
     const { result } = renderUpdates(session());
     await flush();
     await act(async () => { await result.current.install(); });
+    await act(async () => { await result.current.download(); });
+    await act(async () => { await result.current.cancel(); });
     expect(requestJson).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes the release notes of the server on, as text or as null', async () => {
+    requestJson.mockResolvedValueOnce(serverAnswer({ latest: { version: '0.10.2', notes: '## New\n- a thing' } }));
+    const { result } = renderUpdates(session());
+    await flush();
+    expect(result.current.state.latest.notes).toBe('## New\n- a thing');
+    expect(mapServerState({ version: '1', latest: { version: '2' } }).latest.notes).toBeNull();
+    expect(mapServerState({ version: '1', latest: { version: '2', notes: null } }).latest.notes).toBeNull();
+    expect(mapServerState({ version: '1', latest: { version: '2', notes: { html: '<b>' } } }).latest.notes).toBeNull();
+  });
+
+  it('keeps the update and its notes next to a failed check', () => {
+    const state = mapServerState({ version: '1', latest: { version: '2', notes: 'n' }, error: 'offline', checked_at: null });
+    expect(state.phase).toBe('available');
+    expect(state.latest.notes).toBe('n');
+    expect(state.error).toEqual({ code: 'offline' });
   });
 
   it('maps no latest and an error to the error phase, and neither to idle', () => {
@@ -357,6 +411,8 @@ describe('hasUpdateAvailable', () => {
     ['an error without a release', makeState({ phase: 'error', error: { code: 'offline' } }), false],
     ['idle', makeState(), false],
     ['checking', makeState({ phase: 'checking' }), false],
+    ['a re-check of a known update', makeState({ phase: 'checking', latest: LATEST }), true],
+    ['available with a failed download', makeState({ phase: 'available', latest: LATEST, error: { code: 'download_failed' } }), true],
   ])('%s', (_name, state, expected) => {
     expect(hasUpdateAvailable(state)).toBe(expected);
   });

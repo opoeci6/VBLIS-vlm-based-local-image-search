@@ -6,6 +6,8 @@ export const STATE_CHANNEL = 'updates:state';
 export function registerUpdatesIpc({ handleTrusted, updater, getWindow }) {
   handleTrusted('updates:getState', () => updater.getState());
   handleTrusted('updates:check', () => updater.check());
+  handleTrusted('updates:download', () => updater.download());
+  handleTrusted('updates:cancel', () => updater.cancel());
   handleTrusted('updates:install', () => updater.install());
   handleTrusted('updates:openReleasePage', async () => ({ success: await updater.openReleasePage() }));
 

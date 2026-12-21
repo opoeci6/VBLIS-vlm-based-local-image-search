@@ -9,7 +9,7 @@ import { UPDATE_PUBLIC_KEY_PEM } from './publicKey.js';
 import { createUpdater } from './updater.js';
 import { RuntimeError } from '../runtime/errors.js';
 import { makeManifest } from '../runtime/test-helpers.js';
-import { downloadUrl, fetchFor, makeFetch, makeKeyPair, makeTempDir, quiet, releaseEntry, removeTempDir, sha256, signedRelease } from './test-helpers.js';
+import { API_URL, downloadUrl, fetchFor, makeFetch, makeKeyPair, makeTempDir, quiet, releaseEntry, removeTempDir, sha256, signedRelease } from './test-helpers.js';
 
 const KEY = makeKeyPair();
 const OTHER_KEY = makeKeyPair();
@@ -80,9 +80,11 @@ function build({ release = {}, mutate, list, current = '0.10.0', kind = 'install
   return { updater, signed, fetchFn, events, downloadPart, openExternal, spawnInstaller, states };
 }
 
+// The check stops at `available`; the user's "Update" is download()
 async function ready(options) {
   const ctx = build(options);
   await ctx.updater.check();
+  await ctx.updater.download();
   await ctx.updater.whenIdle();
   expect(ctx.updater.getState().phase, JSON.stringify(ctx.updater.getState())).toBe('ready');
   return ctx;
@@ -118,7 +120,7 @@ describe('state', () => {
     updater.subscribe(() => {
       throw new Error('boom');
     });
-    await expect(updater.check()).resolves.toMatchObject({ phase: 'ready' });
+    await expect(updater.check()).resolves.toMatchObject({ phase: 'available' });
   });
 
   it('treats an unknown kind as dev (it never downloads)', async () => {
@@ -167,6 +169,8 @@ describe('check: up to date, offline, unavailable', () => {
     routes.set(url, JSON.stringify([signed.entry]));
     for (const [u, body] of signed.routes) routes.set(u, body);
     await updater.check();
+    expect(updater.getState()).toMatchObject({ phase: 'available', error: null });
+    await updater.download();
     await updater.whenIdle();
     expect(updater.getState()).toMatchObject({ phase: 'ready', error: null });
   });
@@ -185,6 +189,7 @@ describe('check: up to date, offline, unavailable', () => {
     const gate = { release: null };
     const ctx = build({ hold: phase === 'downloading' ? gate : null });
     await ctx.updater.check();
+    await ctx.updater.download();
     await vi.waitFor(() => expect(ctx.updater.getState().phase).toBe(phase === 'downloading' ? 'downloading' : 'ready'));
     if (phase === 'installing') await ctx.updater.install();
     const calls = ctx.fetchFn.calls.length;
@@ -196,17 +201,50 @@ describe('check: up to date, offline, unavailable', () => {
 });
 
 describe('check: an update for the installer build', () => {
-  it('verifies, downloads, and is ready', async () => {
-    const { updater, states, downloadPart, signed } = build();
+  it('verifies and stops at available: the installer is not requested until the user asks', async () => {
+    const { updater, states, downloadPart, signed, fetchFn } = build();
     const state = await updater.check();
-    expect(state.phase).not.toBe('checking');
+    await updater.whenIdle();
+    expect(state).toEqual(updater.getState());
+    expect(phasesOf(states)).toEqual(['checking', 'available']);
+    expect(updater.getState()).toEqual({
+      version: '0.10.0',
+      kind: 'installer',
+      phase: 'available',
+      latest: { version: '0.10.1', publishedAt: '2026-12-15T10:00:00Z', installerBytes: signed.installer.length, packsBytes: null, notes: null },
+      progress: null,
+      error: null,
+      checkedAt: '2026-12-15T12:00:00.000Z',
+    });
+    expect(downloadPart).not.toHaveBeenCalled();
+    expect(fetchFn.calls).not.toContain(downloadUrl('v0.10.1', INSTALLER));
+    // nothing can be installed yet
+    await updater.install();
+    expect(updater.installOnQuit()).toBeNull();
+    expect(updater.getState().phase).toBe('available');
+  });
+
+  it('puts the release notes into latest', async () => {
+    const { updater } = build({ release: { body: '## Fixes\r\n- one' } });
+    await updater.check();
+    expect(updater.getState().latest.notes).toBe('## Fixes\n- one');
+  });
+
+  it('verifies, downloads when asked, and is ready', async () => {
+    const gate = { release: null };
+    const { updater, states, downloadPart, signed } = build({ hold: gate });
+    await updater.check();
+    const started = await updater.download();
+    expect(started.phase).toBe('downloading'); // the answer does not wait for the download
+    expect(started.progress).toEqual({ bytesDone: 10, bytesTotal: signed.installer.length });
+    gate.release();
     await updater.whenIdle();
     expect(phasesOf(states)).toEqual(['checking', 'available', 'downloading', 'ready']);
     expect(updater.getState()).toEqual({
       version: '0.10.0',
       kind: 'installer',
       phase: 'ready',
-      latest: { version: '0.10.1', publishedAt: '2026-12-15T10:00:00Z', installerBytes: signed.installer.length, packsBytes: null },
+      latest: { version: '0.10.1', publishedAt: '2026-12-15T10:00:00Z', installerBytes: signed.installer.length, packsBytes: null, notes: null },
       progress: null,
       error: null,
       checkedAt: '2026-12-15T12:00:00.000Z',
@@ -223,6 +261,7 @@ describe('check: an update for the installer build', () => {
   it('shows the progress while downloading', async () => {
     const { updater, states } = build();
     await updater.check();
+    await updater.download();
     await updater.whenIdle();
     const progress = states.filter((state) => state.phase === 'downloading').map((state) => state.progress);
     expect(progress[0]).toEqual({ bytesDone: 0, bytesTotal: expect.any(Number) });
@@ -236,6 +275,7 @@ describe('check: an update for the installer build', () => {
     });
     const { updater, states } = build({ downloadPart, stateIntervalMs: 60_000 });
     await updater.check();
+    await updater.download();
     await updater.whenIdle();
     expect(states.filter((state) => state.phase === 'downloading').length).toBeLessThan(5);
     expect(updater.getState().phase).toBe('ready');
@@ -244,6 +284,8 @@ describe('check: an update for the installer build', () => {
   it('offers a dry-run build the same download', async () => {
     const { updater, downloadPart } = build({ kind: 'dry-run' });
     await updater.check();
+    expect(updater.getState().phase).toBe('available');
+    await updater.download();
     await updater.whenIdle();
     expect(updater.getState()).toMatchObject({ kind: 'dry-run', phase: 'ready' });
     expect(downloadPart).toHaveBeenCalledTimes(1);
@@ -253,6 +295,7 @@ describe('check: an update for the installer build', () => {
     const { updater, downloadPart } = build({ downloadDir: null });
     await updater.check();
     expect(updater.getState().phase).toBe('available');
+    expect((await updater.download()).phase).toBe('available');
     expect(downloadPart).not.toHaveBeenCalled();
   });
 
@@ -280,9 +323,13 @@ describe('check: notify-only builds', () => {
     expect(updater.getState()).toMatchObject({ kind, phase: 'available', error: null, progress: null });
     expect(updater.getState().latest.installerBytes).toBe(signed.installer.length);
     expect(downloadPart).not.toHaveBeenCalled();
-    // and install does nothing
+    // and neither download, cancel nor install do anything
+    const before = updater.getState();
+    expect(await updater.download()).toEqual(before);
+    expect(await updater.cancel()).toEqual(before);
     await updater.install();
-    expect(updater.getState().phase).toBe('available');
+    expect(updater.getState()).toEqual(before);
+    expect(downloadPart).not.toHaveBeenCalled();
     expect(events).toEqual([]);
   });
 
@@ -467,37 +514,457 @@ describe('check: the size of the runtime packs', () => {
 describe('download failures', () => {
   const failing = (error) => ({ downloadPart: vi.fn(async () => { throw error; }) });
 
+  // A failed download leaves a verified release: back to `available` with the reason, so Update can be pressed
+  // again. Only a file that does not match its hash is an error (nothing of it is kept).
   it.each([
-    [new RuntimeError('network', 'x'), 'download_failed'],
-    [new RuntimeError('io_error', 'x'), 'download_failed'],
-    [new RuntimeError('disk_full', 'x'), 'disk_full'],
-    [new RuntimeError('hash_mismatch', 'x'), 'unverified'],
-    [new RuntimeError('cancelled', 'x'), 'download_failed'],
-    [Object.assign(new Error('no space'), { code: 'ENOSPC' }), 'disk_full'],
-    [new Error('something else'), 'download_failed'],
-  ])('maps %s to %s and keeps the release', async (error, code) => {
-    const { updater } = build(failing(error));
+    [new RuntimeError('network', 'x'), 'download_failed', 'available'],
+    [new RuntimeError('io_error', 'x'), 'download_failed', 'available'],
+    [new RuntimeError('disk_full', 'x'), 'disk_full', 'available'],
+    [new RuntimeError('hash_mismatch', 'x'), 'unverified', 'error'],
+    [new RuntimeError('cancelled', 'x'), 'download_failed', 'available'],
+    [Object.assign(new Error('no space'), { code: 'ENOSPC' }), 'disk_full', 'available'],
+    [new Error('something else'), 'download_failed', 'available'],
+  ])('maps %s to %s (phase %s) and keeps the release', async (error, code, phase) => {
+    const { updater, states, signed } = build(failing(error));
     await updater.check();
+    await updater.download();
     await updater.whenIdle();
-    expect(updater.getState()).toMatchObject({ phase: 'error', error: { code }, progress: null, latest: { version: '0.10.1' } });
-    // install is not possible, and a new check tries again
-    expect((await updater.install()).phase).toBe('error');
+    expect(updater.getState()).toMatchObject({ phase, error: { code }, progress: null, latest: { version: '0.10.1', installerBytes: signed.installer.length } });
+    expect(phasesOf(states)).toEqual(['checking', 'available', 'downloading', phase]);
+    // install is not possible
+    expect((await updater.install()).phase).toBe(phase);
+    expect(updater.installOnQuit()).toBeNull();
   });
 
-  it('tries again on the next check', async () => {
+  it('goes back to available after a failure, and Update works again without a new check', async () => {
     let fail = true;
     const downloadPart = vi.fn(async ({ part, dir }) => {
       if (fail) throw new RuntimeError('network', 'down');
       return path.join(dir, part.name);
     });
+    const { updater, fetchFn, states } = build({ downloadPart });
+    await updater.check();
+    await updater.download();
+    await updater.whenIdle();
+    expect(updater.getState()).toMatchObject({ phase: 'available', error: { code: 'download_failed' }, progress: null });
+    const requests = fetchFn.calls.length;
+
+    fail = false;
+    const started = await updater.download();
+    expect(started).toMatchObject({ phase: 'downloading', error: null }); // the earlier error is cleared at once
+    await updater.whenIdle();
+    expect(updater.getState()).toMatchObject({ phase: 'ready', error: null, latest: { version: '0.10.1' } });
+    expect(fetchFn.calls.length).toBe(requests); // no new check
+    expect(downloadPart).toHaveBeenCalledTimes(2);
+    expect(downloadPart.mock.calls[1][0].part).toEqual(downloadPart.mock.calls[0][0].part);
+    expect(phasesOf(states)).toEqual(['checking', 'available', 'downloading', 'available', 'downloading', 'ready']);
+  });
+
+  it('forgets the release after a hash mismatch: download does nothing, a new check starts over', async () => {
+    let calls = 0;
+    const downloadPart = vi.fn(async ({ part, dir }) => {
+      calls += 1;
+      if (calls === 1) throw new RuntimeError('hash_mismatch', 'wrong bytes');
+      return path.join(dir, part.name);
+    });
     const { updater } = build({ downloadPart });
     await updater.check();
+    await updater.download();
     await updater.whenIdle();
-    expect(updater.getState().error.code).toBe('download_failed');
-    fail = false;
+    expect(updater.getState()).toMatchObject({ phase: 'error', error: { code: 'unverified' }, latest: { version: '0.10.1' } });
+    expect((await updater.download()).phase).toBe('error');
+    expect(downloadPart).toHaveBeenCalledTimes(1);
     await updater.check();
+    expect(updater.getState().phase).toBe('available');
+    await updater.download();
+    await updater.whenIdle();
+    expect(updater.getState().phase).toBe('ready');
+  });
+
+  it('also keeps the update when a check from available finds the same release again', async () => {
+    const downloadPart = vi.fn(async () => {
+      throw new RuntimeError('disk_full', 'no room');
+    });
+    const { updater } = build({ downloadPart });
+    await updater.check();
+    await updater.download();
+    await updater.whenIdle();
+    expect(updater.getState()).toMatchObject({ phase: 'available', error: { code: 'disk_full' } });
+    await updater.check();
+    expect(updater.getState()).toMatchObject({ phase: 'available', error: null, latest: { version: '0.10.1' } });
+  });
+});
+
+describe('download()', () => {
+  it.each([
+    ['idle', {}],
+    ['error', { publicKeyPem: null }],
+  ])('does nothing in phase %s', async (phase, options) => {
+    const ctx = build(options);
+    if (phase !== 'idle') await ctx.updater.check();
+    expect(ctx.updater.getState().phase).toBe(phase);
+    const before = ctx.updater.getState();
+    expect(await ctx.updater.download()).toEqual(before);
+    expect(ctx.updater.getState()).toEqual(before);
+    expect(ctx.downloadPart).not.toHaveBeenCalled();
+  });
+
+  it('does nothing while checking, while downloading, and when ready or installing', async () => {
+    const gate = { release: null };
+    const ctx = build({ hold: gate });
+    const checking = ctx.updater.check();
+    expect((await ctx.updater.download()).phase).toBe('checking');
+    await checking;
+    expect(ctx.downloadPart).not.toHaveBeenCalled();
+
+    await ctx.updater.download();
+    expect(ctx.updater.getState().phase).toBe('downloading');
+    expect((await ctx.updater.download()).phase).toBe('downloading');
+    expect(ctx.downloadPart).toHaveBeenCalledTimes(1);
+    gate.release();
+    await ctx.updater.whenIdle();
+    expect(ctx.updater.getState().phase).toBe('ready');
+    expect((await ctx.updater.download()).phase).toBe('ready');
+    await ctx.updater.install();
+    expect((await ctx.updater.download()).phase).toBe('installing');
+    expect(ctx.downloadPart).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['portable', 'dev'])('does nothing for %s, and a download folder is needed as well', async (kind) => {
+    const ctx = build({ kind });
+    await ctx.updater.check();
+    expect((await ctx.updater.download()).phase).toBe('available');
+    const noFolder = build({ downloadDir: null });
+    await noFolder.updater.check();
+    expect((await noFolder.updater.download()).phase).toBe('available');
+    expect(ctx.downloadPart).not.toHaveBeenCalled();
+    expect(noFolder.downloadPart).not.toHaveBeenCalled();
+  });
+
+  it('ignores a double click: one download only', async () => {
+    const gate = { release: null };
+    const { updater, downloadPart } = build({ hold: gate });
+    await updater.check();
+    const [first, second] = await Promise.all([updater.download(), updater.download()]);
+    expect(first.phase).toBe('downloading');
+    expect(second.phase).toBe('downloading');
+    gate.release();
+    await updater.whenIdle();
+    expect(downloadPart).toHaveBeenCalledTimes(1);
+    expect(updater.getState().phase).toBe('ready');
+  });
+
+  it('shows progress and then ready', async () => {
+    const gate = { release: null };
+    const { updater, states, signed } = build({ hold: gate });
+    await updater.check();
+    await updater.download();
+    await vi.waitFor(() => expect(updater.getState().progress).toEqual({ bytesDone: 10, bytesTotal: signed.installer.length }));
+    expect(updater.getState().phase).toBe('downloading');
+    gate.release();
+    await updater.whenIdle();
+    expect(updater.getState()).toMatchObject({ phase: 'ready', progress: null, error: null });
+    expect(states.filter((state) => state.phase === 'downloading').at(-1).progress).toEqual({ bytesDone: signed.installer.length, bytesTotal: signed.installer.length });
+  });
+
+  it('only installs on quit once the installer is ready, not in available or downloading', async () => {
+    const gate = { release: null };
+    const { updater, events } = build({ hold: gate });
+    await updater.check();
+    expect(updater.installOnQuit()).toBeNull();
+    await updater.download();
+    expect(updater.getState().phase).toBe('downloading');
+    expect(updater.installOnQuit()).toBeNull();
+    expect(updater.getState().phase).toBe('downloading');
+    gate.release();
+    await updater.whenIdle();
+    expect(events).toEqual([]);
+    expect(typeof updater.installOnQuit()?.then).toBe('function');
+  });
+});
+
+describe('cancel()', () => {
+  // A downloadPart that works like the real one in what matters here: it stops with RuntimeError cancelled when
+  // its signal is aborted, and leaves "a partial file" that the next call picks up
+  function cancellable() {
+    const calls = [];
+    const downloadPart = vi.fn(async ({ part, dir, signal, onProgress }) => {
+      calls.push({ part, signal });
+      onProgress?.({ bytesDone: 500, bytesTotal: part.size });
+      await new Promise((resolve, reject) => {
+        if (calls.length > 1) return resolve();
+        signal.addEventListener('abort', () => reject(new RuntimeError('cancelled', 'Cancelled.')), { once: true });
+        return undefined;
+      });
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, part.name), 'bytes');
+      return path.join(dir, part.name);
+    });
+    return { downloadPart, calls };
+  }
+
+  it('goes back to available with the same update, and download() can start again', async () => {
+    const { downloadPart, calls } = cancellable();
+    const { updater, states, signed } = build({ downloadPart });
+    await updater.check();
+    await updater.download();
+    await vi.waitFor(() => expect(updater.getState().progress?.bytesDone).toBe(500));
+    const before = updater.getState().latest;
+
+    const state = await updater.cancel();
+    expect(state).toMatchObject({ phase: 'available', error: null, progress: null });
+    expect(state.latest).toEqual(before);
+    expect(state.latest).toMatchObject({ version: '0.10.1', installerBytes: signed.installer.length });
+    expect(phasesOf(states)).toEqual(['checking', 'available', 'downloading', 'available']);
+    expect(calls[0].signal.aborted).toBe(true);
+
+    // the stored part is the same one, and the state says nothing was lost
+    const again = await updater.download();
+    expect(again.phase).toBe('downloading');
     await updater.whenIdle();
     expect(updater.getState()).toMatchObject({ phase: 'ready', error: null });
+    expect(calls[1].part).toEqual(calls[0].part);
+    expect(calls[1].signal.aborted).toBe(false);
+  });
+
+  it('waits until the download has ended before it answers', async () => {
+    let ended = false;
+    const downloadPart = vi.fn(async ({ signal }) => {
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      ended = true;
+      throw new RuntimeError('cancelled', 'Cancelled.');
+    });
+    const { updater } = build({ downloadPart });
+    await updater.check();
+    await updater.download();
+    await updater.cancel();
+    expect(ended).toBe(true);
+    expect(updater.getState().phase).toBe('available');
+  });
+
+  it('is a no-op in every other phase', async () => {
+    const idle = build();
+    expect((await idle.updater.cancel()).phase).toBe('idle');
+
+    const gate = { release: null };
+    const ctx = build({ hold: gate });
+    const checking = ctx.updater.check();
+    expect((await ctx.updater.cancel()).phase).toBe('checking');
+    await checking;
+    expect((await ctx.updater.cancel()).phase).toBe('available');
+    expect(ctx.updater.getState().latest).toMatchObject({ version: '0.10.1' });
+    await ctx.updater.download();
+    gate.release();
+    await ctx.updater.whenIdle();
+    const states = ctx.states.length;
+    expect((await ctx.updater.cancel()).phase).toBe('ready');
+    expect(ctx.states).toHaveLength(states);
+    await ctx.updater.install();
+    expect((await ctx.updater.cancel()).phase).toBe('installing');
+
+    const failed = build({ publicKeyPem: null });
+    await failed.updater.check();
+    expect((await failed.updater.cancel()).phase).toBe('error');
+  });
+
+  it('never loses an installer that was just finished', async () => {
+    // the download ends in the same moment as the cancel: the file is there, so it is used
+    let finish;
+    const downloadPart = vi.fn(async ({ part, dir }) => {
+      await new Promise((resolve) => (finish = resolve));
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, part.name), 'done');
+      return path.join(dir, part.name);
+    });
+    const { updater } = build({ downloadPart });
+    await updater.check();
+    await updater.download();
+    const cancelling = updater.cancel();
+    finish();
+    expect((await cancelling).phase).toBe('ready');
+    expect(updater.getState().error).toBeNull();
+  });
+
+  it('counts a real network failure as a failure, not as a cancel', async () => {
+    const downloadPart = vi.fn(async () => {
+      throw new RuntimeError('cancelled', 'looks like a cancel, but nobody cancelled');
+    });
+    const { updater } = build({ downloadPart });
+    await updater.check();
+    await updater.download();
+    await updater.whenIdle();
+    expect(updater.getState()).toMatchObject({ phase: 'available', error: { code: 'download_failed' } });
+  });
+
+  it('does not touch the updater-wide signal, so a later download is not cancelled', async () => {
+    const { downloadPart, calls } = cancellable();
+    const { updater } = build({ downloadPart });
+    await updater.check();
+    await updater.download();
+    await updater.cancel();
+    await updater.check(); // from available, the answer is the same release
+    expect(updater.getState().phase).toBe('available');
+    await updater.download();
+    await updater.whenIdle();
+    expect(updater.getState().phase).toBe('ready');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('is stopped by dispose as well', async () => {
+    const { downloadPart, calls } = cancellable();
+    const { updater } = build({ downloadPart });
+    await updater.check();
+    await updater.download();
+    updater.dispose();
+    await updater.whenIdle();
+    expect(calls[0].signal.aborted).toBe(true);
+    // not a user cancel: the app is closing, so it is reported like any other stop
+    expect(updater.getState()).toMatchObject({ phase: 'available', error: { code: 'download_failed' } });
+  });
+});
+
+describe('check: an update that is known', () => {
+  const OFFLINE = { throws: new TypeError('fetch failed') };
+
+  // The routes of the fake GitHub are changed after the first check: ctx.fetchFn.routes is the live map
+  function goOffline(ctx, route = OFFLINE) {
+    ctx.fetchFn.routes.set(API_URL, route);
+  }
+
+  it.each([
+    ['offline', OFFLINE],
+    ['unavailable', { status: 403, body: '{}' }],
+  ])('keeps the known update when the release list is %s', async (code, route) => {
+    const ctx = build();
+    await ctx.updater.check();
+    const known = ctx.updater.getState();
+    goOffline(ctx, route);
+    const checking = ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'checking', latest: { version: '0.10.1' } }); // latest stays while checking
+    await checking;
+    expect(ctx.updater.getState()).toEqual({ ...known, error: { code } });
+    expect(phasesOf(ctx.states)).toEqual(['checking', 'available', 'checking', 'available']);
+    // Update still works, and the stored release page is still the right one
+    await ctx.updater.download();
+    await ctx.updater.whenIdle();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'ready', error: null, latest: known.latest });
+    await ctx.updater.openReleasePage();
+    expect(ctx.openExternal).toHaveBeenLastCalledWith(`https://github.com/${REPO}/releases/tag/v0.10.1`);
+  });
+
+  it('keeps it when the signed list cannot be fetched during the re-check', async () => {
+    const ctx = build();
+    await ctx.updater.check();
+    ctx.fetchFn.routes.set(downloadUrl('v0.10.1', 'SHA256SUMS.txt.sig'), OFFLINE);
+    await ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'available', error: { code: 'offline' }, latest: { version: '0.10.1' } });
+    ctx.fetchFn.routes.set(downloadUrl('v0.10.1', 'SHA256SUMS.txt.sig'), ctx.signed.routes.get(downloadUrl('v0.10.1', 'SHA256SUMS.txt.sig')));
+    await ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'available', error: null });
+  });
+
+  it('keeps it for a build that cannot download (portable, dev) as well', async () => {
+    const ctx = build({ kind: 'portable' });
+    await ctx.updater.check();
+    goOffline(ctx);
+    await ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'available', error: { code: 'offline' }, latest: { version: '0.10.1' } });
+  });
+
+  it('keeps it after a failed download too (available with an error), and after two failed checks', async () => {
+    let fail = true;
+    const downloadPart = vi.fn(async ({ part, dir }) => {
+      if (fail) throw new RuntimeError('network', 'down');
+      return path.join(dir, part.name);
+    });
+    const ctx = build({ downloadPart });
+    await ctx.updater.check();
+    await ctx.updater.download();
+    await ctx.updater.whenIdle();
+    goOffline(ctx);
+    await ctx.updater.check();
+    await ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'available', error: { code: 'offline' }, latest: { version: '0.10.1' } });
+    fail = false;
+    await ctx.updater.download();
+    await ctx.updater.whenIdle();
+    expect(ctx.updater.getState().phase).toBe('ready');
+  });
+
+  it('replaces it with an answer: up to date clears everything, and download does nothing', async () => {
+    const ctx = build();
+    await ctx.updater.check();
+    ctx.fetchFn.routes.set(API_URL, JSON.stringify([]));
+    await ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'idle', latest: null, error: null });
+    expect((await ctx.updater.download()).phase).toBe('idle');
+    expect(ctx.downloadPart).not.toHaveBeenCalled();
+    await ctx.updater.openReleasePage();
+    expect(ctx.openExternal).toHaveBeenLastCalledWith(RELEASES_PAGE);
+  });
+
+  it('replaces it with a newer release, and downloads that one', async () => {
+    const ctx = build();
+    await ctx.updater.check();
+    const newer = signedRelease({ version: '0.10.2', privateKey: KEY.privateKey });
+    ctx.fetchFn.routes.set(API_URL, JSON.stringify([newer.entry]));
+    for (const [url, body] of newer.routes) ctx.fetchFn.routes.set(url, body);
+    await ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'available', error: null, latest: { version: '0.10.2' } });
+    await ctx.updater.download();
+    expect(ctx.downloadPart.mock.calls[0][0]).toMatchObject({ part: { name: 'VBLIS-Setup-0.10.2.exe' }, url: downloadUrl('v0.10.2', 'VBLIS-Setup-0.10.2.exe') });
+  });
+
+  it('shows what the new release has when its verification fails, and forgets the old part', async () => {
+    const ctx = build();
+    await ctx.updater.check();
+    const bad = signedRelease({ version: '0.10.2', privateKey: OTHER_KEY.privateKey });
+    ctx.fetchFn.routes.set(API_URL, JSON.stringify([bad.entry]));
+    for (const [url, body] of bad.routes) ctx.fetchFn.routes.set(url, body);
+    await ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'error', error: { code: 'unverified' }, latest: { version: '0.10.2' } });
+    expect((await ctx.updater.download()).phase).toBe('error');
+    expect(ctx.downloadPart).not.toHaveBeenCalled();
+    // and an offline check after that has nothing to go back to
+    goOffline(ctx);
+    await ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'error', error: { code: 'offline' }, latest: null });
+    expect((await ctx.updater.download()).phase).toBe('error');
+
+    const noInstaller = build();
+    await noInstaller.updater.check();
+    const empty = signedRelease({ version: '0.10.2', privateKey: KEY.privateKey, skip: ['VBLIS-Setup-0.10.2.exe'] });
+    noInstaller.fetchFn.routes.set(API_URL, JSON.stringify([empty.entry]));
+    for (const [url, body] of empty.routes) noInstaller.fetchFn.routes.set(url, body);
+    await noInstaller.updater.check();
+    expect(noInstaller.updater.getState()).toMatchObject({ phase: 'error', error: { code: 'no_installer' }, latest: { version: '0.10.2', installerBytes: null } });
+  });
+
+  it('drops an earlier error release when the re-check is offline (nothing verified to keep)', async () => {
+    const ctx = build({ publicKeyPem: null });
+    await ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'error', error: { code: 'unverified' }, latest: { version: '0.10.1' } });
+    goOffline(ctx);
+    await ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'error', error: { code: 'offline' }, latest: null });
+  });
+
+  it('with nothing known, an offline check is an error as before', async () => {
+    const ctx = build();
+    goOffline(ctx);
+    await ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'error', error: { code: 'offline' }, latest: null, checkedAt: null });
+  });
+
+  it('does not keep an update that was installed or refused (install failures forget it)', async () => {
+    const ctx = await ready();
+    ctx.spawnInstaller.mockRejectedValueOnce(new Error('nope'));
+    await ctx.updater.install();
+    expect(ctx.updater.getState().phase).toBe('error');
+    goOffline(ctx);
+    await ctx.updater.check();
+    expect(ctx.updater.getState()).toMatchObject({ phase: 'error', error: { code: 'offline' }, latest: null });
   });
 });
 
@@ -591,6 +1058,8 @@ describe('install (Restart to update)', () => {
     spawnInstaller.mockRejectedValueOnce(new Error('nope'));
     await updater.install();
     await updater.check();
+    expect(updater.getState().phase).toBe('available');
+    await updater.download();
     await updater.whenIdle();
     expect(updater.getState().phase).toBe('ready');
   });
@@ -691,6 +1160,8 @@ describe('installOnQuit', () => {
     const { updater } = build();
     expect(updater.installOnQuit()).toBeNull();
     await updater.check();
+    expect(updater.installOnQuit()).toBeNull(); // available is not enough
+    await updater.download();
     await updater.whenIdle();
     expect(typeof updater.installOnQuit()?.then).toBe('function');
   });
@@ -817,9 +1288,18 @@ describe('the release page', () => {
 });
 
 describe('with the real downloadPart: reuse of a file from an earlier session', () => {
-  async function session(extra = {}) {
+  // server: a local download host (runtime/test-helpers.js); the installer is then fetched from its
+  // '/installer.exe' (with Range, ETag and stalls) instead of from the fake GitHub
+  async function session({ server = null, ...extra } = {}) {
     const signed = signedRelease({ privateKey: KEY.privateKey, ...extra });
-    const fetchFn = fetchFor([signed.entry], signed);
+    const github = fetchFor([signed.entry], signed);
+    const installerUrl = downloadUrl('v0.10.1', INSTALLER);
+    const fetchFn = server
+      ? Object.assign(
+          (url, init) => (String(url) === installerUrl ? fetch(server.url('/installer.exe'), init) : github(url, init)),
+          { calls: github.calls, routes: github.routes },
+        )
+      : github;
     const { downloadPart } = await import('../runtime/download.js');
     const updater = createUpdater({
       currentVersion: '0.10.0',
@@ -828,7 +1308,7 @@ describe('with the real downloadPart: reuse of a file from an earlier session', 
       downloadDir,
       publicKeyPem: KEY.publicKeyPem,
       spawnInstaller: async () => true,
-      downloadPart: (args) => downloadPart({ ...args, backoffMs: [], stallMs: 60_000 }),
+      downloadPart: (args) => downloadPart({ ...args, backoffMs: [], stallMs: 60_000, progressIntervalMs: 0 }),
       now: () => NOW,
       logger: quiet,
       stateIntervalMs: 0,
@@ -841,6 +1321,7 @@ describe('with the real downloadPart: reuse of a file from an earlier session', 
   it('downloads once, and a later session reuses the verified file without asking for it again', async () => {
     const first = await session();
     await first.updater.check();
+    await first.updater.download();
     await first.updater.whenIdle();
     expect(first.updater.getState().phase).toBe('ready');
     expect(installerRequests(first.fetchFn)).toHaveLength(1);
@@ -849,6 +1330,7 @@ describe('with the real downloadPart: reuse of a file from an earlier session', 
 
     const second = await session();
     await second.updater.check();
+    await second.updater.download();
     await second.updater.whenIdle();
     expect(second.updater.getState().phase).toBe('ready');
     expect(installerRequests(second.fetchFn)).toHaveLength(0);
@@ -857,11 +1339,13 @@ describe('with the real downloadPart: reuse of a file from an earlier session', 
   it('downloads again when the file on disk is damaged', async () => {
     const first = await session();
     await first.updater.check();
+    await first.updater.download();
     await first.updater.whenIdle();
     fs.writeFileSync(path.join(downloadDir, INSTALLER), Buffer.alloc(first.signed.installer.length, 0x41));
 
     const second = await session();
     await second.updater.check();
+    await second.updater.download();
     await second.updater.whenIdle();
     expect(second.updater.getState().phase).toBe('ready');
     expect(installerRequests(second.fetchFn)).toHaveLength(1);
@@ -873,11 +1357,86 @@ describe('with the real downloadPart: reuse of a file from an earlier session', 
     const url = downloadUrl('v0.10.1', INSTALLER);
     ctx.fetchFn.routes.set(url, Buffer.alloc(ctx.signed.installer.length, 0x42)); // right size, wrong bytes
     await ctx.updater.check();
+    await ctx.updater.download();
     await ctx.updater.whenIdle();
     expect(ctx.updater.getState()).toMatchObject({ phase: 'error', error: { code: 'unverified' }, latest: { version: '0.10.1' } });
     expect(fs.existsSync(path.join(downloadDir, INSTALLER))).toBe(false);
     expect(fs.existsSync(path.join(downloadDir, `${INSTALLER}.partial`))).toBe(false);
     expect((await ctx.updater.install()).phase).toBe('error');
+  });
+
+  describe('against a local download host', () => {
+    const partialFile = () => path.join(downloadDir, `${INSTALLER}.partial`);
+    let server;
+    beforeEach(async () => {
+      const { startServer } = await import('../runtime/test-helpers.js');
+      const installer = signedRelease({ privateKey: KEY.privateKey }).installer; // the same bytes in every release of the test
+      server = await startServer({ '/installer.exe': { body: installer, etag: '"v1"', plan: [] } });
+    });
+    afterEach(async () => {
+      await server.close();
+    });
+    const plan = (...steps) => server.routes['/installer.exe'].plan.push(...steps);
+
+    it('cancel keeps the partial file, and the next download resumes it with a Range request', async () => {
+      plan({ stallAfter: 1000 });
+      const ctx = await session({ server });
+      await ctx.updater.check();
+      expect(server.requests).toHaveLength(0); // checking asks for no installer bytes
+      await ctx.updater.download();
+      await vi.waitFor(() => expect(ctx.updater.getState().progress?.bytesDone).toBeGreaterThanOrEqual(1000));
+
+      const cancelled = await ctx.updater.cancel();
+      expect(cancelled).toMatchObject({ phase: 'available', error: null, progress: null, latest: { version: '0.10.1' } });
+      expect(fs.statSync(partialFile()).size).toBe(1000);
+      expect(fs.existsSync(path.join(downloadDir, INSTALLER))).toBe(false);
+
+      await ctx.updater.download();
+      await ctx.updater.whenIdle();
+      expect(ctx.updater.getState()).toMatchObject({ phase: 'ready', error: null, progress: null });
+      expect(server.requests).toHaveLength(2);
+      expect(server.requests[1]).toMatchObject({ range: 'bytes=1000-', ifRange: '"v1"' });
+      expect(fs.readFileSync(path.join(downloadDir, INSTALLER)).equals(ctx.signed.installer)).toBe(true);
+      expect(fs.existsSync(partialFile())).toBe(false);
+    });
+
+    it('a failed request goes back to available with the error, and Update then succeeds and clears it', async () => {
+      plan({ status: 404 });
+      const ctx = await session({ server });
+      await ctx.updater.check();
+      await ctx.updater.download();
+      await ctx.updater.whenIdle();
+      expect(ctx.updater.getState()).toMatchObject({ phase: 'available', error: { code: 'download_failed' }, progress: null, latest: { version: '0.10.1' } });
+
+      const started = await ctx.updater.download();
+      expect(started).toMatchObject({ phase: 'downloading', error: null });
+      await ctx.updater.whenIdle();
+      expect(ctx.updater.getState()).toMatchObject({ phase: 'ready', error: null });
+      expect(server.requests).toHaveLength(2);
+    });
+
+    it('a download that breaks off in the middle is a failure, not a cancel, and resumes later', async () => {
+      plan({ dropAfter: 1000 });
+      const ctx = await session({ server });
+      await ctx.updater.check();
+      await ctx.updater.download();
+      await ctx.updater.whenIdle();
+      expect(ctx.updater.getState()).toMatchObject({ phase: 'available', error: { code: 'download_failed' } });
+      await ctx.updater.download();
+      await ctx.updater.whenIdle();
+      expect(ctx.updater.getState()).toMatchObject({ phase: 'ready', error: null });
+    });
+
+    it('a download that does not match the signed hash ends in error and forgets the update', async () => {
+      plan({ garbage: true });
+      const ctx = await session({ server });
+      await ctx.updater.check();
+      await ctx.updater.download();
+      await ctx.updater.whenIdle();
+      expect(ctx.updater.getState()).toMatchObject({ phase: 'error', error: { code: 'unverified' } });
+      expect((await ctx.updater.download()).phase).toBe('error');
+      expect(server.requests).toHaveLength(1);
+    });
   });
 });
 

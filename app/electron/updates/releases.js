@@ -1,6 +1,8 @@
 // Finds the newest release this app may update to. The list comes from the GitHub API, which is not
-// trusted: nothing in it is used beyond a version, a size and addresses that are checked here, and every
-// file is later verified against the signed SHA256SUMS.txt (see signature.js, updater.js).
+// trusted: nothing in it is used beyond a version, a size, addresses that are checked here and the release
+// notes, and every file is later verified against the signed SHA256SUMS.txt (see signature.js, updater.js).
+// The notes are the first free text taken from the list: they are untrusted, cleaned by cleanNotes and
+// only ever shown as plain text by the window (never as HTML, never as a link target).
 import { RELEASES_PAGE, RELEASES_URL, REPO } from './config.js';
 import { UpdateError } from './errors.js';
 import { fetchLimited } from './http.js';
@@ -9,7 +11,33 @@ import { compareVersions, isPrerelease, parseVersion } from './version.js';
 const MAX_LIST_BYTES = 8 * 1024 * 1024;
 const RELEASES_PREFIX = `https://github.com/${REPO}/releases/`;
 
+export const MAX_NOTES_CHARS = 20000;
+const NOTES_CUT = '\n\n…';
+
 const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+
+// Line ends become \n. Control characters go (all but \n and \t), and so do the characters that change the
+// direction of the text: they could make the notes read differently from what they say.
+const NOT_TEXT = /(?![\n\t])\p{Cc}|[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+
+/**
+ * The release notes as safe plain text: null when there are none, else a string of at most
+ * MAX_NOTES_CHARS characters, including the "..." that marks a cut (made at a line end when there is one).
+ */
+export function cleanNotes(body) {
+  if (typeof body !== 'string') return null;
+  const text = body.replace(/\r\n?/g, '\n').replace(NOT_TEXT, '').trim();
+  if (!text) return null;
+  if (text.length <= MAX_NOTES_CHARS) return text;
+
+  const limit = MAX_NOTES_CHARS - NOTES_CUT.length;
+  const lineEnd = text.lastIndexOf('\n', limit);
+  let end = lineEnd > 0 ? lineEnd : limit;
+  // never between the two halves of a character outside the basic plane
+  const last = text.charCodeAt(end - 1);
+  if (lineEnd <= 0 && last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return `${text.slice(0, end).trimEnd()}${NOTES_CUT}`;
+}
 
 // Both sides are parsed, so the encoding GitHub uses and ours compare equal
 function sameUrl(a, b) {
@@ -30,8 +58,9 @@ function sameOrigin(a, b) {
 }
 
 /**
- * Returns null when this app is up to date, else {version, tag, publishedAt, htmlUrl, assets}:
- * `assets` is a Map of name -> {size, url} with checked addresses only. Throws UpdateError: offline,
+ * Returns null when this app is up to date, else {version, tag, publishedAt, htmlUrl, notes, assets}:
+ * `assets` is a Map of name -> {size, url} with checked addresses only, `notes` the cleaned text of the
+ * release (null when it has none). Throws UpdateError: offline,
  * unavailable. A `url` other than RELEASES_URL is a local test override: its assets must then be served
  * from the same origin.
  */
@@ -90,6 +119,7 @@ export async function findUpdate({ fetch: fetchFn, currentVersion, url = RELEASE
     tag,
     publishedAt: typeof release.published_at === 'string' ? release.published_at : null,
     htmlUrl,
+    notes: cleanNotes(release.body),
     assets,
   };
 }
