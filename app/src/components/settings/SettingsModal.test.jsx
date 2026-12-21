@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { setNetworkModeForTests } from '../../config';
 import { resetBackToCloseForTests } from '../../hooks/useBackToClose';
 import { resetEscapeKeyForTests, useEscapeKey } from '../../hooks/useEscapeKey';
@@ -823,6 +823,66 @@ describe('SettingsModal, AI engine section', () => {
     expect(screen.queryByText('Installed engine')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Remove unused files' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Models and GPU' })).toBeTruthy();
+  });
+});
+
+describe('SettingsModal, Proxy section', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    localStorage.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    delete window.electronAPI;
+    resetBackToCloseForTests();
+    resetEscapeKeyForTests();
+    vi.unstubAllGlobals();
+  });
+
+  const wrappers = () => [...screen.getByRole('tabpanel').querySelectorAll('.divide-y > div')];
+  const installProxy = () => {
+    window.electronAPI = {
+      proxy: {
+        get: vi.fn(() => Promise.resolve({ mode: 'system', address: null, effective: 'direct' })),
+        set: vi.fn(() => Promise.resolve({ success: true })),
+      },
+    };
+  };
+
+  it('is the last section of Models and GPU in the Windows app, after Model Management', async () => {
+    installProxy();
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
+    const control = await screen.findByTestId('proxy-control');
+    expect(follows(screen.getByText('Model Management'), control)).toBe(true);
+    const last = wrappers().at(-1);
+    expect(last.contains(control)).toBe(true);
+    expect(within(last).getByRole('radiogroup', { name: 'Proxy' })).toBeTruthy();
+    expect(window.electronAPI.proxy.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the order of the other sections in Models and GPU', async () => {
+    installProxy();
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
+    await screen.findByTestId('proxy-control');
+    expect(follows(screen.getByText('Hardware Acceleration & Batching'), screen.getByText('Model Management'))).toBe(true);
+  });
+
+  it('is absent without the bridge, and leaves only an empty hidden wrapper', () => {
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
+    expect(screen.queryByTestId('proxy-control')).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Proxy' })).toBeNull();
+    const last = wrappers().at(-1);
+    expect(last.childElementCount).toBe(0);
+    expect(last.classList.contains('empty:hidden')).toBe(true);
+    // Model Management stays the last visible section.
+    expect(wrappers().filter((wrapper) => wrapper.childElementCount > 0).at(-1).textContent).toContain('Model Management');
+  });
+
+  it('is not in the other groups', () => {
+    installProxy();
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'search' } })} />);
+    expect(screen.queryByTestId('proxy-control')).toBeNull();
+    expect(window.electronAPI.proxy.get).not.toHaveBeenCalled();
   });
 });
 

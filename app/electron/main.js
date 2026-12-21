@@ -13,6 +13,7 @@ import { resolveUpdateConfig } from './updates/config.js';
 import { createUpdater } from './updates/updater.js';
 import { registerUpdatesIpc } from './updates/ipc.js';
 import { createInstallerSpawner } from './updates/spawnInstaller.js';
+import { createProxyController, registerProxyIpc } from './proxy.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -96,6 +97,7 @@ let win;
 let runtime = null; // the runtime manager (packaged builds); dev uses devBackend
 let devBackend = null;
 let updater = null; // app updates (updates/updater.js), created once the app is ready
+let proxyFile = null; // <userData>\proxy-settings.json, set once the app is ready; the backend reads it too
 let quitInstallHandled = false; // before-quit: the update installer has been dealt with
 
 // Shared secret between this app and its backend: the API is on localhost, so without it any
@@ -293,11 +295,17 @@ const runtimeConfig = resolveRuntimeConfig({
 });
 const useRuntime = runtimeConfig.mode === 'runtime';
 
+// The backend learns where the proxy setting is (it reads the file for each request, so a change needs
+// no restart). A copy: process.env stays as it is, because other child processes inherit it.
+function backendBaseEnv() {
+  return proxyFile ? { ...process.env, VBLIS_PROXY_FILE: proxyFile } : process.env;
+}
+
 function startDevBackend() {
   devBackend = createBackend({ logDir: null });
   devBackend.start(devLaunchSpec({
     apiDir: DEV_API_DIR,
-    env: buildBackendEnv({ token: apiToken, dataDir: resolveDataDir() }),
+    env: buildBackendEnv({ baseEnv: backendBaseEnv(), token: apiToken, dataDir: resolveDataDir() }),
   }));
 }
 
@@ -390,9 +398,23 @@ app.whenReady().then(async () => {
 
   registerAppProtocol();
   denyAllPermissions();
+
+  // The proxy setting goes to the default session, which the updater's and the runtime packs' net.fetch
+  // use. The window's requests to http://127.0.0.1:8000 always stay direct (the bypass rules). Done
+  // before anything downloads or starts; a failure here must never keep the app from starting.
+  proxyFile = path.join(app.getPath('userData'), 'proxy-settings.json');
+  try {
+    const proxyController = createProxyController({ session: session.defaultSession, file: proxyFile });
+    await proxyController.apply();
+    registerProxyIpc({ handleTrusted, controller: proxyController });
+  } catch (error) {
+    console.error('[Proxy] Could not set up the proxy setting:', error);
+  }
+
   if (useRuntime) {
     runtime = createRuntimeManager({
       config: runtimeConfig,
+      env: backendBaseEnv(),
       apiToken,
       settingsFile: path.join(app.getPath('userData'), 'runtime-settings.json'),
       fetch: (url, init) => net.fetch(url, init),

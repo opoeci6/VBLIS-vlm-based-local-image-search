@@ -37,6 +37,8 @@ const runtime = {
 const updates = {
   getState: () => ipcRenderer.invoke('updates:getState'),
   check: () => ipcRenderer.invoke('updates:check'),
+  download: () => ipcRenderer.invoke('updates:download'),
+  cancel: () => ipcRenderer.invoke('updates:cancel'),
   install: () => ipcRenderer.invoke('updates:install'),
   openReleasePage: () => ipcRenderer.invoke('updates:openReleasePage'),
   onState: (callback) => {
@@ -48,9 +50,17 @@ const updates = {
   },
 };
 
+// The proxy for downloads and updates (app/electron/proxy.js), in every desktop build. set() takes
+// {mode: 'system' | 'none' | 'custom', address}; the main process validates it.
+const proxy = {
+  get: () => ipcRenderer.invoke('proxy:get'),
+  set: (choice) => ipcRenderer.invoke('proxy:set', choice),
+};
+
 contextBridge.exposeInMainWorld('electronAPI', {
   apiToken,
   updates,
+  proxy,
   ...(hasRuntime ? { runtime } : {}),
   openDirectory: () => ipcRenderer.invoke('dialog:openDirectory'),
   openFile: (kind) => ipcRenderer.invoke('dialog:openFile', kind),

@@ -227,6 +227,8 @@ A permission that isn't `true` or `false` in a hand-edited `server.json` counts 
 
 **Where models download from.** By default from Hugging Face. Where that is slow or blocked, an owner can choose the hf-mirror.com mirror or another https address in the browser under **Settings → Models and GPU → Download models from**, or set `MODEL_SOURCE` in the data folder's `.env` (`huggingface`, `hf-mirror`, or an address such as `https://models.example.org`; in Docker also as an environment variable). Every model file is downloaded at a fixed revision and checked against its SHA-256, so a mirror can only deliver the same files.
 
+**Downloading through a proxy.** Add `HTTPS_PROXY` to the data folder's `.env`, for example `HTTPS_PROXY=http://proxy.example.org:3128`, and restart VBLIS (in Docker it can also be an environment variable). `NO_PROXY` names hosts to reach directly. This applies to model and character downloads and to the check for new versions; people who open the server in a browser are not affected. Only HTTP proxies work. In the Windows app, use **Settings → Models and GPU → Proxy** instead.
+
 For Docker or systemd, these environment variables override the file: `VBLIS_SERVER_HOST`, `VBLIS_SERVER_PORT`, `VBLIS_SERVER_TLS`, `VBLIS_SERVER_CERT_FILE`, `VBLIS_SERVER_KEY_FILE`, `VBLIS_SERVER_LIBRARY_ROOTS` (separated by `:` on Linux, `;` on Windows), `VBLIS_SERVER_ALLOWED_HOSTS`, `VBLIS_SERVER_TRUSTED_PROXIES` and `VBLIS_SERVER_LOCAL_NETWORKS` (comma-separated), and `VBLIS_SERVER_PUBLIC_ACCESS`.
 
 ## HTTPS
@@ -281,6 +283,6 @@ The interface fits a phone's screen. The search buttons sit in a row under the s
 - Names typed in full-width letters (as a Chinese or Japanese input method may) count as the same name in normal letters.
 - Each browser keeps its own interface settings (theme, language, search sliders).
 - The server keeps working when no browser is open; indexing continues in the background.
-- **New versions:** the owner's **Settings** → **About and updates** shows the server's version and can check GitHub for a newer one (Check now, or at every visit, daily or weekly; the choice is kept per browser). The server asks GitHub only when the owner's browser asks it to, and updates nothing itself: update it by hand as described for your setup.
+- **New versions:** the owner's **Settings** → **About and updates** shows the server's version and can check GitHub for a newer one, with its release notes (Check now, or at every visit, daily or weekly; the choice is kept per browser). The server asks GitHub only when the owner's browser asks it to, and updates nothing itself: update it by hand as described for your setup.
 - Files and folders whose names aren't valid UTF-8 (possible on Linux) are skipped, by the folder picker and by indexing; the server log names the folder that holds them. Rename them to include them.
 - Indexing skips hidden folders (names starting with a dot) inside the folders you add. On Linux it also skips `@eaDir` (Synology thumbnails) and `lost+found`, and folder names that differ only in case are different folders.

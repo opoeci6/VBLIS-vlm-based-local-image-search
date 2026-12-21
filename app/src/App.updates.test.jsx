@@ -28,7 +28,8 @@ const queuePayload = {
 };
 const json = (body) => ({ ok: true, json: async () => JSON.parse(JSON.stringify(body)) });
 
-const LATEST = { version: '0.10.2', publishedAt: '2026-12-20T10:00:00Z', installerBytes: 1000, packsBytes: 0 };
+const NOTES = '## Highlights\n\n- **Ask first.** VBLIS asks before it updates.\n- <script>window.hacked = 1</script>';
+const LATEST = { version: '0.10.2', publishedAt: '2026-12-20T10:00:00Z', installerBytes: 1000, packsBytes: 0, notes: NOTES };
 const makeState = (overrides = {}) => ({
   version: '0.10.1', kind: 'installer', phase: 'idle', latest: null, progress: null, error: null, checkedAt: null, ...overrides
 });
@@ -39,6 +40,8 @@ const installBridge = (initial = makeState()) => {
     getState: vi.fn(() => Promise.resolve(initial)),
     check: vi.fn(() => Promise.resolve()),
     install: vi.fn(() => Promise.resolve()),
+    download: vi.fn(() => Promise.resolve()),
+    cancel: vi.fn(() => Promise.resolve()),
     openReleasePage: vi.fn(() => Promise.resolve()),
     onState: vi.fn((callback) => { listeners.add(callback); return () => listeners.delete(callback); }),
   };
@@ -107,24 +110,118 @@ describe('App: updates', () => {
     expect(screen.queryByText('VBLIS 0.10.2 is ready to install.')).toBeNull();
   });
 
-  it('does not toast an installer build that finds an update and downloads it', async () => {
+  it('toasts an update an installer build finds, once per version, and does not download it', async () => {
+    const { api, emit } = installBridge();
+    render(<App />);
+    await screen.findByText('Ready to Search');
+    await emit(makeState({ phase: 'available', latest: LATEST }));
+    expect(screen.getByText('VBLIS 0.10.2 is available.')).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem(NOTIFIED_STORAGE_KEY))).toBe('0.10.2');
+    expect(api.download).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByText('VBLIS 0.10.2 is available.').parentElement).getByRole('button', { name: 'Close' }));
+
+    // a cancelled or failed download goes back to available: no second toast
+    await emit(makeState({ phase: 'downloading', latest: LATEST, progress: { bytesDone: 1, bytesTotal: 1000 } }));
+    await emit(makeState({ phase: 'available', latest: LATEST }));
+    await emit(makeState({ phase: 'available', latest: LATEST, error: { code: 'download_failed' } }));
+    expect(screen.queryByText('VBLIS 0.10.2 is available.')).toBeNull();
+  });
+
+  it('goes from the toast to the notes window, Update, Cancel, Update again and Restart', async () => {
+    const { api, emit } = installBridge();
+    render(<App />);
+    await screen.findByText('Ready to Search');
+    await emit(makeState({ phase: 'available', latest: LATEST }));
+    expect(screen.queryByRole('dialog', { name: "What's new in VBLIS 0.10.2" })).toBeNull();
+
+    fireEvent.click(toastAction("What's new"));
+    const dialog = screen.getByRole('dialog', { name: "What's new in VBLIS 0.10.2" });
+    expect(within(dialog).getByRole('region', { name: 'Release notes' }).textContent).toContain('VBLIS asks before it updates.');
+    expect(api.openReleasePage).not.toHaveBeenCalled();
+
+    // Update
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update' }));
+    expect(api.download).toHaveBeenCalledTimes(1);
+    await emit(makeState({ phase: 'downloading', latest: LATEST, progress: { bytesDone: 500, bytesTotal: 1000 } }));
+    expect(within(dialog).getByText('Downloading VBLIS 0.10.2… 500 B of 1000 B')).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Update' })).toBeNull();
+
+    // Cancel: back to available, with Update again and no new toast
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(api.cancel).toHaveBeenCalledTimes(1);
+    await emit(makeState({ phase: 'available', latest: LATEST }));
+    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(toastAction("What's new")).toBeNull();
+
+    // Update again, to the end
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update' }));
+    expect(api.download).toHaveBeenCalledTimes(2);
+    await emit(makeState({ phase: 'downloading', latest: LATEST, progress: { bytesDone: 1000, bytesTotal: 1000 } }));
+    await emit(makeState({ phase: 'ready', latest: LATEST }));
+    expect(within(dialog).getByText('Or it installs when you close VBLIS.')).toBeTruthy();
+    expect(toastAction('Restart now')).toBeNull(); // the window has the button; a toast would cover its own ones
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restart to update' }));
+    expect(api.install).toHaveBeenCalledTimes(1);
+
+    // the notes window stays until it is closed, and Esc closes it
+    expect(screen.getByRole('dialog', { name: "What's new in VBLIS 0.10.2" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: "What's new in VBLIS 0.10.2" })).toBeNull();
+  });
+
+  it('makes nothing but text out of the notes of a release', async () => {
     const { emit } = installBridge();
     render(<App />);
     await screen.findByText('Ready to Search');
     await emit(makeState({ phase: 'available', latest: LATEST }));
-    await emit(makeState({ phase: 'downloading', latest: LATEST, progress: { bytesDone: 1, bytesTotal: 1000 } }));
-    expect(screen.queryByText('VBLIS 0.10.2 is available.')).toBeNull();
-    expect(localStorage.getItem(NOTIFIED_STORAGE_KEY)).toBeNull();
+    fireEvent.click(toastAction("What's new"));
+    const dialog = screen.getByRole('dialog', { name: "What's new in VBLIS 0.10.2" });
+    expect(dialog.querySelector('script')).toBeNull();
+    expect(within(dialog).getByText('<script>window.hacked = 1</script>', { exact: false })).toBeTruthy();
+    expect(window.hacked).toBeUndefined();
   });
 
-  it('toasts an update of a portable build once per version, with What\'s new', async () => {
+  it('opens the notes window from What\'s new in Settings, and closes it when a check finds nothing any more', async () => {
+    const { emit } = installBridge(makeState({ phase: 'available', latest: LATEST }));
+    localStorage.setItem(NOTIFIED_STORAGE_KEY, JSON.stringify('0.10.2'));
+    render(<App />);
+    await screen.findByText('Ready to Search');
+    fireEvent.click(gear());
+    fireEvent.click(screen.getByRole('tab', { name: 'About and updates' }));
+    fireEvent.click(screen.getByRole('button', { name: "What's new" }));
+    expect(screen.getByRole('dialog', { name: "What's new in VBLIS 0.10.2" })).toBeTruthy();
+
+    await emit(makeState({ phase: 'checking', latest: LATEST }));
+    expect(screen.getByRole('dialog', { name: "What's new in VBLIS 0.10.2" })).toBeTruthy();
+    await emit(makeState({ phase: 'idle', checkedAt: '2026-12-21T10:00:00Z' }));
+    expect(screen.queryByRole('dialog', { name: "What's new in VBLIS 0.10.2" })).toBeNull();
+  });
+
+  it('keeps the dot on the gear while a known update is checked again', async () => {
+    const { emit } = installBridge();
+    render(<App />);
+    await screen.findByText('Ready to Search');
+    await emit(makeState({ phase: 'available', latest: LATEST }));
+    expect(screen.getByTestId('update-dot')).toBeTruthy();
+    await emit(makeState({ phase: 'checking', latest: LATEST }));
+    expect(screen.getByTestId('update-dot')).toBeTruthy();
+    await emit(makeState({ phase: 'available', latest: LATEST, error: { code: 'offline' } }));
+    expect(screen.getByTestId('update-dot')).toBeTruthy();
+  });
+
+  it('toasts an update of a portable build once per version, with What\'s new opening the notes', async () => {
     const { api, emit } = installBridge(makeState({ kind: 'portable' }));
     render(<App />);
     await screen.findByText('Ready to Search');
     await emit(makeState({ kind: 'portable', phase: 'available', latest: LATEST }));
     expect(screen.getByText('VBLIS 0.10.2 is available.')).toBeTruthy();
     fireEvent.click(toastAction("What's new"));
+    const dialog = screen.getByRole('dialog', { name: "What's new in VBLIS 0.10.2" });
+    expect(within(dialog).queryByRole('button', { name: 'Update' })).toBeNull();
+    expect(within(dialog).getByText('The portable version does not update itself: download the new one from the release page.')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open the release page' }));
     expect(api.openReleasePage).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(JSON.parse(localStorage.getItem(NOTIFIED_STORAGE_KEY))).toBe('0.10.2');
 
     // the next check finds the same version: no second toast
@@ -209,13 +306,24 @@ describe('App: updates', () => {
     });
     const renderAs = (isOwner) => render(<SessionContext.Provider value={networkSession(isOwner)}><App /></SessionContext.Provider>);
 
-    it('shows the owner a dot and a toast for a newer version, and opens its release page', async () => {
+    it('shows the owner a dot and a toast for a newer version, its notes, and a way to its release page', async () => {
       const open = vi.spyOn(window, 'open').mockImplementation(() => null);
-      serverAnswer = { version: '0.10.1', latest: { version: '0.10.2', published_at: '2026-12-20T10:00:00Z', url: 'https://github.com/o/r/releases/tag/v0.10.2' }, checked_at: null, error: null };
+      serverAnswer = {
+        version: '0.10.1',
+        latest: { version: '0.10.2', published_at: '2026-12-20T10:00:00Z', url: 'https://github.com/o/r/releases/tag/v0.10.2', notes: '- Ask **first**.' },
+        checked_at: null,
+        error: null
+      };
       renderAs(true);
       expect(await screen.findByText('VBLIS 0.10.2 is available.')).toBeTruthy();
       expect(screen.getByTestId('update-dot')).toBeTruthy();
       fireEvent.click(toastAction("What's new"));
+      const dialog = screen.getByRole('dialog', { name: "What's new in VBLIS 0.10.2" });
+      expect(within(dialog).getByRole('region', { name: 'Release notes' }).textContent).toBe('Ask first.');
+      expect(within(dialog).queryByRole('button', { name: 'Update' })).toBeNull();
+      expect(within(dialog).getByText('Update the server by hand (see SERVER.md).')).toBeTruthy();
+      expect(open).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Open the release page' }));
       expect(open).toHaveBeenCalledWith('https://github.com/o/r/releases/tag/v0.10.2', '_blank', 'noopener,noreferrer');
     });
 

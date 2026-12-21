@@ -20,14 +20,15 @@ export function makeKeyPair() {
 
 export const downloadUrl = (tag, name) => `https://github.com/${REPO}/releases/download/${tag}/${encodeURIComponent(name)}`;
 
-// An entry of the GitHub release list. files: {name: Buffer | size}
-export function releaseEntry({ tag, draft = false, prerelease = false, files = {}, htmlUrl, publishedAt = '2026-12-15T10:00:00Z' }) {
+// An entry of the GitHub release list. files: {name: Buffer | size}. body: the release notes (left out when undefined)
+export function releaseEntry({ tag, draft = false, prerelease = false, files = {}, htmlUrl, publishedAt = '2026-12-15T10:00:00Z', body }) {
   return {
     tag_name: tag,
     draft,
     prerelease,
     published_at: publishedAt,
     html_url: htmlUrl ?? `https://github.com/${REPO}/releases/tag/${tag}`,
+    ...(body === undefined ? {} : { body }),
     assets: Object.entries(files).map(([name, content]) => ({
       name,
       size: Buffer.isBuffer(content) ? content.length : content,
@@ -70,8 +71,9 @@ export const API_URL = `https://api.github.com/repos/${REPO}/releases?per_page=3
  *   manifest         the runtime manifest (raw JSON object) or null for none
  *   skip             file names to leave out of the release (they stay in the hash list)
  *   unlisted         file names to leave out of the hash list (they stay in the release)
+ *   body             the release notes of the list entry (left out when undefined)
  */
-export function signedRelease({ version = '0.10.1', privateKey, installerBytes, manifest = null, skip = [], unlisted = [], extraFiles = {}, tag = `v${version}`, prerelease = false }) {
+export function signedRelease({ version = '0.10.1', privateKey, installerBytes, manifest = null, skip = [], unlisted = [], extraFiles = {}, tag = `v${version}`, prerelease = false, body }) {
   const installer =
     installerBytes ?? Buffer.concat(Array.from({ length: 63 }, (_, block) => crypto.createHash('sha256').update(`installer-${version}-${block}`).digest()));
   const files = { [installerName(version)]: installer, ...extraFiles };
@@ -83,7 +85,7 @@ export function signedRelease({ version = '0.10.1', privateKey, installerBytes, 
   files['SHA256SUMS.txt'] = Buffer.from(sumsText);
   if (privateKey) files['SHA256SUMS.txt.sig'] = Buffer.from(`${crypto.sign(null, files['SHA256SUMS.txt'], privateKey).toString('base64')}\n`);
   for (const name of skip) delete files[name];
-  const entry = releaseEntry({ tag, prerelease, files: Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, bytes])) });
+  const entry = releaseEntry({ tag, prerelease, body, files: Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, bytes])) });
   const routes = new Map(Object.entries(files).map(([name, bytes]) => [downloadUrl(tag, name), bytes]));
   return { entry, files, routes, installer, sumsText, version, tag };
 }

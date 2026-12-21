@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import i18n from '../i18n';
 import { installRuntimeApi, makeRuntimeState } from '../test/runtimeFixtures';
@@ -374,6 +374,55 @@ describe('RuntimeSetupScreen', () => {
       const next = { ...state, downloadSource: { kind: 'custom', url: 'https://other.example.com', baseUrl: 'https://other.example.com' } };
       view.rerender(<RuntimeSetupScreen state={next} api={api} />);
       expect(within(source()).getByLabelText('Address of the mirror').value).toBe('https://other.example.com');
+    });
+  });
+
+  describe('proxy', () => {
+    const withProxy = () => {
+      const proxy = {
+        get: vi.fn(() => Promise.resolve({ mode: 'system', address: null, effective: 'direct' })),
+        set: vi.fn(() => Promise.resolve({ success: true, proxy: { mode: 'none', address: null, effective: 'direct' } })),
+      };
+      const state = makeRuntimeState();
+      const helpers = installRuntimeApi(state);
+      window.electronAPI.proxy = proxy;
+      render(<RuntimeSetupScreen state={state} api={helpers.api} />);
+      return proxy;
+    };
+
+    it('is in the offline card, under the download source, when the app has the bridge', async () => {
+      const proxy = withProxy();
+      const card = screen.getByTestId('runtime-offline');
+      const control = await within(card).findByTestId('proxy-control');
+      expect(within(control).getByRole('radiogroup', { name: 'Proxy' })).toBeTruthy();
+      expect(screen.getByTestId('download-source').compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(proxy.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('saves from the setup screen', async () => {
+      const proxy = withProxy();
+      const control = await screen.findByTestId('proxy-control');
+      await waitFor(() => expect(within(control).getByRole('button', { name: 'Save' }).disabled).toBe(false));
+      fireEvent.click(within(control).getByRole('radio', { name: 'No proxy' }));
+      fireEvent.click(within(control).getByRole('button', { name: 'Save' }));
+      expect((await within(control).findByRole('status')).textContent).toBe('Saved. The next download uses it.');
+      expect(proxy.set).toHaveBeenCalledWith({ mode: 'none' });
+    });
+
+    it('is not shown without the bridge, and leaves no divider behind', () => {
+      renderScreen();
+      expect(screen.queryByTestId('proxy-control')).toBeNull();
+      expect(screen.queryByRole('radiogroup', { name: 'Proxy' })).toBeNull();
+      const card = screen.getByTestId('runtime-offline');
+      expect(card.querySelectorAll('.border-t')).toHaveLength(1);
+    });
+
+    it('is not shown while the AI engine downloads, or for an incomplete build', () => {
+      renderScreen({ phase: 'downloading', target: 'cpu', progress: null });
+      expect(screen.queryByTestId('proxy-control')).toBeNull();
+      cleanup();
+      renderScreen({ phase: 'error', error: { code: 'no_manifest', detail: '' } });
+      expect(screen.queryByTestId('proxy-control')).toBeNull();
     });
   });
 

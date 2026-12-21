@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { RELEASES_PAGE, RELEASES_URL, REPO } from './config.js';
-import { findUpdate } from './releases.js';
+import { MAX_NOTES_CHARS, cleanNotes, findUpdate } from './releases.js';
 import { API_URL, downloadUrl, makeFetch, releaseEntry } from './test-helpers.js';
 
 const fetchOf = (list) => makeFetch(new Map([[API_URL, typeof list === 'string' ? list : JSON.stringify(list)]]));
@@ -91,6 +91,103 @@ describe('findUpdate: which release', () => {
 
   it('returns null when the running version is not a version', async () => {
     expect(await find([full('v0.10.1')], 'dev')).toBeNull();
+  });
+});
+
+describe('findUpdate: notes', () => {
+  it('returns the cleaned body of the release as notes', async () => {
+    const found = await find([full('v0.10.1', { body: '  ## What is new\r\n- one\r\n- two\r\n' })]);
+    expect(found.notes).toBe('## What is new\n- one\n- two');
+  });
+
+  it('returns null notes when the release has no body, or one that is not a string', async () => {
+    expect((await find([full('v0.10.1')])).notes).toBeNull();
+    expect((await find([full('v0.10.1', { body: null })])).notes).toBeNull();
+    expect((await find([full('v0.10.1', { body: 5 })])).notes).toBeNull();
+    expect((await find([full('v0.10.1', { body: { text: 'x' } })])).notes).toBeNull();
+  });
+
+  it('takes the notes of the release that is offered, not of an older one', async () => {
+    const list = [full('v0.10.1', { body: 'old' }), full('v0.10.2', { body: 'new' })];
+    expect((await find(list)).notes).toBe('new');
+  });
+});
+
+describe('cleanNotes', () => {
+  it('is null for anything that is not text with something in it', () => {
+    for (const value of [undefined, null, 5, true, {}, [], '', '   ', '\n\t \r\n', '\u0000\u200e\u202e']) {
+      expect(cleanNotes(value), JSON.stringify(value)).toBeNull();
+    }
+  });
+
+  it('turns CRLF and a lone CR into LF', () => {
+    expect(cleanNotes('a\r\nb\rc\nd')).toBe('a\nb\nc\nd');
+    expect(cleanNotes('a\r\n\r\nb')).toBe('a\n\nb');
+  });
+
+  it('keeps tabs and line feeds, and removes the other control characters', () => {
+    expect(cleanNotes('a\tb\nc\u0000d\u0007e\u001Bf\u000Bg\u000Ch\u007Fi\u0085j\u009Fk')).toBe('a\tb\ncdefghijk');
+  });
+
+  it('removes the characters that change the direction of the text', () => {
+    const bidi = '\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069';
+    expect(cleanNotes(`gnp${bidi}.exe`)).toBe('gnp.exe');
+    expect(cleanNotes('a\u202eb')).toBe('ab');
+  });
+
+  it('keeps ordinary text, including letters, emoji and Chinese', () => {
+    const text = 'Neu: Suche ändern, 中文, 😀 and `code` <b>x</b> [a](https://example.com)';
+    expect(cleanNotes(text)).toBe(text);
+  });
+
+  it('trims the ends', () => {
+    expect(cleanNotes('\n\n  text  \n\n')).toBe('text');
+  });
+
+  it('leaves a text of exactly the limit alone', () => {
+    const text = 'x'.repeat(MAX_NOTES_CHARS);
+    expect(cleanNotes(text)).toBe(text);
+  });
+
+  it('measures the limit after cleaning', () => {
+    const text = `${'x'.repeat(MAX_NOTES_CHARS)}\u0000\u0000\r\n`;
+    expect(cleanNotes(text)).toBe('x'.repeat(MAX_NOTES_CHARS));
+  });
+
+  it('cuts a longer text at the last line end before the limit and says so', () => {
+    const lines = Array.from({ length: 5000 }, (_, index) => `line ${index}`).join('\n');
+    const cut = cleanNotes(lines);
+    expect(cut.length).toBeLessThanOrEqual(MAX_NOTES_CHARS);
+    expect(cut.endsWith('\n\n…')).toBe(true);
+    const kept = cut.slice(0, -3);
+    expect(lines.startsWith(kept)).toBe(true);
+    expect(lines.charAt(kept.length)).toBe('\n'); // whole lines only
+    expect(kept.length).toBeGreaterThan(MAX_NOTES_CHARS - 40);
+  });
+
+  it('cuts at the limit when there is no line end, and the single dots character is U+2026', () => {
+    const cut = cleanNotes('y'.repeat(MAX_NOTES_CHARS + 500));
+    expect(cut.length).toBe(MAX_NOTES_CHARS);
+    expect(cut.endsWith('y\n\n…')).toBe(true);
+    expect(cut.endsWith('...')).toBe(false);
+  });
+
+  it('never cuts a character outside the basic plane in the middle', () => {
+    const face = '😀'; // two UTF-16 units
+    const limit = MAX_NOTES_CHARS - 3;
+    // the pair would straddle the limit: its first half is the last unit that fits
+    const text = `${'a'.repeat(limit - 1)}${face}${'b'.repeat(100)}`;
+    const cut = cleanNotes(text);
+    expect(cut).toBe(`${'a'.repeat(limit - 1)}\n\n…`);
+    // and a pair that fits whole is kept
+    const fits = cleanNotes(`${'a'.repeat(limit - 2)}${face}${'b'.repeat(100)}`);
+    expect(fits).toBe(`${'a'.repeat(limit - 2)}${face}\n\n…`);
+    for (const result of [cut, fits]) expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(result)).toBe(false);
+  });
+
+  it('does not leave blank space before the cut mark', () => {
+    const text = `${'a'.repeat(MAX_NOTES_CHARS - 20)}\n\n\n${'b'.repeat(100)}`;
+    expect(cleanNotes(text)).toBe(`${'a'.repeat(MAX_NOTES_CHARS - 20)}\n\n…`);
   });
 });
 

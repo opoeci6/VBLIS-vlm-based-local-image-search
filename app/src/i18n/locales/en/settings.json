@@ -499,14 +499,24 @@
       "installing": "Installing…"
     },
     "whatsNew": "What's new",
+    "update": "Update",
+    "cancel": "Cancel",
     "restart": "Restart to update",
+    "openReleasePage": "Open the release page",
+    "notes": {
+      "title": "What's new in VBLIS {{version}}",
+      "published": "Published on {{date}}",
+      "empty": "This release has no notes.",
+      "label": "Release notes"
+    },
     "errors": {
       "offline": "Could not reach GitHub. Check your connection and try again.",
+      "offlineDesktop": "Could not reach GitHub. Check your connection, or the proxy under Settings → Models and GPU, and try again.",
       "unavailable": "GitHub did not answer as expected. Try again later.",
       "unverified": "The update could not be verified, so it was not downloaded. Download it from the release page instead.",
       "no_installer": "This release has no installer for this version. Download it from the release page.",
-      "download_failed": "The download failed. Use Check now to try again.",
-      "disk_full": "There is not enough disk space for the update.",
+      "download_failed": "The download failed. Choose Update to try again.",
+      "disk_full": "There is not enough disk space for the update. Free some space, then choose Update again.",
       "busy": "VBLIS is busy with its AI runtime. Try again when that has finished.",
       "install_failed": "The installer could not be started. Download the update from the release page.",
       "unknown": "The update check failed. Try again later."
