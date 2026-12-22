@@ -3,6 +3,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 import app_state
+import messages
 import task_queue as task_queue_module
 from auth_context import Auth, current_auth
 from routers.guards import check_index_target, payload_folders
@@ -36,7 +37,7 @@ def get_queue_snapshot():
 
 def _check_network_enqueue(req: EnqueueTaskRequest):
     if req.type not in NETWORK_TASK_TYPES:
-        raise HTTPException(status_code=403, detail="This task can't be queued from the network.")
+        raise messages.CodedError(403, "task_not_from_network")
     if req.type == TaskType.INDEX_FOLDERS:
         folder_paths = req.payload.get("folder_paths")
         if (
@@ -67,7 +68,7 @@ def enqueue_task_endpoint(req: EnqueueTaskRequest, auth: Auth = Depends(current_
         if auth.is_network:
             for p in paths:
                 if not os.path.isdir(p):
-                    raise HTTPException(status_code=400, detail=f"Not a folder: {p}")
+                    raise messages.CodedError(400, "not_a_folder", path=p)
         added_tasks = []
         duplicates = []
         for p in paths:
@@ -108,35 +109,35 @@ def enqueue_task_endpoint(req: EnqueueTaskRequest, auth: Auth = Depends(current_
 def control_queue_worker(req: WorkerControlRequest):
     res = app_state.task_queue.control_worker(req.action, adopt_model=req.adopt_model)
     if res.get("success") is False:
-        raise HTTPException(status_code=400, detail=res.get("error", "Failed to start worker."))
+        raise messages.http_error(400, res.get("error") or messages.coded_text("worker_start_failed"))
     return {"status": "success", "result": res}
 
 @router.post("/queue/{task_id}/cancel")
 def cancel_queue_task(task_id: str):
     success = app_state.task_queue.cancel_task(task_id)
     if not success:
-        raise HTTPException(status_code=404, detail="Task not found or could not be cancelled.")
+        raise messages.CodedError(404, "task_cancel_failed")
     return {"status": "success", "message": f"Task {task_id} cancelled."}
 
 @router.post("/queue/{task_id}/pause")
 def pause_queue_task(task_id: str):
     success = app_state.task_queue.pause_task(task_id)
     if not success:
-        raise HTTPException(status_code=400, detail="Task is not active or could not be paused.")
+        raise messages.CodedError(400, "task_pause_failed")
     return {"status": "success", "message": f"Task {task_id} paused."}
 
 @router.post("/queue/{task_id}/resume")
 def resume_queue_task(task_id: str):
     success = app_state.task_queue.resume_task(task_id)
     if not success:
-        raise HTTPException(status_code=400, detail="Task is not active or could not be resumed.")
+        raise messages.CodedError(400, "task_resume_failed")
     return {"status": "success", "message": f"Task {task_id} resumed."}
 
 @router.post("/queue/{task_id}/move")
 def move_queue_task(task_id: str, req: MoveTaskRequest):
     success = app_state.task_queue.move_task(task_id, req.direction)
     if not success:
-        raise HTTPException(status_code=400, detail="Failed to move task.")
+        raise messages.CodedError(400, "task_move_failed")
     return {"status": "success", "message": f"Task {task_id} moved {req.direction}."}
 
 @router.post("/queue/reorder")
@@ -150,14 +151,14 @@ def retry_queue_task(task_id: str, auth: Auth = Depends(current_auth)):
         # The task may come from the desktop, where any folder is allowed: check it again
         found = app_state.task_queue.history_task(task_id)
         if found is None:
-            raise HTTPException(status_code=404, detail="Historical task not found.")
+            raise messages.CodedError(404, "history_task_not_found")
         if found[0] == TaskType.EXPORT_INDEX:  # writes a file on the desktop: the desktop app only
-            raise HTTPException(status_code=403, detail="This task can't be queued from the network.")
+            raise messages.CodedError(403, "task_not_from_network")
         for folder in payload_folders(found[1]):
             check_index_target(auth, folder)
     new_task = app_state.task_queue.retry_task(task_id)
     if not new_task:
-        raise HTTPException(status_code=404, detail="Historical task not found.")
+        raise messages.CodedError(404, "history_task_not_found")
     return {"status": "success", "task": new_task.to_dict()}
 
 @router.delete("/queue/history")

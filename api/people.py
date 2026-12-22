@@ -31,6 +31,7 @@ from types import MappingProxyType
 from typing import Mapping, NamedTuple, Optional
 
 import face_rules
+import messages
 import replica
 from character_index import CollectionRecords, build_records
 from face_assets import FaceAssets
@@ -1045,11 +1046,11 @@ class PeopleService:
         cancels them first), and when something could not be deleted."""
         with self._scan_lock:
             if self._scan_runs:
-                raise RuntimeError("VBLIS is finding faces right now. Cancel that first.")
+                raise RuntimeError(messages.coded_text("faces_scan_running"))
             if self._deleting:
-                raise RuntimeError("The face data is being deleted already.")
+                raise RuntimeError(messages.coded_text("faces_deleting"))
             if self.assets.status(check_load=False)["state"] == "downloading":
-                raise RuntimeError("The face models are being downloaded. Cancel the download first.")
+                raise RuntimeError(messages.coded_text("faces_downloading"))
             self._deleting = True
         try:
             self.set_enabled(False)
@@ -1071,9 +1072,10 @@ class PeopleService:
             try:
                 self.assets.remove()
             except RuntimeError as e:
-                problems.append(str(e))
+                problems.append(messages.text_of(e))
             if problems:
-                raise RuntimeError(" ".join(problems))
+                # One problem keeps its code
+                raise RuntimeError(problems[0] if len(problems) == 1 else " ".join(problems))
         finally:
             with self._scan_lock:
                 self._deleting = False
@@ -1120,8 +1122,7 @@ def _delete_folder(folder):
     where it leads may hold anything."""
     try:
         if _is_link(os.lstat(folder)):
-            return ("The face data folder is a link to another folder, so VBLIS did not delete through it. Delete the "
-                    "files in that folder yourself.")
+            return messages.coded_text("faces_folder_is_link")
     except FileNotFoundError:
         return None
     except OSError:
@@ -1132,6 +1133,5 @@ def _delete_folder(folder):
         if not os.path.lexists(folder):
             return None
         if time.monotonic() >= end:
-            return ("Some face data could not be deleted because a file is in use. Close other programs that may have "
-                    "it open and try again.")
+            return messages.coded_text("faces_folder_in_use")
         time.sleep(0.1)

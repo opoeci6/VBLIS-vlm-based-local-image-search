@@ -6,10 +6,11 @@ import threading
 import uuid
 from typing import NamedTuple, Optional
 
+import messages
 from search_scoring import ScoreParams
 
-EXPIRED_MESSAGE = "This search has expired. Please search again."
-MODEL_CHANGED_MESSAGE = "The active model changed. Please search again."
+EXPIRED_MESSAGE = messages.coded_text("search_expired")
+MODEL_CHANGED_MESSAGE = messages.coded_text("search_model_changed")
 
 
 class SearchSessionExpired(Exception):

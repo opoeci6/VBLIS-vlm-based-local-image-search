@@ -31,6 +31,8 @@ from typing import Callable, NamedTuple, Optional
 
 import numpy as np
 
+import messages
+
 FORMAT = "vblis-index-export"
 FORMAT_VERSION = 1
 EXTENSION = ".vblis-export"
@@ -106,18 +108,18 @@ def resolve_output_path(raw) -> str:
     """The final path of the export file: absolute, with EXTENSION, not an existing directory, in an existing
     directory. Raises ExportError(code="invalid_path")."""
     if not isinstance(raw, str) or not raw.strip() or "\0" in raw:
-        raise ExportError("Give the full path of the file to write.", "invalid_path")
+        raise ExportError(messages.coded_text("export_no_path"), "invalid_path")
     path = os.path.normpath(raw.strip())
     if not os.path.isabs(path) or (os.name == "nt" and not os.path.splitdrive(path)[0]):
-        raise ExportError("Give the full path of the file to write.", "invalid_path")
+        raise ExportError(messages.coded_text("export_no_path"), "invalid_path")
     if os.path.isdir(path):
-        raise ExportError(f"{path} is a folder; give a file name.", "invalid_path")
+        raise ExportError(messages.coded_text("export_is_folder", path=path), "invalid_path")
     if not path.lower().endswith(EXTENSION):
         path += EXTENSION
         if os.path.isdir(path):
-            raise ExportError(f"{path} is a folder; give another file name.", "invalid_path")
+            raise ExportError(messages.coded_text("export_is_folder_other", path=path), "invalid_path")
     if not os.path.isdir(os.path.dirname(path)):
-        raise ExportError(f"The folder {os.path.dirname(path)} doesn't exist.", "invalid_path")
+        raise ExportError(messages.coded_text("export_folder_missing", folder=os.path.dirname(path)), "invalid_path")
     return path
 
 
@@ -297,10 +299,10 @@ def _write_archive(zf, client, collection_name, model_id, registry, folders, ima
     try:
         collection = client.get_collection(name=collection_name)
     except Exception as e:  # noqa: BLE001  (Chroma raises different errors by version)
-        raise ExportError(f"There is no index for {model_id}.", "no_index") from e
+        raise ExportError(messages.coded_text("export_no_index", model=model_id), "no_index") from e
     ids = list(collection.get(include=[])["ids"])
     if not ids:
-        raise ExportError(f"The index for {model_id} is empty.", "no_index")
+        raise ExportError(messages.coded_text("export_index_empty", model=model_id), "no_index")
     total = len(ids)
 
     from character_store import feature_key, file_key
@@ -327,7 +329,8 @@ def _write_archive(zf, client, collection_name, model_id, registry, folders, ima
             if dimensions is None:
                 dimensions = int(vector.shape[0])
             if vector.shape != (dimensions,):
-                raise ExportError(f"Record {record_id} has {vector.shape[0]} dimensions, not {dimensions}.")
+                raise ExportError(messages.coded_text("export_dimensions", record=record_id, got=vector.shape[0],
+                                                      dimensions=dimensions))
             metadata = dict((metadatas[index] if metadatas is not None else None) or {})
             rows.append({"id": record_id, "metadata": metadata})
             vectors.append(vector)
@@ -358,9 +361,9 @@ def _write_archive(zf, client, collection_name, model_id, registry, folders, ima
             _write_jsonl(zf, stem + ".jsonl", rows)
             chunks += 1
             records += len(rows)
-        report(min(start + chunk_size, total), 2 * total if thumbnails else total, "Reading the index")
+        report(min(start + chunk_size, total), 2 * total if thumbnails else total, messages.coded_text("export_reading"))
     if records == 0:
-        raise ExportError(f"The index for {model_id} has no embeddings.", "no_index")
+        raise ExportError(messages.coded_text("export_no_embeddings", model=model_id), "no_index")
 
     check_stop()
     registry_rows = [{column: value for column, value in row.items() if column != "key"}
@@ -386,7 +389,7 @@ def _write_archive(zf, client, collection_name, model_id, registry, folders, ima
             step += 1
             if step % THUMBNAIL_PROGRESS_STEP == 0:
                 check_stop()
-                report(total + total * step // steps, 2 * total, "Copying thumbnails")
+                report(total + total * step // steps, 2 * total, messages.coded_text("export_thumbnails"))
 
         for file_hash in wanted:
             advance()
@@ -416,7 +419,7 @@ def _write_archive(zf, client, collection_name, model_id, registry, folders, ima
                 zf.write(source, f"thumbnails/videos/{match.group(1)}_{match.group(2)}.jpg",
                          compress_type=zipfile.ZIP_STORED)
                 video_thumbnails += 1
-        report(2 * total, 2 * total, "Copying thumbnails")
+        report(2 * total, 2 * total, messages.coded_text("export_thumbnails"))
 
     counts = {
         "records": records, "images": images, "video_frames": len(video_frames),
@@ -482,7 +485,8 @@ def human_size(size: int) -> str:
 
 
 def summary(result: ExportResult) -> str:
-    return f"Exported {result.records:,} items to {os.path.basename(result.path)} ({human_size(result.bytes)})"
+    return messages.coded_text("export_done", records=f"{result.records:,}", file=os.path.basename(result.path),
+                               size=human_size(result.bytes))
 
 
 def _character_sources_of(indexer) -> Optional[CharacterSources]:
@@ -517,7 +521,7 @@ def run_export_task(indexer, task) -> None:
         out_path = resolve_output_path(payload.get("output_path"))
         model_id = payload.get("model_id")
         if not isinstance(model_id, str) or not model_id:
-            raise ExportError("No model was given.", "unknown_model")
+            raise ExportError(messages.coded_text("export_no_model"), "unknown_model")
         result = export_index(
             indexer.client, collection_name_for(model_id), model_id, indexer.media_registry, indexer.folders,
             paths.IMAGE_CACHE_DIR, indexer.video_cache_dir, out_path,
@@ -527,7 +531,7 @@ def run_export_task(indexer, task) -> None:
     except ExportCancelled:
         return
     except Exception as e:  # noqa: BLE001
-        task.add_error(str(e) or type(e).__name__)
+        task.add_error(messages.text_of(e) or type(e).__name__)
         # A task that made progress before failing would end as completed; with nothing processed it fails
         task.update_progress(0, state["total"] or 1)
         return

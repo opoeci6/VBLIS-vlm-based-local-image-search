@@ -3,6 +3,7 @@ import { Folder, ChevronRight, ArrowUp, Loader2, X, AlertTriangle, Check } from 
 import { Trans, useTranslation } from 'react-i18next';
 import { API_BASE } from '../../config';
 import { apiFetch } from '../../utils/api';
+import { errorText as backendErrorText } from '../../utils/backendText';
 import { useBackdropDismiss } from '../../hooks/useBackdropDismiss';
 import { useBackToClose } from '../../hooks/useBackToClose';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
@@ -21,7 +22,7 @@ const rootLabel = (t, root) => {
 const errorText = (t, result) => {
   if (result.errorCode === 'macos_privacy') return t('picker.macosPrivacy');
   if (result.errorCode === 'no_permission') return t('picker.noPermission');
-  return result.error || t('picker.readFailed');
+  return backendErrorText(result.body, t('picker.readFailed'));
 };
 
 // The path from the library folder down to the folder being listed: [{ name, path }, ...].
@@ -105,7 +106,8 @@ export function FolderPickerModal({ onClose, onConfirm, uiTheme = 'modern', drop
         if (!res.ok) {
           outcome = {
             location,
-            error: typeof data?.detail === 'string' && data.detail ? data.detail : null,
+            error: true,
+            body: data,
             errorCode: typeof data?.code === 'string' ? data.code : null,
           };
         } else if (location === null) {
@@ -114,7 +116,7 @@ export function FolderPickerModal({ onClose, onConfirm, uiTheme = 'modern', drop
           outcome = { location, listing: data };
         }
       } catch {
-        outcome = { location, error: null, errorCode: null };
+        outcome = { location, error: true, body: null, errorCode: null };
       }
       if (cancelled) return;
       if (outcome.roots) {

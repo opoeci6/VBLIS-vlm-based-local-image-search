@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { API_BASE } from '../config';
 import { keepIfEqual } from '../utils/jsonEqual';
 import { apiFetch } from '../utils/api';
+import { downloadErrorText, errorText } from '../utils/backendText';
 import { isModelDependentTask } from '../utils/taskTypes';
 import { useSession } from '../session/sessionContext';
 import { isReadOnlyRefusal, readOnlyMessage, readRefusalBody, refusalText } from '../utils/replica';
@@ -128,8 +129,13 @@ export const useModelManager = ({ status, setStatus, queue, setToast, onSwitchSt
 
     // 2. Error case: download error detected
     if (status.download_error && status.download_error !== lastToastedError.current) {
-      setToast({ message: i18n.t('messages:modelManager.downloadFailed', { error: status.download_error }), type: 'error' });
-      setModelLoadError({ model: pendingModel, message: status.download_error });
+      const message = downloadErrorText({
+        download_error: status.download_error,
+        download_error_code: status.download_error_code,
+        download_error_params: status.download_error_params,
+      });
+      setToast({ message: i18n.t('messages:modelManager.downloadFailed', { error: message }), type: 'error' });
+      setModelLoadError({ model: pendingModel, message });
       lastToastedError.current = status.download_error;
     }
 
@@ -139,7 +145,8 @@ export const useModelManager = ({ status, setStatus, queue, setToast, onSwitchSt
     }
 
     prevIsDownloading.current = status.is_downloading;
-  }, [status.is_downloading, status.download_total_bytes, status.download_error, pendingModel, setToast]);
+  }, [status.is_downloading, status.download_total_bytes, status.download_error, status.download_error_code,
+    status.download_error_params, pendingModel, setToast]);
 
   // `updates.adapter` ("auto" or a graphics card id) is sent only when it is given, i.e. when the card changes: the
   // other changes always leave it out, because the backend reads a missing `adapter` as "keep it" (never as Automatic).
@@ -166,8 +173,7 @@ export const useModelManager = ({ status, setStatus, queue, setToast, onSwitchSt
       if (!res.ok) {
         const error = await res.json().catch(() => null);
         if (changesAdapter) return { ok: false, code: typeof error?.code === 'string' ? error.code : null };
-        const detail = typeof error?.detail === 'string' && error.detail ? error.detail : i18n.t('messages:modelManager.performanceFailed');
-        setToast({ message: detail, type: 'error' });
+        setToast({ message: errorText(error, i18n.t('messages:modelManager.performanceFailed')), type: 'error' });
         return { ok: false };
       }
       const data = await res.json();
@@ -237,7 +243,7 @@ export const useModelManager = ({ status, setStatus, queue, setToast, onSwitchSt
       });
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({ detail: res.statusText }));
-        const errorMessage = refusalText(errorData, errorData.detail || i18n.t('messages:modelManager.loadFailedFallback'));
+        const errorMessage = refusalText(errorData, errorText(errorData, i18n.t('messages:modelManager.loadFailedFallback')));
         setToast({ message: i18n.t('messages:modelManager.loadError', { message: errorMessage }), type: 'error' });
         setModelLoadError({ model: model_name, message: errorMessage });
         
@@ -276,7 +282,7 @@ export const useModelManager = ({ status, setStatus, queue, setToast, onSwitchSt
         setModels(data);
       } else {
         const error = await res.json();
-        setToast({ message: i18n.t('messages:modelManager.unloadError', { detail: error.detail }), type: 'error' });
+        setToast({ message: i18n.t('messages:modelManager.unloadError', { detail: errorText(error, res.statusText) }), type: 'error' });
       }
     } catch (err) {
       console.error(err);
@@ -342,7 +348,7 @@ export const useModelManager = ({ status, setStatus, queue, setToast, onSwitchSt
         setModels(data);
       } else {
         const error = await res.json();
-        setToast({ message: refusalText(error, i18n.t('messages:modelManager.deleteError', { detail: error.detail })), type: 'error' });
+        setToast({ message: refusalText(error, i18n.t('messages:modelManager.deleteError', { detail: errorText(error, res.statusText) })), type: 'error' });
       }
     } catch (err) {
       console.error(err);

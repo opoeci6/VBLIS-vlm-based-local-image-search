@@ -1,12 +1,13 @@
 import { AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatBytes, formatNumber } from '../../utils/formatters';
+import { assetErrorText } from '../../utils/backendText';
 import { primaryButton } from './serverUi';
 
 // What a download left behind when it failed or was cancelled (the detail of a failure in small print).
 export function DownloadErrorBox({ assets }) {
   const { t } = useTranslation('settings');
-  const detail = typeof assets.error_detail === 'string' ? assets.error_detail : '';
+  const detail = assetErrorText(assets);
   return (
     <div className="flex items-start gap-2.5 border border-rose-300 dark:border-rose-500/30 bg-rose-50/80 dark:bg-rose-950/30 rounded-xl p-3" role="alert" data-testid="anime-download-error">
       <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />

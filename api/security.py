@@ -54,17 +54,11 @@ UPLOAD_OVERHEAD_BYTES = 1024 * 1024
 UPLOAD_PATH = "/search/image"
 
 _UNAUTHORIZED = {"detail": "Missing or invalid API token"}
-_TOKEN_QUERY_RE = re.compile(r"([?&]token=)[^&\s\"]*")
-# Once the network listener runs, the access log also stops showing which files were asked for
-_PATH_QUERY_RE = re.compile(r"([?&](?:token|path|folder_path)=)[^&\s\"]*")
-_redact_paths = False
+# What the access log never shows: the token, which files and folders were asked for, and the name typed into a
+# suggestion box
+_PRIVATE_QUERY_RE = re.compile(r"([?&](?:token|path|folder_path|q)=)[^&\s\"]*")
 # The query of a People route can hold a name (suggest) or a path (in-photo): none of it is ever logged
 _PEOPLE_QUERY_RE = re.compile(r"^((?:/api)?/people/[^?]*)\?.*", re.DOTALL)
-
-
-def redact_paths_in_access_log(enabled: bool = True) -> None:
-    global _redact_paths
-    _redact_paths = enabled
 
 
 def resolve_api_token(environ=os.environ) -> str:
@@ -183,13 +177,12 @@ def install_validation_errors(app) -> None:
 
 
 class RedactTokenFilter(logging.Filter):
-    """uvicorn's access log prints the request path with its query string; hide ?token= in it."""
+    """uvicorn's access log prints the request path with its query string; hide the private values in it."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
-            pattern = _PATH_QUERY_RE if _redact_paths else _TOKEN_QUERY_RE
             record.args = tuple(
-                pattern.sub(r"\1***", _PEOPLE_QUERY_RE.sub(r"\1", a)) if isinstance(a, str) else a
+                _PRIVATE_QUERY_RE.sub(r"\1***", _PEOPLE_QUERY_RE.sub(r"\1", a)) if isinstance(a, str) else a
                 for a in record.args
             )
         return True

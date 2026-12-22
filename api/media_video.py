@@ -1,13 +1,16 @@
 import os
 import hashlib
+import math
 import pathlib
 import re
+import struct
 import threading
 from datetime import timedelta, timezone
 from PIL import Image
 import cv2
 import av
 from av.codec.hwaccel import hwdevices_available, HWAccel
+from av.sidedata.sidedata import SideDataContainer, Type as SideDataType
 import paths
 from media_image import _check_gps, _format_offset, _format_taken, _parse_datetime, _text
 from functools import partial
@@ -36,11 +39,42 @@ VIDEO_CACHE_DIR = paths.VIDEO_CACHE_DIR
 def rotation_quarter_turns(rotation) -> int:
     """Counterclockwise quarter turns (0-3) that make a frame upright, from a PyAV or probe display rotation
     in degrees (counterclockwise, FFmpeg display-matrix convention; 270 shows as -90). Anything that is not
-    a number counts as no rotation."""
+    a number counts as no rotation. For a mirrored video (is_mirrored) they are the turns after the flip."""
     try:
         return int(round(float(rotation or 0) / 90)) % 4
     except (TypeError, ValueError, OverflowError):
         return 0
+
+# A mirrored video's rotation is this plus the turn in degrees that follows a horizontal flip of the stored
+# frame, so that one integer carries the whole display transform. PyAV's rotations are within -180..180.
+_MIRRORED = 360
+
+def is_mirrored(rotation) -> bool:
+    try:
+        return int(round(float(rotation or 0))) >= _MIRRORED
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+def _display_matrix(frame):
+    """The 9 integers of a decoded frame's display matrix, None when it has none or it can't be read."""
+    try:
+        # Not frame.side_data: PyAV keeps that container on the frame, a reference cycle that holds every
+        # decoded picture in memory until the garbage collector runs
+        data = SideDataContainer(frame).get(SideDataType.DISPLAYMATRIX)
+        return None if data is None else struct.unpack("9i", bytes(data))
+    except Exception:
+        return None
+
+def _frame_rotation(frame):
+    """The display transform of a decoded frame: PyAV's rotation, or 360 + d for a mirroring display matrix
+    (PyAV reads only an angle from one, which is wrong for it)."""
+    matrix = _display_matrix(frame)
+    if matrix is not None:
+        a, b, _, c, d = matrix[:5]  # a stored pixel (p, q) is shown at (a*p + c*q, b*p + d*q)
+        if a * d - b * c < 0:
+            # Without the horizontal flip (a and b negated) the matrix is a plain rotation
+            return _MIRRORED + rotation_quarter_turns(math.degrees(math.atan2(b, -a))) * 90
+    return getattr(frame, "rotation", 0)
 
 _UPRIGHT_ROTATE_CODES = {
     1: cv2.ROTATE_90_COUNTERCLOCKWISE,
@@ -49,20 +83,23 @@ _UPRIGHT_ROTATE_CODES = {
 }
 
 def _rotate_upright(bgr_arr, rotation):
-    """Turn a BGR array upright for a display rotation in degrees; returns it unchanged for no rotation."""
+    """Flip and turn a BGR array upright for a display rotation; returns it unchanged for no rotation."""
+    if is_mirrored(rotation):
+        bgr_arr = cv2.flip(bgr_arr, 1)
     turns = rotation_quarter_turns(rotation)
     if turns == 0:
         return bgr_arr
     return cv2.rotate(bgr_arr, _UPRIGHT_ROTATE_CODES[turns])
 
 def _frame_to_bgr(frame):
-    """A decoded PyAV frame as an upright BGR array. PyAV reports the container's display rotation on the
+    """A decoded PyAV frame as an upright BGR array. PyAV reports the container's display matrix on the
     frame but to_ndarray does not apply it."""
-    return _rotate_upright(frame.to_ndarray(format="bgr24"), getattr(frame, "rotation", 0))
+    return _rotate_upright(frame.to_ndarray(format="bgr24"), _frame_rotation(frame))
 
 def _open_capture(filepath):
     """cv2.VideoCapture with OpenCV's own display-rotation handling on. OpenCV applies the rotation itself,
-    also after seeks, so frames read from it must not be rotated again."""
+    also after seeks, so frames read from it must not be rotated again. It only rotates: a mirrored video is
+    not shown right on this fallback."""
     capture = cv2.VideoCapture(filepath)
     try:
         capture.set(cv2.CAP_PROP_ORIENTATION_AUTO, 1)
@@ -72,12 +109,13 @@ def _open_capture(filepath):
 
 def _rotation_tag(rotation) -> str:
     turns = rotation_quarter_turns(rotation)
-    return f":rot{turns * 90}" if turns else ""
+    tag = f":rot{turns * 90}" if turns else ""
+    return tag + ":flip" if is_mirrored(rotation) else tag
 
 def get_video_signature(filepath, rotation=0, stat=None):
-    """Return a cheap signature that changes with the video or sampling strategy. A rotated video (phone
-    portrait) gets its display rotation appended, so videos indexed sideways before frames were turned
-    upright are indexed again; an unrotated video keeps the signature it always had."""
+    """Return a cheap signature that changes with the video or sampling strategy. A rotated (phone portrait)
+    or mirrored video gets that appended, so videos indexed sideways or mirrored before frames were turned
+    upright are indexed again; any other video keeps the signature it always had."""
     if stat is None:
         stat = os.stat(filepath)
     sampling_signature = ":".join(str(value) for value in (
@@ -194,8 +232,8 @@ def open_video_cascade(filepath):
 
 def get_video_frame_cache_path(filepath: str, timestamp_seconds: float, cache_dir: pathlib.Path = None, stat=None,
                                rotation=0) -> pathlib.Path:
-    """Cache file of one video frame thumbnail. The video's display rotation is part of the key of a rotated
-    video, so thumbnails cached sideways before frames were turned upright are never used again."""
+    """Cache file of one video frame thumbnail. The video's display rotation is part of the key of a rotated or
+    mirrored video, so thumbnails cached before frames were turned upright are never used again."""
     if stat is None:
         stat = os.stat(filepath)
     cache_key = hashlib.sha256(
@@ -440,7 +478,7 @@ def _iter_video_analysis_frames(filepath, analysis_interval_seconds, should_canc
                 ts = float(frame.pts * time_base) if frame.pts is not None else 0.0
                 if last_analysis_ts < 0 or (ts - last_analysis_ts >= analysis_interval_seconds * 0.95):
                     bgr_arr = frame.to_ndarray(format="bgr24")
-                    yield ts, bgr_arr, getattr(frame, "rotation", 0)
+                    yield ts, bgr_arr, _frame_rotation(frame)
                     last_analysis_ts = ts
             return
         finally:
@@ -555,10 +593,10 @@ _ISO6709_RE = re.compile(r"([+-]\d{2}(?:\.\d+)?)([+-]\d{3}(?:\.\d+)?)([+-]\d+(?:
 _EPOCH_DATES = {(1904, 1, 1), (1970, 1, 1)}  # QuickTime and Unix zero, written by tools that know no date
 
 def _first_frame_rotation(container, stream) -> int:
-    """Display rotation in degrees of the first decoded frame; 0 when no frame can be decoded."""
+    """Display rotation of the first decoded frame (see _frame_rotation); 0 when no frame can be decoded."""
     try:
         for frame in container.decode(stream):
-            return int(round(getattr(frame, "rotation", 0) or 0))
+            return int(round(_frame_rotation(frame) or 0))
     except Exception:
         pass
     return 0
@@ -596,7 +634,8 @@ def _video_gps(metadata):
 
 def probe_video_info(path) -> dict:
     """Size, rotation, duration, date taken and GPS of a video file from its container header plus its first
-    frame (CPU decode only). width/height are the upright size, swapped for a 90/270 degree rotation.
+    frame (CPU decode only). width/height are the upright size, swapped for a 90/270 degree rotation;
+    rotation is 360 or more for a mirrored video (see is_mirrored).
     Raises when the file cannot be opened or has no video stream."""
     container = av.open(path)
     try:

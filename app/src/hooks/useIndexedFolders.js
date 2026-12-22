@@ -3,9 +3,13 @@ import { API_BASE } from '../config';
 import { keepIfEqual } from '../utils/jsonEqual';
 import { getAllSelectablePaths, toggleFolderSelection as toggleFolderSelectionPure } from '../utils/folderSelection';
 import { apiFetch } from '../utils/api';
+import { errorText } from '../utils/backendText';
 import { useSession } from '../session/sessionContext';
 import { isReadOnlyRefusal, readOnlyMessage, readRefusalBody, refusalText } from '../utils/replica';
 import i18n from '../i18n';
+
+// The codes of a folder that can't be reached on disk (api/messages.py).
+const MISSING_FOLDER_CODES = new Set(['invalid_directory', 'folder_not_accessible']);
 
 // `readOnly`: the library is a read-only copy of an index made elsewhere, so re-syncing and removing folders is never sent.
 export const useIndexedFolders = ({ activeModel, lastTaskId, isExpanded, setToast, onIndexChanged, readOnly = false }) => {
@@ -45,13 +49,15 @@ export const useIndexedFolders = ({ activeModel, lastTaskId, isExpanded, setToas
           setToast({ message: readOnlyMessage(), type: 'error' });
           return;
         }
-        // The backend's detail is English text; a detail that is not a string (a validation error) never matches.
+        // An older server sends no code: its English detail is read then (one that is not a string never matches).
         const detail = typeof error?.detail === 'string' ? error.detail.toLowerCase() : '';
-        const isMissing = detail.includes('invalid directory') || detail.includes('not exist');
+        const isMissing = error?.code
+          ? MISSING_FOLDER_CODES.has(error.code)
+          : detail.includes('invalid directory') || detail.includes('not exist');
         setToast({
           message: isMissing
             ? i18n.t('messages:indexedFolders.folderNotAccessible')
-            : i18n.t('messages:indexedFolders.error', { detail: typeof error?.detail === 'string' ? error.detail : res.statusText }),
+            : i18n.t('messages:indexedFolders.error', { detail: errorText(error, res.statusText) }),
           type: 'error'
         });
         fetchIndexedFolders(true);
@@ -79,7 +85,7 @@ export const useIndexedFolders = ({ activeModel, lastTaskId, isExpanded, setToas
         onIndexChanged?.();
       } else {
         const error = await res.json();
-        setToast({ message: refusalText(error, i18n.t('messages:indexedFolders.error', { detail: error.detail })), type: 'error' });
+        setToast({ message: refusalText(error, i18n.t('messages:indexedFolders.error', { detail: errorText(error, res.statusText) })), type: 'error' });
       }
     } catch (err) {
       console.error(err);

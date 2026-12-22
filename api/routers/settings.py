@@ -1,10 +1,11 @@
 import os
 from typing import Literal, Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 import app_state
 import dxgi_adapters
+import messages
 import model_source
 import settings_store
 
@@ -45,8 +46,7 @@ def set_gpu_settings(req: GPUSettingsRequest):
         # card that fails leaves everything as it was: nothing else is applied or saved.
         manager = app_state.model_manager
         if not hasattr(manager, "set_adapter"):
-            return JSONResponse({"detail": "The graphics card can only be chosen with the DirectML engine.",
-                                 "code": "not_directml"}, status_code=409)
+            return messages.response(messages.CodedError(409, "not_directml"))
         try:
             card = manager.set_adapter(req.adapter)
         except ValueError as e:
@@ -58,11 +58,11 @@ def set_gpu_settings(req: GPUSettingsRequest):
         os.environ[dxgi_adapters.ENV_VAR] = saved
         settings_store.persist_adapter(saved)
         if card["status"] == "error":
-            raise HTTPException(status_code=500, detail=card["message"])
+            raise messages.http_error(500, card["message"])
     problem = app_state.model_manager.gpu_request_problem(req.use_gpu)
     if problem:
         # Nothing changes: the GPU stays off and the settings are not saved
-        return JSONResponse({"detail": problem["detail"], "code": problem["code"]}, status_code=409)
+        return JSONResponse(messages.answer(problem["detail"], problem["code"]), status_code=409)
     # Set before set_device, so a device switch already reloads the model with the new precision
     app_state.model_manager.precision_mode = req.precision_mode.lower()
     result = app_state.model_manager.set_device(req.use_gpu)
@@ -77,7 +77,7 @@ def set_gpu_settings(req: GPUSettingsRequest):
     )
 
     if result["status"] == "error":
-        raise HTTPException(status_code=500, detail=result["message"])
+        raise messages.http_error(500, result["message"])
     
     res_dict = get_gpu_settings()
     res_dict["status"] = "success"

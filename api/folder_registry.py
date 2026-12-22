@@ -2,6 +2,7 @@ import os
 import json
 import pathlib
 import threading
+import messages
 import path_keys
 from security import is_within
 from media_image import IMAGE_EXTENSIONS, is_macos_junk_file, is_skipped_dir
@@ -335,7 +336,7 @@ class FolderRegistry:
         skip_links (for network clients): don't descend into linked folders or junctions, which can
         lead outside the indexed folder."""
         if not os.path.isdir(folder_path):
-            raise ValueError("Folder does not exist or is not accessible.")
+            raise ValueError(messages.coded_text("folder_not_accessible"))
 
         normalized_folder = os.path.abspath(os.path.normpath(folder_path))
         norm_folder_lower = path_keys.fold(normalized_folder)

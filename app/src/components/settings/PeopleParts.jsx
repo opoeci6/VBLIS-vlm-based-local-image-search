@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ProgressBar } from './AnimeCharactersParts';
 import { percentOf } from './animeCharactersText';
 import { cardClass, primaryButton, secondaryButton } from './serverUi';
+import { assetErrorText } from '../../utils/backendText';
 import { formatBytes, formatDuration, formatNumber } from '../../utils/formatters';
 import { cn } from '../../utils/cn';
 
@@ -67,7 +68,7 @@ export function DownloadCard({ assets, isBusy, onCancel }) {
 export function MissingFiles({ assets, isBusy, onDownload }) {
   const { t } = useTranslation('settings');
   const failed = assets.error === 'failed' || assets.error === 'cancelled';
-  const detail = assets.error === 'failed' && typeof assets.error_detail === 'string' ? assets.error_detail : '';
+  const detail = assets.error === 'failed' ? assetErrorText(assets) : '';
   return (
     <div className="space-y-2.5" data-testid="people-missing">
       {failed ? (

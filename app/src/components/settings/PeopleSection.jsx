@@ -10,6 +10,7 @@ import { Fact, cardClass, errorClass, primaryButton, secondaryButton } from './s
 import { usePeople } from '../../hooks/usePeople';
 import { useReplica } from '../../session/replicaContext';
 import { useSession } from '../../session/sessionContext';
+import { assetErrorText } from '../../utils/backendText';
 import { formatBytes, formatNumber } from '../../utils/formatters';
 
 const subtleClass = 'text-[11px] text-neutral-500 dark:text-neutral-400';
@@ -89,7 +90,7 @@ export function PeopleSection({ uiTheme, onOpenPeople, setToast }) {
   const broken = assets.state === 'broken';
   const hasFiles = filesReady || broken;
   const sizeBytes = Number(assets.size_bytes) || 0;
-  const brokenDetail = typeof assets.error_detail === 'string' ? assets.error_detail : '';
+  const brokenDetail = assetErrorText(assets);
   // Something to delete: also with the feature off, as long as files or results are left
   const hasData = enabled || hasFiles || status.stored === true || Number(status.faces) > 0 || Number(status.people) > 0 || Boolean(status.problem);
 

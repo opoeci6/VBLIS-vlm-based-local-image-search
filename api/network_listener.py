@@ -381,7 +381,6 @@ class NetworkListener:
             uv_config.http_protocol_class = router.protocol_factory(uv_config.http_protocol_class)
             uv_config.ssl = None
 
-        security.redact_paths_in_access_log(True)
         security.install_access_log_redaction()  # again: a standalone Config just reset the loggers
         server_class = _EmbeddedServer if self.embedded else uvicorn.Server
         self._server = server_class(uv_config)
