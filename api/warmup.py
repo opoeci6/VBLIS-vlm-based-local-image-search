@@ -1,7 +1,7 @@
 """Background warm-up of what the first library view, Filters panel and filtered search would otherwise build
 while the user waits: the cached metadata scan, the media registry snapshot, the place map and the exact-copy
-level. The character view of the anime character search is built too, when that search is ready. The look-alike
-level is only brought up to date here (read back from disk after a start, or updated after
+level. The views of the anime character search and of People in photos are built too, when those are ready. The
+look-alike level is only brought up to date here (read back from disk after a start, or updated after
 indexing), never built for the first time, so it costs nothing until the "Visual duplicates" filter was used with
 this collection.
 
@@ -103,6 +103,14 @@ class CacheWarmer:
                 return False
             return bool(service.options(collection)["characters_available"])
 
+        def people():
+            # The groups of faces, the slow part of People in photos. Not while the scan runs: it changes the faces
+            service = getattr(indexer, "people", None)
+            if service is None or getattr(indexer, "is_finding_faces", False) or not service.ready:
+                return False
+            service.view(collection)
+            return True
+
         steps = (
             ("scan", lambda: collection.get(include=["metadatas"])),
             ("details", indexer.media_registry.snapshot),
@@ -110,6 +118,7 @@ class CacheWarmer:
             ("copies", lambda: indexer.duplicate_index.exact_level(collection)),
             ("look-alikes", lambda: indexer.duplicate_index.refresh_visual(collection)),
             ("characters", characters),
+            ("people", people),
         )
         for name, step in steps:
             if self._should_stop(collection):
@@ -118,7 +127,8 @@ class CacheWarmer:
                 if step() is not False:
                     done.append(name)
             except Exception as e:
-                self.log(f"[Warmup] Step '{name}' failed: {e}")
+                # The people step works with file keys, which can be paths: only the kind of its error is logged
+                self.log(f"[Warmup] Step '{name}' failed: {type(e).__name__ if name == 'people' else e}")
         seconds = time.perf_counter() - started
         self.last_run = (done, seconds)
         if done and seconds >= 0.05:

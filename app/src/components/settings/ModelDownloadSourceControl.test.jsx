@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import i18n from '../../i18n';
 import { ModelDownloadSourceControl } from './ModelDownloadSourceControl';
-import { ModelManagementSection } from './ModelManagementSection';
-import { ReplicaContext } from '../../session/replicaContext';
 
 const HF = { source: 'huggingface', url: null, endpoint: 'https://huggingface.co' };
 const MIRROR = { source: 'hf-mirror', url: null, endpoint: 'https://hf-mirror.com' };
@@ -163,47 +161,5 @@ describe('ModelDownloadSourceControl', () => {
     expect(screen.getByText('模型下载来源')).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'hf-mirror.com（中国大陆可访问的镜像）' }).checked).toBe(true);
     expect(screen.getByRole('button', { name: '保存' })).toBeTruthy();
-  });
-
-  describe('inside Model Management', () => {
-    const makeProps = (uiTheme) => ({
-      models: { active_model: 'org/model-a', models: [{ id: 'org/model-a', downloaded: true }] },
-      status: { is_downloading: false, is_indexing: false },
-      pendingModel: 'org/model-a',
-      uiTheme,
-      handleUnloadModel: vi.fn(),
-      isUnloadingModel: false,
-      handleModelSwitch: vi.fn(),
-      isSwitchingModel: false,
-      setPendingModel: vi.fn(),
-      handleDownloadModel: vi.fn(),
-      handleCancelDownload: vi.fn(),
-      showConfirmDeleteModel: null,
-      setShowConfirmDeleteModel: vi.fn(),
-      deleteIndexWithModel: false,
-      setDeleteIndexWithModel: vi.fn(),
-      handleDeleteModel: vi.fn(),
-      isDeletingModel: false,
-    });
-
-    it.each(['modern', 'terminal'])('is shown below the description (%s)', async (uiTheme) => {
-      routes['GET /settings/download-source'] = () => reply(HF);
-      render(<ModelManagementSection {...makeProps(uiTheme)} />);
-      const description = screen.getByText(/Each model has its own index/);
-      const control = await screen.findByTestId('model-download-source');
-      expect(description.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
-    });
-
-    it('stays on a read-only copy, which may change this machine setting', async () => {
-      routes['GET /settings/download-source'] = () => reply(HF);
-      render(
-        <ReplicaContext.Provider value={{ readOnly: true, replica: { model_id: 'org/model-a', source_host: 'pc' } }}>
-          <ModelManagementSection {...makeProps('modern')} />
-        </ReplicaContext.Provider>,
-      );
-      expect(await screen.findByTestId('model-download-source')).toBeTruthy();
-      expect(saveButton().disabled).toBe(false);
-    });
   });
 });

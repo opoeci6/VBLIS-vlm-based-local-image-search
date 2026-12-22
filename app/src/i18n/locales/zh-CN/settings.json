@@ -69,11 +69,17 @@
       },
       "search": {
         "title": "搜索",
-        "description": "匹配度、相似度和显示结果数"
+        "description": "匹配度、相似度和显示结果数",
+        "descriptionOwner": "动漫角色、照片中的人物和匹配度"
       },
       "models": {
         "title": "模型与 GPU",
-        "description": "模型、动漫角色与硬件加速"
+        "description": "搜索模型与硬件加速"
+      },
+      "downloads": {
+        "title": "下载",
+        "description": "文件从哪里下载",
+        "descriptionDesktop": "下载来源和代理"
       },
       "library": {
         "title": "媒体库",
@@ -98,6 +104,12 @@
       }
     }
   },
+  "links": {
+    "charactersAndPeople": "动漫角色和照片中的人物在“搜索”中",
+    "characters": "动漫角色在“搜索”中",
+    "downloadsAndProxy": "下载来源和代理在“下载”中",
+    "downloads": "下载来源在“下载”中"
+  },
   "dangerZone": {
     "confirm": "确定吗？此操作无法撤销。",
     "deleting": "正在删除……",
@@ -111,6 +123,7 @@
     "description": "每个模型都有各自的索引。切换模型可能需要重新索引。",
     "source": {
       "title": "模型下载来源",
+      "description": "用于搜索模型，以及动漫角色和照片中的人物所需的文件。",
       "huggingface": "Hugging Face（默认）",
       "hfMirror": "hf-mirror.com（中国大陆可访问的镜像）",
       "custom": "自定义地址",
@@ -349,6 +362,85 @@
       "generic": "操作未成功。请重试。"
     }
   },
+  "people": {
+    "title": "照片中的人物",
+    "switchLabel": "按人脸查找人物",
+    "intro": "VBLIS 会找出照片中的人脸，让你给人物起名并按人物搜索。",
+    "unavailable": "此版本暂不可用。",
+    "loading": "正在读取状态……",
+    "loadFailed": "无法读取此功能的状态。",
+    "brokenFiles": "无法启动人脸查找。请重启 VBLIS 后重试。",
+    "brokenRead": "已下载的文件无法读取。请重新下载。",
+    "brokenAgain": "重新下载",
+    "confirmEnable": {
+      "title": "要启用“照片中的人物”吗？",
+      "what": "VBLIS 会在你的照片中查找人脸，并把每张人脸的特征描述保存在这台电脑上。",
+      "whatServer": "VBLIS 会在你的照片中查找人脸，并把每张人脸的特征描述保存在运行 VBLIS 的电脑上。",
+      "private": "任何内容都不会发送到别处。",
+      "download": "只需下载一次，大约 {{size}}。",
+      "downloadNoSize": "只需下载一次，大约 39 MB。",
+      "filesPresent": "所需的文件已经下载好了。",
+      "deletable": "你可以随时删除全部数据。",
+      "ownerOnly": "只有所有者（也就是你）能看到人物。",
+      "ownerOnlyServer": "只有所有者能看到人物，除非你在“账户”中允许某个账户查看。",
+      "button": "下载并启用",
+      "turnOn": "启用"
+    },
+    "download": {
+      "title": "正在下载人脸识别文件",
+      "progressLabel": "下载进度",
+      "amount": "{{done}} / {{total}}",
+      "preparing": "正在准备……",
+      "speed": "{{speed}}/s",
+      "eta": "还需 {{time}}",
+      "missing": "人脸识别文件尚未下载。",
+      "start": "下载",
+      "failed": "下载未完成。请检查网络连接后重试。",
+      "cancelled": "下载已取消。"
+    },
+    "summary": {
+      "photos": "有人脸的照片",
+      "people": "已命名的人物",
+      "groups": "未命名的分组",
+      "questions": "待回答的问题"
+    },
+    "scan": {
+      "running": "正在查找人脸（{{done}} / {{total}}）",
+      "progressLabel": "查找人脸的进度",
+      "timeLeft": "大约还需 {{time}}",
+      "queued": "正在等待查找人脸。",
+      "paused": "查找人脸已暂停。可在任务队列中继续。",
+      "done": "所有照片都已查看完毕。",
+      "pending_other": "还有 {{formatted}} 张照片尚未查看。",
+      "unreachable_other": "有 {{formatted}} 张照片无法查看，因为文件不存在或已更改。请重新连接所在的硬盘，或重新同步文件夹。",
+      "start": "立即开始",
+      "failed_other": "有 {{formatted}} 张照片无法读取。",
+      "retryFailed": "重试"
+    },
+    "problem": {
+      "broken_file_moved": "保存人物的文件已损坏。VBLIS 已将它另存，并新建了一个。",
+      "newer_version": "你的人物数据由更新版本的 VBLIS 保存。请更新 VBLIS 后再使用。",
+      "unavailable": "目前无法打开或保存你的人物数据。",
+      "other": "保存的人物数据出现了问题。"
+    },
+    "open": "打开“人物”",
+    "delete": {
+      "button": "删除所有人脸数据",
+      "hint": "移除 VBLIS 保存的人脸数据。你的照片不会受到影响。",
+      "question": "要删除所有人脸数据吗？将删除：",
+      "names": "你给人物起的名字",
+      "faces": "照片中找到的人脸及其特征描述",
+      "pictures": "人脸小图",
+      "models": "下载的两个模型文件",
+      "keeps": "你的照片不会受到影响。“照片中的人物”将停用。此操作无法撤销。",
+      "done": "已删除所有人脸数据。"
+    },
+    "errors": {
+      "notReady": "人脸识别文件尚未就绪。",
+      "unavailable": "目前无法保存你的人物数据。",
+      "generic": "操作未成功。请重试。"
+    }
+  },
   "sharing": {
     "title": "网络共享",
     "switchLabel": "在我的网络上共享",
@@ -500,7 +592,7 @@
     },
     "errors": {
       "offline": "无法连接 GitHub。请检查网络后重试。",
-      "offlineDesktop": "无法连接 GitHub。请检查网络，或“设置 → 模型与 GPU”中的代理设置，然后重试。",
+      "offlineDesktop": "无法连接 GitHub。请检查网络，或“设置 → 下载”中的代理设置，然后重试。",
       "unavailable": "GitHub 未正常响应，请稍后重试。",
       "unverified": "无法验证此更新，因此未下载。请改为从发布页面下载。",
       "no_installer": "此发布没有对应的安装程序。请从发布页面下载。",

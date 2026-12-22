@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { UsersRound, X } from 'lucide-react';
+import { UsersRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useBackToClose } from '../../../hooks/useBackToClose';
-import { useBackdropDismiss } from '../../../hooks/useBackdropDismiss';
 import { useCharacterList } from '../../../hooks/useCharacterList';
 import { useEscapeKey } from '../../../hooks/useEscapeKey';
 import { useRenderSteps } from '../../../hooks/useRenderSteps';
@@ -17,6 +16,7 @@ import {
 import { MAX_CHARACTERS } from '../../../utils/characterNames';
 import { cn } from '../../../utils/cn';
 import { readJson, writeJson } from '../../../utils/storage';
+import { WindowShell } from '../../common/WindowShell';
 import { CharacterSections } from './CharacterCards';
 import { CharacterDetails } from './CharacterDetails';
 import { CharacterPicturesPage } from './CharacterPicturesPage';
@@ -63,7 +63,7 @@ export function CharactersWindow({ isOpen, ...props }) {
 function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle, onClear, onShow, onLoaded, onOpenPicture, setToast }) {
   const { t, i18n } = useTranslation('characters');
   const language = i18n.language;
-  const { isOwner, mode } = useSession();
+  const { isOwner } = useSession();
   const { readOnly } = useReplica();
   const canEdit = isOwner && !readOnly;
 
@@ -88,7 +88,6 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
 
   useEscapeKey(true, onClose);
   useBackToClose(true, onClose);
-  const backdropDismiss = useBackdropDismiss(onClose);
   useEffect(() => {
     writeJson(STORAGE_KEY, prefs);
   }, [prefs]);
@@ -300,122 +299,94 @@ function WindowContent({ startSection = SECTION_ALL, onClose, selected, onToggle
   }
 
   return (
-    <div
-      className={cn(
-        'app-overlay fixed inset-0 z-[65] flex items-stretch justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm sm:items-center sm:p-4',
-        // The Windows app's title bar (32 px, always on top) would cover the top of a narrow window: start below it.
-        mode !== 'network' && 'top-8'
-      )}
-      {...backdropDismiss}
+    <WindowShell
+      title={t('window.title')}
+      icon={UsersRound}
+      onClose={onClose}
+      nav={<SectionTabs section={navSection} canEdit={canEdit} counts={counts} series={navSeries} onSelect={goTo} />}
     >
-      <div
-        role="dialog"
-        aria-label={t('window.title')}
-        className="relative flex h-dvh max-h-full w-full max-w-full flex-col overflow-hidden border-gray-200 bg-white pt-safe pb-safe px-safe shadow-2xl animate-in fade-in zoom-in-95 duration-200 dark:border-neutral-800 dark:bg-neutral-900 sm:h-[min(50rem,92dvh)] sm:rounded-2xl sm:border sm:p-0 md:w-[min(1160px,calc(100vw-2rem))] md:flex-row"
-      >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={t('common:close')}
-          title={t('common:close')}
-          className="absolute right-[max(0.5rem,env(safe-area-inset-right))] top-[max(0.5rem,env(safe-area-inset-top))] z-30 flex h-10 w-10 items-center justify-center rounded-xl text-neutral-500 hover:bg-gray-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-white sm:right-2 sm:top-2"
-        >
-          <X className="h-5 w-5" aria-hidden="true" />
-        </button>
-
-        <nav className="hidden min-h-0 w-60 flex-shrink-0 flex-col border-r border-gray-200 p-4 pr-2 dark:border-neutral-800 md:flex">
-          <h2 className="mb-4 flex items-center gap-2 text-xl font-bold text-neutral-900 dark:text-white">
-            <UsersRound className="h-5 w-5 text-indigo-500 dark:text-indigo-400" aria-hidden="true" />
-            {t('window.title')}
-          </h2>
-          <SectionTabs section={navSection} canEdit={canEdit} counts={counts} series={navSeries} onSelect={goTo} />
-        </nav>
-
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          {showingHidden ? (
-            <HiddenPage onBack={closeHidden} onChanged={reloadUnknown} setToast={setToast} />
-          ) : showingMarked ? (
-            <MarkedPage onBack={closeMarked} onChanged={reloadList} onOpenPicture={openPicture} setToast={setToast} />
-          ) : openGroup ? (
-            <UnknownGroupPage
-              key={openGroup.id}
-              group={openGroup}
-              seriesSuggestions={seriesSuggestions}
-              onBack={closeGroup}
-              onGone={groupGone}
-              onDone={groupDone}
-              onRestored={reloadUnknown}
-              setToast={setToast}
-            />
-          ) : allPictures ? (
-            <CharacterPicturesPage
-              key={allPictures.id}
-              character={allPictures}
-              name={nameOf(allPictures, language)}
-              seriesText={seriesLabel(allPictures, model.seriesById, language)}
-              canEdit={canEdit}
-              onBack={closePictures}
-              onChanged={reloadList}
-              refresh={picturesVersion}
-              onOpenPicture={openPicture}
-              onViewed={pictureViewed}
-            />
-          ) : (
-            <>
-              <WindowToolbar
-                menu={(
-                  <SectionMenu
-                    className="w-full md:hidden"
-                    section={navSection}
-                    canEdit={canEdit}
-                    counts={counts}
-                    series={navSeries}
-                    onSelect={goTo}
-                  />
-                )}
-                find={find}
-                onFind={search}
-                showControls={!showingGroups && !showingMore}
-                sort={prefs.sort}
-                onSort={(sort) => setPrefs((previous) => ({ ...previous, sort }))}
-                view={prefs.view}
-                onView={(view) => setPrefs((previous) => ({ ...previous, view }))}
+      {showingHidden ? (
+        <HiddenPage onBack={closeHidden} onChanged={reloadUnknown} setToast={setToast} />
+      ) : showingMarked ? (
+        <MarkedPage onBack={closeMarked} onChanged={reloadList} onOpenPicture={openPicture} setToast={setToast} />
+      ) : openGroup ? (
+        <UnknownGroupPage
+          key={openGroup.id}
+          group={openGroup}
+          seriesSuggestions={seriesSuggestions}
+          onBack={closeGroup}
+          onGone={groupGone}
+          onDone={groupDone}
+          onRestored={reloadUnknown}
+          setToast={setToast}
+        />
+      ) : allPictures ? (
+        <CharacterPicturesPage
+          key={allPictures.id}
+          character={allPictures}
+          name={nameOf(allPictures, language)}
+          seriesText={seriesLabel(allPictures, model.seriesById, language)}
+          canEdit={canEdit}
+          onBack={closePictures}
+          onChanged={reloadList}
+          refresh={picturesVersion}
+          onOpenPicture={openPicture}
+          onViewed={pictureViewed}
+        />
+      ) : (
+        <>
+          <WindowToolbar
+            menu={(
+              <SectionMenu
+                className="w-full md:hidden"
+                section={navSection}
+                canEdit={canEdit}
+                counts={counts}
+                series={navSeries}
+                onSelect={goTo}
               />
-              <div ref={scrollRef} aria-busy={list.status === 'loading' && list.loaded} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
-                {body}
-              </div>
-            </>
-          )}
+            )}
+            find={find}
+            onFind={search}
+            showControls={!showingGroups && !showingMore}
+            sort={prefs.sort}
+            onSort={(sort) => setPrefs((previous) => ({ ...previous, sort }))}
+            view={prefs.view}
+            onView={(view) => setPrefs((previous) => ({ ...previous, view }))}
+          />
+          <div ref={scrollRef} aria-busy={list.status === 'loading' && list.loaded} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
+            {body}
+          </div>
+        </>
+      )}
 
-          {selected.length > 0 && !openGroup && !showingHidden && !showingMarked && (
-            <SelectionFooter
-              selected={selected}
-              onRemove={(entry) => handleToggle(charactersById.get(entry.id) ?? entry)}
-              onClear={onClear}
-              onShow={onShow}
-            />
-          )}
+      {selected.length > 0 && !openGroup && !showingHidden && !showingMarked && (
+        <SelectionFooter
+          selected={selected}
+          onRemove={(entry) => handleToggle(charactersById.get(entry.id) ?? entry)}
+          onClear={onClear}
+          onShow={onShow}
+        />
+      )}
 
-          {detailed && (
-            <CharacterDetails
-              key={detailed.id}
-              character={detailed}
-              seriesById={model.seriesById}
-              seriesSuggestions={seriesSuggestions}
-              selected={selectedIds.has(detailed.id)}
-              full={full}
-              canEdit={canEdit}
-              onToggle={handleToggle}
-              onClose={closeDetails}
-              onChanged={reloadList}
-              refresh={picturesVersion}
-              onOpenPicture={openPicture}
-              onShowAll={showAllPictures}
-              startPicture={viewed?.id === detailed.id ? viewed.picture : null}
-            />
-          )}
-        </div>
-      </div>
-    </div>
+      {detailed && (
+        <CharacterDetails
+          key={detailed.id}
+          character={detailed}
+          seriesById={model.seriesById}
+          seriesSuggestions={seriesSuggestions}
+          selected={selectedIds.has(detailed.id)}
+          full={full}
+          canEdit={canEdit}
+          onToggle={handleToggle}
+          onClose={closeDetails}
+          onChanged={reloadList}
+          refresh={picturesVersion}
+          onOpenPicture={openPicture}
+          onShowAll={showAllPictures}
+          startPicture={viewed?.id === detailed.id ? viewed.picture : null}
+        />
+      )}
+    </WindowShell>
   );
 }

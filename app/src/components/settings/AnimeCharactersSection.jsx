@@ -123,7 +123,7 @@ function TaggingInfo({ tagging, secondsLeft, isBusy, onStart, onRetryFailed }) {
   );
 }
 
-// Settings, Models and GPU, "Anime characters" (owner only; also in a browser): turns "Find pictures by
+// Settings, Search, "Anime characters" (owner only; also in a browser): turns "Find pictures by
 // character" on and off, downloads its files, shows how far VBLIS got through the pictures, and opens the Characters
 // window (`onOpenCharacters`). See useAnimeCharacters for what is read and when.
 export function AnimeCharactersSection({ uiTheme, onOpenCharacters }) {

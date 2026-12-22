@@ -11,6 +11,7 @@ import { SessionContext } from '../../session/sessionContext';
 import { AccountsModal } from './AccountsModal';
 import { SettingsModal } from './SettingsModal';
 import { installBackend, makeStatus } from '../../test/animeCharactersFixtures';
+import { installPeopleBackend, makePeopleStatus, respond } from '../../test/peopleFixtures';
 import { installRuntimeApi, makeRuntimeState } from '../../test/runtimeFixtures';
 
 const makeProps = (overrides = {}) => ({
@@ -308,7 +309,7 @@ describe('SettingsModal', () => {
       expect(pageIsOpen()).toBe(false);
 
       // Tapping a group in the phone list opens its page: a second history entry on top of Settings'.
-      await act(async () => { fireEvent.click(listItem('Match scores and how many results to show')); });
+      await act(async () => { fireEvent.click(listItem('Anime characters, people in photos and match scores')); });
       expect(pageIsOpen()).toBe(true);
       expect(pushState).toHaveBeenCalledTimes(2);
 
@@ -327,7 +328,7 @@ describe('SettingsModal', () => {
       render(<OpenableSettings />);
       await settle();
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'open settings' })); });
-      await act(async () => { fireEvent.click(listItem('Match scores and how many results to show')); });
+      await act(async () => { fireEvent.click(listItem('Anime characters, people in photos and match scores')); });
       expect(pushState).toHaveBeenCalledTimes(2);
 
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close settings' })); });
@@ -398,8 +399,8 @@ describe('SettingsModal', () => {
     });
 
     it.each([
-      ['the desktop owner', null, ['Appearance', 'Search', 'Models and GPU', 'Library', 'Network sharing', 'About and updates']],
-      ['a network owner', 'owner', ['Appearance', 'Search', 'Models and GPU', 'Library', 'Server', 'Your account', 'About and updates']],
+      ['the desktop owner', null, ['Appearance', 'Search', 'Models and GPU', 'Downloads', 'Library', 'Network sharing', 'About and updates']],
+      ['a network owner', 'owner', ['Appearance', 'Search', 'Models and GPU', 'Downloads', 'Library', 'Server', 'Your account', 'About and updates']],
       ['a network viewer', 'viewer', ['Appearance', 'Search', 'Your account']],
     ])('lists the groups of %s in order, as a vertical tab list with one selected tab', (_name, role, names) => {
       if (role) renderAs(networkSession(role)); else render(<SettingsModal {...makeProps()} />);
@@ -671,7 +672,7 @@ describe('SettingsModal', () => {
       expect(props.setShowConfirmClear).toHaveBeenCalledTimes(1);
       expect(props.setShowConfirmClear).toHaveBeenCalledWith(false);
 
-      fireEvent.click(listItem('Match scores and how many results to show'));
+      fireEvent.click(listItem('Anime characters, people in photos and match scores'));
       expect(props.setShowConfirmClear).toHaveBeenCalledTimes(2);
     });
   });
@@ -681,8 +682,9 @@ describe('SettingsModal', () => {
       render(<SettingsModal {...makeProps()} />);
       const expected = [
         ['Appearance', 'Theme style and language'],
-        ['Search', 'Match scores and how many results to show'],
-        ['Models and GPU', 'Models, anime characters and GPU acceleration'],
+        ['Search', 'Anime characters, people in photos and match scores'],
+        ['Models and GPU', 'Search models and GPU acceleration'],
+        ['Downloads', 'Download sources and the proxy'],
         ['Library', 'Thumbnails, export and the index'],
         ['Network sharing', 'Let browsers on your network open the library'],
         ['About and updates', 'Version and updates'],
@@ -709,7 +711,7 @@ describe('SettingsModal', () => {
       expect(pageIsOpen()).toBe(false);
       expect(nav.classList.contains('hidden')).toBe(false);
 
-      fireEvent.click(listItem('Models, anime characters and GPU acceleration'));
+      fireEvent.click(listItem('Search models and GPU acceleration'));
       expect(pageIsOpen()).toBe(true);
       expect(nav.classList.contains('hidden')).toBe(true);
       expect(nav.classList.contains('md:flex')).toBe(true);
@@ -849,33 +851,38 @@ describe('SettingsModal, Proxy section', () => {
     };
   };
 
-  it('is the last section of Models and GPU in the Windows app, after Model Management', async () => {
+  it('is the last section of Downloads in the Windows app, after the source of the models', async () => {
     installProxy();
-    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'downloads' } })} />);
     const control = await screen.findByTestId('proxy-control');
-    expect(follows(screen.getByText('Model Management'), control)).toBe(true);
+    expect(follows(screen.getByTestId('model-download-source'), control)).toBe(true);
     const last = wrappers().at(-1);
     expect(last.contains(control)).toBe(true);
     expect(within(last).getByRole('radiogroup', { name: 'Proxy' })).toBeTruthy();
     expect(window.electronAPI.proxy.get).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the order of the other sections in Models and GPU', async () => {
-    installProxy();
-    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
-    await screen.findByTestId('proxy-control');
-    expect(follows(screen.getByText('Hardware Acceleration & Batching'), screen.getByText('Model Management'))).toBe(true);
-  });
-
   it('is absent without the bridge, and leaves only an empty hidden wrapper', () => {
-    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'downloads' } })} />);
     expect(screen.queryByTestId('proxy-control')).toBeNull();
     expect(screen.queryByRole('radiogroup', { name: 'Proxy' })).toBeNull();
     const last = wrappers().at(-1);
     expect(last.childElementCount).toBe(0);
     expect(last.classList.contains('empty:hidden')).toBe(true);
-    // Model Management stays the last visible section.
-    expect(wrappers().filter((wrapper) => wrapper.childElementCount > 0).at(-1).textContent).toContain('Model Management');
+    // The source of the models is all there is without the app's bridges
+    expect(wrappers().filter((wrapper) => wrapper.childElementCount > 0)).toHaveLength(1);
+  });
+
+  it('comes after the source of the AI engine in the packaged app', async () => {
+    installProxy();
+    const proxy = window.electronAPI.proxy;
+    installRuntimeApi(makeRuntimeState({ phase: 'running', variant: 'cpu' }));
+    window.electronAPI.proxy = proxy;
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'downloads' } })} />);
+    const control = await screen.findByTestId('proxy-control');
+    const engine = await screen.findByTestId('download-source');
+    expect(within(engine).getByRole('radiogroup', { name: 'AI engine download source' })).toBeTruthy();
+    expect(follows(screen.getByTestId('model-download-source'), engine) && follows(engine, control)).toBe(true);
   });
 
   it('is not in the other groups', () => {
@@ -883,6 +890,73 @@ describe('SettingsModal, Proxy section', () => {
     render(<SettingsModal {...makeProps({ openRequest: { group: 'search' } })} />);
     expect(screen.queryByTestId('proxy-control')).toBeNull();
     expect(window.electronAPI.proxy.get).not.toHaveBeenCalled();
+  });
+});
+
+describe('SettingsModal, links in Models and GPU', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    localStorage.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    delete window.electronAPI;
+    setNetworkModeForTests(false);
+    resetBackToCloseForTests();
+    resetEscapeKeyForTests();
+    vi.unstubAllGlobals();
+  });
+  const link = (name) => screen.getByRole('button', { name });
+
+  it('lead to where characters, people and the download settings are, and move the focus to the title', () => {
+    window.electronAPI = { proxy: { get: vi.fn(() => new Promise(() => {})), set: vi.fn() } };
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
+    expect(screen.queryByTestId('anime-characters')).toBeNull();
+    expect(screen.queryByTestId('people-section')).toBeNull();
+    expect(screen.queryByTestId('model-download-source')).toBeNull();
+    expect(screen.queryByTestId('proxy-control')).toBeNull();
+
+    fireEvent.click(link('Anime characters and people in photos are under Search'));
+    expect(selectedTab().textContent).toBe('Search');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Search' }));
+    expect(screen.getByTestId('anime-characters')).toBeTruthy();
+    expect(screen.getByTestId('people-section')).toBeTruthy();
+
+    clickTab('Models and GPU');
+    fireEvent.click(link('Download sources and the proxy are under Downloads'));
+    expect(selectedTab().textContent).toBe('Downloads');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Downloads' }));
+    expect(screen.getByTestId('model-download-source')).toBeTruthy();
+  });
+
+  it('do not move the focus when a tab is clicked', () => {
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
+    clickTab('Search');
+    expect(document.activeElement).not.toBe(screen.getByRole('heading', { name: 'Search' }));
+  });
+
+  it('stay on the page of a phone, whose Back arrow leads to the list', () => {
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
+    expect(pageIsOpen()).toBe(true);
+    fireEvent.click(link('Anime characters and people in photos are under Search'));
+    expect(pageIsOpen()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to all settings' }));
+    expect(pageIsOpen()).toBe(false);
+  });
+
+  it('say nothing of what is not there: the proxy in a browser, people on a read-only copy', () => {
+    setNetworkModeForTests(true);
+    render(
+      <SessionContext.Provider value={networkSession('owner')}>
+        <ReplicaContext.Provider value={{ readOnly: true, replica: REPLICA }}>
+          <SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />
+        </ReplicaContext.Provider>
+      </SessionContext.Provider>
+    );
+    expect(link('Anime characters are under Search')).toBeTruthy();
+    fireEvent.click(link('The download source is under Downloads'));
+    // The source can be changed on a copy too: it is about this machine
+    expect(screen.getByTestId('model-download-source')).toBeTruthy();
   });
 });
 
@@ -900,16 +974,19 @@ describe('SettingsModal, Anime characters section', () => {
     vi.unstubAllGlobals();
   });
 
-  it('shows the section after the AI engine in Models and GPU, and reads its status', async () => {
-    render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
+  it('is the first section of Search, and reads its status', async () => {
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'search' } })} />);
     expect(await screen.findByRole('switch', { name: 'Find pictures by character' })).toBeTruthy();
     expect(screen.getByText('Anime characters')).toBeTruthy();
+    const first = screen.getByRole('tabpanel').querySelector('.divide-y > div');
+    expect(first.contains(screen.getByTestId('anime-characters'))).toBe(true);
+    expect(follows(screen.getByTestId('people-section'), screen.getByText('Minimum Match Score'))).toBe(true);
     expect(backend.gets()).toHaveLength(1);
   });
 
   it('shows it to a network owner, in a browser without electronAPI', async () => {
     setNetworkModeForTests(true);
-    renderAs(networkSession('owner'), { openRequest: { group: 'models' } });
+    renderAs(networkSession('owner'), { openRequest: { group: 'search' } });
     expect(await screen.findByRole('switch', { name: 'Find pictures by character' })).toBeTruthy();
   });
 
@@ -917,9 +994,9 @@ describe('SettingsModal, Anime characters section', () => {
     backend.status = makeStatus({ tagging: { state: 'running', done: 1, total: 10, pending: 9 } });
     vi.useFakeTimers();
     try {
-      const { rerender } = render(<SettingsModal {...makeProps({ openRequest: { group: 'search' } })} />);
+      const { rerender } = render(<SettingsModal {...makeProps({ openRequest: { group: 'models' } })} />);
       await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
-      rerender(<SettingsModal {...makeProps({ showSettings: false, openRequest: { group: 'models' } })} />);
+      rerender(<SettingsModal {...makeProps({ showSettings: false, openRequest: { group: 'search' } })} />);
       await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
       expect(backend.calls).toHaveLength(0);
     } finally {
@@ -931,7 +1008,7 @@ describe('SettingsModal, Anime characters section', () => {
     backend.status = makeStatus({ tagging: { state: 'running', done: 1, total: 10, pending: 9 } });
     vi.useFakeTimers();
     try {
-      const props = makeProps({ openRequest: { group: 'models' } });
+      const props = makeProps({ openRequest: { group: 'search' } });
       const { rerender } = render(<SettingsModal {...props} />);
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
       await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
@@ -943,5 +1020,73 @@ describe('SettingsModal, Anime characters section', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('SettingsModal, People in photos section', () => {
+  let backend;
+  beforeEach(() => {
+    backend = installPeopleBackend(makePeopleStatus());
+    backend.handlers['GET /characters/status'] = () => respond(makeStatus());
+    localStorage.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    setNetworkModeForTests(false);
+    resetBackToCloseForTests();
+    resetEscapeKeyForTests();
+    vi.unstubAllGlobals();
+  });
+
+  it('is directly below the anime characters in Search', async () => {
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'search' } })} />);
+    const people = await screen.findByRole('switch', { name: 'Find people by their faces' });
+    const anime = await screen.findByRole('switch', { name: 'Find pictures by character' });
+    const wrappers = [...screen.getByRole('tabpanel').querySelectorAll('.divide-y > div')];
+    const indexOf = (element) => wrappers.findIndex((wrapper) => wrapper.contains(element));
+    expect(indexOf(people)).toBe(indexOf(anime) + 1);
+  });
+
+  it('passes on the way to open the People window and to show a toast', async () => {
+    const onOpenPeople = vi.fn();
+    const setToast = vi.fn();
+    render(<SettingsModal {...makeProps({ openRequest: { group: 'search' }, onOpenPeople, setToast })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open People' }));
+    expect(onOpenPeople).toHaveBeenCalledTimes(1);
+    const section = within(screen.getByTestId('people-section'));
+    fireEvent.click(section.getByRole('button', { name: 'Delete all face data' }));
+    fireEvent.click(within(screen.getByTestId('people-delete-confirm')).getByRole('button', { name: 'Delete all face data' }));
+    await act(async () => {});
+    expect(setToast).toHaveBeenCalledWith({ message: 'All face data was deleted.', type: 'success' });
+  });
+
+  it('closes its question with Esc before Settings', async () => {
+    const props = makeProps({ openRequest: { group: 'search' } });
+    render(<SettingsModal {...props} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete all face data' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('people-delete-confirm')).toBeNull();
+    expect(props.setShowSettings).not.toHaveBeenCalled();
+  });
+
+  it('is not there for a viewer, who reads nothing about people', async () => {
+    setNetworkModeForTests(true);
+    renderAs(networkSession('viewer'), { openRequest: { group: 'search' } });
+    await act(async () => {});
+    expect(screen.getByText('Minimum Match Score')).toBeTruthy();
+    expect(screen.queryByTestId('people-section')).toBeNull();
+    expect(screen.queryByTestId('anime-characters')).toBeNull();
+    expect(backend.calls).toHaveLength(0);
+  });
+
+  it('shows nothing on a read-only copy', async () => {
+    render(
+      <ReplicaContext.Provider value={{ readOnly: true, replica: REPLICA }}>
+        <SettingsModal {...makeProps({ openRequest: { group: 'search' } })} />
+      </ReplicaContext.Provider>
+    );
+    await act(async () => {});
+    expect(screen.queryByTestId('people-section')).toBeNull();
+    expect(backend.gets()).toHaveLength(0);
   });
 });

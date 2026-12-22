@@ -9,29 +9,47 @@ _OUTSIDE = "Path is not inside an indexed folder"
 # A viewer account without this permission sees no place names and can't filter by place (place ids
 # would tell where photos were taken just as well). The desktop app's local owner may everything.
 PLACES = "places"
+# The same for the people in photos: without it a viewer sees no names and can't filter by person
+PEOPLE = "people"
 
 
-def check_place_filters(auth, filters) -> None:
-    if filters is not None and filters.places and not auth.may(PLACES):
+def check_private_filters(auth, filters) -> None:
+    """403 for a filter auth may not use, before anything is searched: its result would tell what may not be seen.
+    Which ids it names is not looked at, so the answer is the same for one that exists and one that does not."""
+    if filters is None:
+        return
+    if filters.places and not auth.may(PLACES):
         raise HTTPException(status_code=403, detail="The owner hasn't allowed place names for this account.")
+    if filters.people and not auth.may(PEOPLE):
+        raise HTTPException(status_code=403, detail="The owner hasn't allowed people in photos for this account.")
 
 
-def hide_places(auth, payload: dict, key: str = "results") -> dict:
-    """The answer without the `place` of each item in payload[key], unless auth may see places. The
-    items are made fresh for every request (Indexer._finish_results, expand_video), so they are changed
-    in place."""
-    if auth.may(PLACES):
-        return payload
-    for item in payload.get(key) or ():
+def trim_items(auth, items) -> None:
+    """Takes out of each item what auth may not see: its `place` and its `people`. The items are made fresh for
+    every request (Indexer._finish_results, expand_video), so they are changed in place."""
+    fields = [field for field, permission in (("place", PLACES), ("people", PEOPLE)) if not auth.may(permission)]
+    if not fields:
+        return
+    for item in items:
         if isinstance(item, dict):
-            item.pop("place", None)
+            for field in fields:
+                item.pop(field, None)
+
+
+def hide_private(auth, payload: dict, key: str = "results") -> dict:
+    """The answer with trim_items applied to payload[key]: every route that answers a list of pictures goes
+    through this."""
+    trim_items(auth, payload.get(key) or ())
     return payload
 
 
-def hide_place_options(auth, options: dict) -> dict:
-    if auth.may(PLACES):
-        return options
-    return {**options, "places_available": False, "places": [], "with_gps": 0}
+def hide_private_options(auth, options: dict) -> dict:
+    """The filter options without what auth may not filter by."""
+    if not auth.may(PLACES):
+        options = {**options, "places_available": False, "places": [], "with_gps": 0}
+    if not auth.may(PEOPLE):
+        options = {**options, "people_available": False, "people_count": 0}
+    return options
 
 
 def real_path_inside(path: str, roots) -> bool:

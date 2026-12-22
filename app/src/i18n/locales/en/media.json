@@ -44,6 +44,28 @@
     "errorUnavailable": "Your characters can't be saved right now. Try again in a moment.",
     "errorGeneric": "Couldn't change the characters. Try again."
   },
+  "faces": {
+    "groupLabel": "People in this picture",
+    "show": "Show faces",
+    "loading": "Looking for faces…",
+    "failed": "Couldn't show the faces of this photo.",
+    "none": "No faces found in this photo.",
+    "label": "Face {{number}} of {{total}}: {{name}}",
+    "noName": "no name yet",
+    "hiddenName": "hidden",
+    "foundByVblis": "{{name}}, found by VBLIS",
+    "confirmedByYou": "{{name}}, confirmed by you",
+    "who": "Who is this?",
+    "hiddenText": "This face is hidden.",
+    "guess": "{{name}}?",
+    "nameLabel": "Name",
+    "namePlaceholder": "Type a name",
+    "newPerson": "New person “{{name}}”",
+    "save": "Save",
+    "openPerson": "Open {{name}}",
+    "showAgain": "Show again",
+    "shownAgain": "The face is shown again"
+  },
   "originals": {
     "open": "Open original",
     "playVideo": "Play video",

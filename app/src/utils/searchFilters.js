@@ -192,6 +192,7 @@ export function buildRequestFilters(state) {
   if (state.duplicates?.length > 0) filters.duplicates = inCanonicalOrder(state.duplicates, DUPLICATE_KINDS);
   if (state.places?.length > 0) filters.places = state.places.map(entry => entry.id).sort();
   if (state.characters?.length > 0) filters.characters = state.characters.map(entry => entry.id).sort();
+  if (state.people?.length > 0) filters.people = state.people.map(entry => entry.id).sort();
   return Object.keys(filters).length > 0 ? filters : null;
 }
 
@@ -211,6 +212,7 @@ export function countActiveFilters(state) {
     state.duplicates?.length > 0,
     state.places?.length > 0,
     state.characters?.length > 0,
+    state.people?.length > 0,
   ].filter(Boolean).length;
 }
 

@@ -13,7 +13,8 @@
     },
     "scanMediaInfo": "Read media details",
     "exportIndex": "Export index",
-    "findCharacters": "Find anime characters"
+    "findCharacters": "Find anime characters",
+    "findFaces": "Find faces in photos"
   },
   "taskType": {
     "INDEX_FOLDERS": "INDEX_FOLDERS",
@@ -24,7 +25,8 @@
     "CLEAR_CACHE": "CLEAR_CACHE",
     "SCAN_MEDIA_INFO": "SCAN_MEDIA_INFO",
     "EXPORT_INDEX": "EXPORT_INDEX",
-    "TAG_CHARACTERS": "TAG_CHARACTERS"
+    "TAG_CHARACTERS": "TAG_CHARACTERS",
+    "FIND_FACES": "FIND_FACES"
   },
   "activeTask": {
     "emptyTitle": "No active task in progress",

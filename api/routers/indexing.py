@@ -5,7 +5,7 @@ import app_state
 from auth_context import Auth, current_auth
 from replica import require_writable, summary as replica_summary
 from task_queue import TaskType
-from routers.guards import check_index_target, require_indexed_path
+from routers.guards import PEOPLE, check_index_target, require_indexed_path
 
 router = APIRouter()
 
@@ -13,7 +13,7 @@ router = APIRouter()
 VIEWER_STATUS_KEYS = frozenset({
     "is_indexing", "progress", "percent", "total_files", "indexed_files", "is_loading_model",
     "is_downloading", "last_task_id", "has_active_task", "is_paused", "queue_pending_count",
-    "queue_worker_state", "characters_ready",
+    "queue_worker_state", "characters_ready", "people_ready",
 })
 
 class FolderDeleteRequest(BaseModel):
@@ -130,6 +130,8 @@ def get_status(auth: Auth = Depends(current_auth)):
     status["is_paused"] = is_paused
     # Whether the anime character search is on and its files are there (chips, the Character filter, the full-size view)
     status["characters_ready"] = app_state.indexer.characters_ready()
+    # The same for People in photos; a viewer who may not see people is told it is not there
+    status["people_ready"] = app_state.indexer.people_ready and auth.may(PEOPLE)
     if not auth.is_network:
         # The desktop app's title bar shows whether it shares; read from the listener, never server.json
         listener = getattr(app_state, "network_listener", None)

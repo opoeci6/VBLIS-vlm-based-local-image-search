@@ -91,6 +91,7 @@
   },
   "source": {
     "title": "Download source",
+    "sectionTitle": "AI engine download source",
     "github": "GitHub (default)",
     "custom": "Mirror address",
     "url": "Address of the mirror",

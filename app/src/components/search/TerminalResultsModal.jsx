@@ -16,16 +16,18 @@ import { SearchFiltersButton } from './filters/SearchFiltersButton';
 import { BackToTop } from '../common/BackToTop';
 
 const NO_CHARACTERS = [];
+const NO_PEOPLE = [];
 // In the corner of the console's panel; above the toast on a phone, as on the page.
 const MODAL_POSITION = 'absolute right-4 bottom-[calc(6rem+env(safe-area-inset-bottom,0px))] sm:right-6 sm:bottom-6 z-20';
 
-export const TerminalResultsModal = memo(function TerminalResultsModal({ showSearchResults, results, uiTheme, handleCloseSearchResults, imageSearchContext, query, videoGroups, visibleVideoGroups = videoGroups, onShowMoreVideos, imageResults, visibleImageResults, visibleResultsCount, setVisibleResultsCount, sentinelTerminalRef, scrollRef, setSelectedVideoGroup, setSelectedImage, filterChips, characters = NO_CHARACTERS, onRemoveCharacter, characterNotice = null, onSearchAsWords, onClearFilters, activeFilterCount = 0, filtersOpen = false, onToggleFilters, isBrowsing = false, browseSort = 'newest', onBrowseSortChange, browseTotal = null, showBrowseHint = false, onDismissBrowseHint }) {
+export const TerminalResultsModal = memo(function TerminalResultsModal({ showSearchResults, results, uiTheme, handleCloseSearchResults, imageSearchContext, query, videoGroups, visibleVideoGroups = videoGroups, onShowMoreVideos, imageResults, visibleImageResults, visibleResultsCount, setVisibleResultsCount, sentinelTerminalRef, scrollRef, setSelectedVideoGroup, setSelectedImage, filterChips, characters = NO_CHARACTERS, onRemoveCharacter, characterNotice = null, onSearchAsWords, people = NO_PEOPLE, onRemovePerson, onClearFilters, activeFilterCount = 0, filtersOpen = false, onToggleFilters, isBrowsing = false, browseSort = 'newest', onBrowseSortChange, browseTotal = null, showBrowseHint = false, onDismissBrowseHint }) {
   const { t, i18n } = useTranslation('search');
-  // The characters of the search lead the chip row (the search box that holds them is under the console).
-  const chips = useMemo(() => (characters.length === 0 ? filterChips : [
+  // The characters and people of the search lead the chip row (the search box that holds them is under the console).
+  const chips = useMemo(() => (characters.length === 0 && people.length === 0 ? filterChips : [
     ...characters.map(entry => ({ key: `character:${entry.id}`, label: characterName(entry, i18n.language) || entry.id, onRemove: () => onRemoveCharacter(entry.id) })),
+    ...people.map(person => ({ key: `person:${person.id}`, label: person.name, onRemove: () => onRemovePerson(person.id) })),
     ...(filterChips ?? []),
-  ]), [characters, filterChips, onRemoveCharacter, i18n.language]);
+  ]), [characters, people, filterChips, onRemoveCharacter, onRemovePerson, i18n.language]);
   const backdropDismiss = useBackdropDismiss(handleCloseSearchResults);
 
   const isShowing = Boolean(showSearchResults && results.length > 0 && uiTheme === 'terminal');

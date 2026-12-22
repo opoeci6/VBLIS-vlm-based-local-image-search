@@ -19,6 +19,7 @@ const BACKEND_TITLES = [
   { type: 'SCAN_MEDIA_INFO', title: 'Read media details', en: 'Read media details', zh: '读取媒体详情' },
   { type: 'EXPORT_INDEX', title: 'Export index', en: 'Export index', zh: '导出索引' },
   { type: 'TAG_CHARACTERS', title: 'Find anime characters', en: 'Find anime characters', zh: '查找动漫角色' },
+  { type: 'FIND_FACES', title: 'Find faces in photos', en: 'Find faces in photos', zh: '在照片中查找人脸' },
 ];
 
 describe('taskTitle', () => {
@@ -82,6 +83,7 @@ describe('taskTypeLabel', () => {
     expect(taskTypeLabel('INDEX_FOLDERS')).toBe('INDEX_FOLDERS');
     expect(taskTypeLabel('EXPORT_INDEX')).toBe('EXPORT_INDEX');
     expect(taskTypeLabel('TAG_CHARACTERS')).toBe('TAG_CHARACTERS');
+    expect(taskTypeLabel('FIND_FACES')).toBe('FIND_FACES');
   });
 
   it('translates a known type in Chinese', async () => {
@@ -90,6 +92,7 @@ describe('taskTypeLabel', () => {
     expect(taskTypeLabel('CLEAR_CACHE')).toBe('清除缓存');
     expect(taskTypeLabel('EXPORT_INDEX')).toBe('导出索引');
     expect(taskTypeLabel('TAG_CHARACTERS')).toBe('查找动漫角色');
+    expect(taskTypeLabel('FIND_FACES')).toBe('查找人脸');
   });
 
   it('shows an unknown type raw in both languages, without a missing-key error', async () => {

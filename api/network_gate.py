@@ -26,6 +26,7 @@ import sessions
 from auth_context import NET_SCOPE_KEY, NETWORK, SCOPE_KEY, VIEWER, Auth, NetRequest
 from confirm_memory import RecentConfirmations
 from password_proof import ChallengeStore
+from security import MEDIA_PATHS, cache_control
 
 API_PREFIX = "/api"
 MAX_JSON_BODY = 1024 * 1024
@@ -35,8 +36,7 @@ MAX_PARALLEL_UPLOADS = 2
 # Routes run in a thread pool shared with the desktop app (40 threads); network requests beyond
 # this many wait here, in the event loop, so they can't take all the threads
 MAX_PARALLEL_API = 16
-# Media answers may be cached by the browser for a while; everything else under /api is not stored
-MEDIA_PATHS = frozenset({"/image", "/media/original"})
+# Which answers a browser may keep (media, for a while) is security.cache_control, the desktop app's rule too
 
 PUBLIC = "public"
 VIEWER_ROUTE = "viewer"
@@ -370,8 +370,7 @@ class NetworkGate:
                                        page="not_permitted")
                     return
 
-        cache = "private, max-age=600" if sub_path in MEDIA_PATHS else "no-store"
-        send = self._secured(send, (("cache-control", cache),))
+        send = self._secured(send, (("cache-control", cache_control(sub_path)),))
         if error_pages.wants_page(headers):
             # A picture or video opened in a tab of its own, or an address typed by hand: an error shows as a page
             send = error_pages.html_errors(send, headers.get("accept-language"))

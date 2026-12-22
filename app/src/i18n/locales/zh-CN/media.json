@@ -41,6 +41,28 @@
     "errorUnavailable": "暂时无法保存你的角色，请稍后再试。",
     "errorGeneric": "无法更改角色，请重试。"
   },
+  "faces": {
+    "groupLabel": "这张图片中的人物",
+    "show": "显示人脸",
+    "loading": "正在查找人脸……",
+    "failed": "无法显示这张照片中的人脸。",
+    "none": "这张照片中没有找到人脸。",
+    "label": "第 {{number}} 张人脸，共 {{total}} 张：{{name}}",
+    "noName": "还没有名字",
+    "hiddenName": "已隐藏",
+    "foundByVblis": "{{name}}，VBLIS 识别",
+    "confirmedByYou": "{{name}}，你已确认",
+    "who": "这是谁？",
+    "hiddenText": "这张人脸已隐藏。",
+    "guess": "{{name}}？",
+    "nameLabel": "名字",
+    "namePlaceholder": "输入名字",
+    "newPerson": "新建人物“{{name}}”",
+    "save": "保存",
+    "openPerson": "打开 {{name}} 的页面",
+    "showAgain": "重新显示",
+    "shownAgain": "已重新显示这张人脸"
+  },
   "originals": {
     "open": "打开原件",
     "playVideo": "播放视频",

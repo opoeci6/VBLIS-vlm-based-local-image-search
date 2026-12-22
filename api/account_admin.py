@@ -69,6 +69,7 @@ class Permissions(BaseModel):
     originals: Optional[bool] = None
     image_search: Optional[bool] = None
     places: Optional[bool] = None
+    people: Optional[bool] = None
 
     def changes(self) -> dict:
         return self.model_dump(exclude_none=True)
