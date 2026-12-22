@@ -17,8 +17,11 @@ import paths
 
 READ_ONLY_CODE = "read_only"
 
-# Task types that write the index or the media details
-BLOCKED_TASK_TYPES = frozenset({"INDEX_FOLDERS", "REINDEX_FOLDER", "BATCH_REINDEX", "SCAN_MEDIA_INFO", "PRUNE_DELETED"})
+# Task types that write the index or the media details, and the search for faces: a copy keeps the face data it finds
+# in its data folder as it is
+BLOCKED_TASK_TYPES = frozenset({
+    "INDEX_FOLDERS", "REINDEX_FOLDER", "BATCH_REINDEX", "SCAN_MEDIA_INFO", "PRUNE_DELETED", "FIND_FACES",
+})
 
 
 class ReadOnlyError(Exception):
@@ -100,6 +103,12 @@ BLOCKED_ROUTES = frozenset({
     ("POST", "/characters/mark"), ("POST", "/characters/hide"), ("POST", "/characters/unhide"),
     ("POST", "/characters/more/dismiss"), ("POST", "/characters/more/restore"),
     ("POST", "/characters/{character_id}/cover"),
+    # People in photos is off on a replica: it has no faces to find and nothing of the owner's to change
+    ("POST", "/people/enabled"), ("POST", "/people/download"), ("POST", "/people/download/cancel"),
+    ("POST", "/people/scan"), ("POST", "/people/delete-all"), ("POST", "/people/assign"), ("POST", "/people/refuse"),
+    ("POST", "/people/hide"), ("POST", "/people/unhide"), ("POST", "/people/undo"),
+    ("POST", "/people/{person_id}/rename"), ("POST", "/people/{person_id}/cover"),
+    ("POST", "/people/{person_id}/merge"), ("POST", "/people/{person_id}/delete"),
 })
 CHECKED_ROUTES = frozenset({
     ("POST", "/queue/enqueue"), ("POST", "/queue/{task_id}/retry"),  # the task queue refuses indexing types
@@ -143,7 +152,7 @@ def check_task_type(task_type):
     """Raises ReadOnlyError when a replica is asked to queue a task that writes the index."""
     value = getattr(task_type, "value", task_type)
     if value in BLOCKED_TASK_TYPES and is_read_only():
-        raise ReadOnlyError("Indexing")
+        raise ReadOnlyError("Finding faces" if value == "FIND_FACES" else "Indexing")
 
 
 def require_writable():

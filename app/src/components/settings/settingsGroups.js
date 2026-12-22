@@ -1,4 +1,4 @@
-import { CircleUser, Cpu, Images, Info, Palette, Search, Server, Share2 } from 'lucide-react';
+import { CircleUser, Cpu, Download, Images, Info, Palette, Search, Server, Share2 } from 'lucide-react';
 
 // The groups (pages) of the Settings window: who sees each, its icon, its title and its one-line description.
 // `title` and `description` take the translate function and the session ({ isOwner, mode }) so that every key
@@ -20,7 +20,10 @@ export const SETTINGS_GROUPS = [
     Icon: Search,
     isVisible: () => true,
     title: (t) => t('settings:settingsModal.groups.search.title'),
-    description: (t) => t('settings:settingsModal.groups.search.description'),
+    // A viewer has only the scores there: characters and people are the owner's to turn on
+    description: (t, { isOwner }) => (isOwner
+      ? t('settings:settingsModal.groups.search.descriptionOwner')
+      : t('settings:settingsModal.groups.search.description')),
   },
   {
     id: 'models',
@@ -28,6 +31,16 @@ export const SETTINGS_GROUPS = [
     isVisible: ({ isOwner }) => Boolean(isOwner),
     title: (t) => t('settings:settingsModal.groups.models.title'),
     description: (t) => t('settings:settingsModal.groups.models.description'),
+  },
+  {
+    // Where files come from (models, the AI engine) and the proxy: for everything VBLIS downloads, updates included
+    id: 'downloads',
+    Icon: Download,
+    isVisible: ({ isOwner }) => Boolean(isOwner),
+    title: (t) => t('settings:settingsModal.groups.downloads.title'),
+    description: (t, { mode }) => (mode === 'desktop'
+      ? t('settings:settingsModal.groups.downloads.descriptionDesktop')
+      : t('settings:settingsModal.groups.downloads.description')),
   },
   {
     id: 'library',

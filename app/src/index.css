@@ -334,6 +334,44 @@ body:has(.app-overlay) .terminal-progress-fill {
   stroke: var(--terminal-background) !important;
 }
 
+/* The tick of a chosen picture (Tick): inverted like a pressed toggle, also on one, where the check would have the colour
+   of its own background. */
+.terminal-theme .tick-on {
+  background-color: var(--terminal-foreground) !important;
+}
+
+.terminal-theme .tick-on svg {
+  stroke: var(--terminal-background) !important;
+}
+
+/* The frames of "Show faces" (FaceFrames) lie over a photo: a button here has an opaque background, which would hide the
+   face. White with a dark edge, as in the other theme, so that a frame shows on a bright and on a dark photo; the name on
+   it stays readable while hovered. Two more conditions than the hover and active rules above, to win over them. */
+.terminal-theme button[type="button"].face-frame:not(:disabled):not([aria-disabled="true"]) {
+  background: transparent !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: 0 0 0 1px #000000, inset 0 0 0 1px #000000 !important;
+}
+
+.terminal-theme button[type="button"].face-frame[data-kind="unnamed"]:not(:disabled):not([aria-disabled="true"]) {
+  border-style: dashed !important;
+}
+
+.terminal-theme button[type="button"].face-frame[data-kind="unclear"]:not(:disabled):not([aria-disabled="true"]) {
+  border-width: 1px !important;
+}
+
+.terminal-theme button[type="button"].face-frame[data-kind="hidden"]:not(:disabled):not([aria-disabled="true"]) {
+  border-width: 1px !important;
+  border-style: dotted !important;
+}
+
+.terminal-theme button[type="button"].face-frame:not(:disabled):not([aria-disabled="true"]) * {
+  color: var(--terminal-foreground) !important;
+  -webkit-text-fill-color: var(--terminal-foreground) !important;
+  background: var(--terminal-background) !important;
+}
+
 .terminal-theme input::placeholder {
   color: var(--terminal-foreground) !important;
   opacity: 1 !important;

@@ -82,6 +82,10 @@
     "submit": "搜索",
     "pickImage": "以图搜图"
   },
+  "people": {
+    "chipsLabel": "本次搜索的人物",
+    "remove": "移除人物：{{name}}"
+  },
   "characters": {
     "suggestionsLabel": "角色",
     "chipsLabel": "本次搜索的角色",

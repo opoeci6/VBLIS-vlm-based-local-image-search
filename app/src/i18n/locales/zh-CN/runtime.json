@@ -91,6 +91,7 @@
   },
   "source": {
     "title": "下载来源",
+    "sectionTitle": "AI 引擎下载来源",
     "github": "GitHub（默认）",
     "custom": "镜像地址",
     "url": "镜像的地址",

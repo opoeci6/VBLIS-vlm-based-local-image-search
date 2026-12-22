@@ -6,6 +6,7 @@ import { cn } from '../../utils/cn';
 import { useSession } from '../../session/sessionContext';
 import { useCharactersReady } from '../../session/charactersContext';
 import { CharacterChips, CharacterNotice } from '../search/CharacterChips';
+import { PeopleChips } from '../search/PeopleChips';
 import { CharacterSuggestionList } from '../search/CharacterSuggestionList';
 import { useCharacterBox } from '../search/useCharacterBox';
 
@@ -13,16 +14,19 @@ import { useCharacterBox } from '../search/useCharacterBox';
 const PHONE_ROW_BUTTON = 'min-h-[44px] flex-1 justify-center px-3 sm:min-h-0 sm:flex-none sm:px-4';
 
 const NO_CHARACTERS = [];
+const NO_PEOPLE = [];
 
 // The search box with its buttons. Finding anime characters (when the backend says it is ready) adds to it: the
 // suggestions under the box, the chips of the picked characters and the line that follows Enter on an exact name.
 // `characters`: the chips (toCharacterEntry entries); `onPickCharacter(character)`: a suggestion was chosen;
 // `onExactCharacter(character, text)`: Enter on a text that is exactly one name; `onRemoveCharacter(id)`;
 // `characterNotice`: { character, text } while the line after an exact name is shown; `onSearchAsWords`.
+// `people`: the people of the search ([{ id, name }]), chips too; `onRemovePerson(id)`.
 export const SearchBar = ({
   handleSearch, isSearching, searchInputRef, query, setQuery, activeFilterCount = 0, filtersOpen = false, onToggleFilters,
   hasSearchResults = false, onClearSearch, onPickImage,
-  characters = NO_CHARACTERS, onPickCharacter, onExactCharacter, onRemoveCharacter, characterNotice = null, onSearchAsWords
+  characters = NO_CHARACTERS, onPickCharacter, onExactCharacter, onRemoveCharacter, characterNotice = null, onSearchAsWords,
+  people = NO_PEOPLE, onRemovePerson
 }) => {
   const { t } = useTranslation('search');
   const { mode, may } = useSession();
@@ -40,16 +44,19 @@ export const SearchBar = ({
   const pictureInputRef = useRef(null);
   const showNotice = charactersReady && Boolean(characterNotice);
   // Whether the x has more to clear than the text: results, or the chips.
-  const clearsSearch = hasSearchResults || chips.length > 0;
+  const clearsSearch = hasSearchResults || chips.length > 0 || people.length > 0;
+  // Chips stand under the box and the buttons beside it
+  const stacked = charactersReady || people.length > 0;
   // A browser has no drag and drop of paths to rely on, so it gets a button. The desktop app keeps its drop.
   const canPickImage = mode === 'network' && may('image_search') && Boolean(onPickImage);
   return (
   <form
     onSubmit={charactersReady ? box.onSubmit : handleSearch}
-    // With characters the form is a grid: the box, the chips and the notice stack up, and the buttons stand beside the box.
-    className={cn('flex-1 max-w-2xl w-full relative group gap-2', charactersReady ? 'grid sm:grid-cols-[minmax(0,1fr)_auto]' : 'flex flex-col sm:flex-row')}
+    // With characters or people the form is a grid: the box, the chips and the notice stack up, and the buttons stand
+    // beside the box.
+    className={cn('flex-1 max-w-2xl w-full relative group gap-2', stacked ? 'grid sm:grid-cols-[minmax(0,1fr)_auto]' : 'flex flex-col sm:flex-row')}
   >
-    <div className={cn('relative', charactersReady ? 'min-w-0' : 'sm:flex-1')}>
+    <div className={cn('relative', stacked ? 'min-w-0' : 'sm:flex-1')}>
       <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
         {isSearching ? <Loader2 className="w-5 h-5 text-neutral-400 dark:text-neutral-500 animate-spin" /> : <Search className="w-5 h-5 text-neutral-400 dark:text-neutral-500 group-focus-within:text-indigo-600 dark:group-focus-within:text-indigo-400 transition-colors" />}
       </div>
@@ -87,11 +94,12 @@ export const SearchBar = ({
       )}
     </div>
     {chips.length > 0 && <CharacterChips characters={chips} onRemove={onRemoveCharacter} className="sm:col-start-1 sm:row-start-2" />}
+    {people.length > 0 && <PeopleChips people={people} onRemove={onRemovePerson} className="sm:col-start-1" />}
     {showNotice && <CharacterNotice character={characterNotice.character} text={characterNotice.text} onSearchAsWords={onSearchAsWords} className="sm:col-start-1" />}
     {/* On a phone the buttons sit in a row of their own under the box and share its width. From sm up the row
         disappears (display: contents) and they stand next to the box as before. With characters it is a flex row of
         its own, beside the box. */}
-    <div className={cn('flex gap-2', charactersReady ? 'sm:col-start-2 sm:row-start-1' : 'sm:contents')}>
+    <div className={cn('flex gap-2', stacked ? 'sm:col-start-2 sm:row-start-1' : 'sm:contents')}>
       <SearchFiltersButton activeCount={activeFilterCount} isOpen={filtersOpen} onToggle={onToggleFilters} className={PHONE_ROW_BUTTON} />
       {canPickImage && (
         <>

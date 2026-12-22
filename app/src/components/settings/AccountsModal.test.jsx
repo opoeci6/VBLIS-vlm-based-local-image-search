@@ -23,7 +23,7 @@ const challengeRoute = () => {
   };
 };
 
-const ALL = { originals: true, image_search: true, places: true };
+const ALL = { originals: true, image_search: true, places: true, people: true };
 
 const LIST = {
   accounts: [
@@ -78,6 +78,7 @@ describe('AccountsModal', () => {
   const ORIGINALS = 'Open and download original files';
   const IMAGE_SEARCH = 'Search with a picture';
   const PLACES = 'See places and filter by place';
+  const PEOPLE = 'See people and filter by person';
   const ON = 'Account turned on';
 
   const openMenu = (name) => fireEvent.click(screen.getByRole('button', { name: `More actions for ${name}` }));
@@ -120,9 +121,9 @@ describe('AccountsModal', () => {
       expect(within(rowOf('carol')).getByText('off')).toBeTruthy();
       expect(within(rowOf('bob')).queryByText('off')).toBeNull();
       // Two owner rows, three permission cells each.
-      expect(screen.getAllByText('always')).toHaveLength(6);
+      expect(screen.getAllByText('always')).toHaveLength(8);
       expect(within(rowOf('alice')).queryAllByRole('switch').length).toBe(1);
-      expect(within(rowOf('bob')).getAllByRole('switch')).toHaveLength(4);
+      expect(within(rowOf('bob')).getAllByRole('switch')).toHaveLength(5);
     });
 
     it('cancels the margin of the spaced Settings section it opens from', async () => {
@@ -134,7 +135,7 @@ describe('AccountsModal', () => {
     it('has a header row with the column names', async () => {
       await renderModal();
       const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
-      expect(headers).toEqual(['Name', 'Role', 'Originals', 'Picture search', 'Places', 'On', 'Actions']);
+      expect(headers).toEqual(['Name', 'Role', 'Originals', 'Picture search', 'Places', 'People', 'On', 'Actions']);
     });
 
     it('shows the state of every switch', async () => {
@@ -179,7 +180,7 @@ describe('AccountsModal', () => {
 
     it('renders the switches in the terminal style', async () => {
       await renderModal('terminal');
-      expect(within(rowOf('bob')).getAllByRole('switch')).toHaveLength(4);
+      expect(within(rowOf('bob')).getAllByRole('switch')).toHaveLength(5);
       routes['PATCH /server/accounts/v1'] = () => reply(LIST);
       fireEvent.click(switchOf(IMAGE_SEARCH, 'bob'));
       await waitFor(() => expect(requests('PATCH /server/accounts/v1')).toHaveLength(1));
@@ -266,6 +267,18 @@ describe('AccountsModal', () => {
       submitStep('Allow');
       await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).toBeNull());
       expect(requests(`PATCH /server/accounts/${id}`)[0].body).toEqual({ permissions: { [api]: true }, confirm: confirmOf(1) });
+    });
+
+    it('switching people on says what the account will see, and asks for the password', async () => {
+      routes['PATCH /server/accounts/v1'] = () => reply(LIST);
+      await renderModal();
+      fireEvent.click(switchOf(PEOPLE, 'bob'));
+      const dialog = await stepDialog('Let bob see people and filter by person?');
+      expect(within(dialog).getByText('This account will see the names and faces of the people you named, and can filter by them.')).toBeTruthy();
+      password('mine-1234');
+      submitStep('Allow');
+      await waitFor(() => expect(requests('PATCH /server/accounts/v1')).toHaveLength(1));
+      expect(requests('PATCH /server/accounts/v1')[0].body).toEqual({ permissions: { people: true }, confirm: confirmOf(1) });
     });
 
     it('turning a viewer back on', async () => {
@@ -841,7 +854,7 @@ describe('AccountsModal', () => {
         name: 'dave',
         role: 'viewer',
         password_hash: fakeHash('pass-word-1'),
-        permissions: { originals: true, image_search: true, places: false },
+        permissions: { originals: true, image_search: true, places: false, people: false },
         confirm: confirmOf(1),
       });
       expectNoPlainPassword(expect, fetchMock, 'pass-word-1', 'mine-1234');
@@ -1461,7 +1474,7 @@ describe('AccountsModal by mode', () => {
         name: 'dave',
         role: 'viewer',
         password_hash: fakeHash('pass-word-1'),
-        permissions: { originals: false, image_search: true, places: true },
+        permissions: { originals: false, image_search: true, places: true, people: false },
       });
     });
 
@@ -1564,6 +1577,113 @@ describe('AccountsModal by mode', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       fireEvent.click(screen.getByRole('button', { name: 'Add account' }));
       expect(within(screen.getByRole('form', { name: 'New account' })).getByLabelText(PASSWORD)).toBeTruthy();
+    });
+  });
+});
+
+describe('AccountsModal, the permission to see people', () => {
+  const SEE_PEOPLE = 'See people and filter by person';
+  const SENTENCE = 'This account will see the names and faces of the people you named, and can filter by them.';
+  const viewer = (people) => ({
+    id: 'v1', name: 'bob', role: 'viewer', permissions: { originals: false, image_search: true, places: true, people }, disabled: false,
+  });
+  const listWith = (account) => ({
+    accounts: [{ id: 'a1', name: 'alice', role: 'owner', permissions: { originals: true, image_search: true, places: true, people: true }, disabled: false }, account],
+    you: null,
+    limits: { max_accounts: 50, name_max: 20, password_min: 8, password_max: 256 },
+  });
+  let calls;
+
+  // The desktop's accounts (no password anywhere); `people` is bob's permission at the start.
+  const renderDesktop = async (people) => {
+    calls = [];
+    let account = viewer(people);
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      const method = init?.method || 'GET';
+      const body = init?.body ? JSON.parse(init.body) : undefined;
+      if (method !== 'GET') calls.push({ method, path: new URL(String(url)).pathname, body });
+      if (method === 'POST') account = { ...account, permissions: { ...account.permissions, ...body.permissions } };
+      return new Response(JSON.stringify(listWith(account)), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }));
+    render(<AccountsModal mode="desktop" onClose={vi.fn()} setToast={vi.fn()} />);
+    await screen.findByRole('table', { name: 'Accounts' });
+  };
+  const rowSwitch = () => screen.getByRole('switch', { name: `${SEE_PEOPLE} for bob` });
+
+  afterEach(() => {
+    cleanup();
+    resetEscapeKeyForTests();
+    vi.unstubAllGlobals();
+  });
+
+  it('asks before switching it on for an existing account, even without a password', async () => {
+    await renderDesktop(false);
+    expect(rowSwitch().getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(rowSwitch());
+    const dialog = screen.getByRole('dialog', { name: 'Let bob see people and filter by person?' });
+    expect(within(dialog).getByText(SENTENCE)).toBeTruthy();
+    expect(within(dialog).queryByLabelText('Your current password')).toBeNull();
+    expect(calls).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Allow' }));
+    await waitFor(() => expect(rowSwitch().getAttribute('aria-checked')).toBe('true'));
+    expect(calls).toEqual([{ method: 'POST', path: '/sharing/accounts/v1', body: { permissions: { people: true } } }]);
+  });
+
+  it('changes nothing when that question is cancelled or closed with Esc', async () => {
+    await renderDesktop(false);
+    fireEvent.click(rowSwitch());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(rowSwitch());
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Let bob see people and filter by person?' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Accounts' })).toBeTruthy();
+    expect(rowSwitch().getAttribute('aria-checked')).toBe('false');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('switches it off without asking', async () => {
+    await renderDesktop(true);
+    fireEvent.click(rowSwitch());
+    await waitFor(() => expect(rowSwitch().getAttribute('aria-checked')).toBe('false'));
+    expect(screen.queryByRole('dialog', { name: /^(?!Accounts$)/ })).toBeNull();
+    expect(calls).toEqual([{ method: 'POST', path: '/sharing/accounts/v1', body: { permissions: { people: false } } }]);
+  });
+
+  describe('for a new account', () => {
+    const openCard = async () => {
+      await renderDesktop(false);
+      fireEvent.click(screen.getByRole('button', { name: 'Add account' }));
+      return within(screen.getByRole('form', { name: 'New account' }));
+    };
+
+    it('is off, and switching it on asks first', async () => {
+      const card = await openCard();
+      const toggle = card.getByRole('switch', { name: SEE_PEOPLE });
+      expect(toggle.getAttribute('aria-checked')).toBe('false');
+      fireEvent.click(toggle);
+      const box = card.getByRole('group', { name: 'Let this account see people?' });
+      expect(within(box).getByText(SENTENCE)).toBeTruthy();
+      expect(toggle.getAttribute('aria-checked')).toBe('false');
+      fireEvent.click(within(box).getByRole('button', { name: 'Allow' }));
+      expect(toggle.getAttribute('aria-checked')).toBe('true');
+      expect(card.queryByTestId('add-account-people-confirm')).toBeNull();
+      // Off again needs no question.
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute('aria-checked')).toBe('false');
+      expect(card.queryByTestId('add-account-people-confirm')).toBeNull();
+    });
+
+    it('stays off on Cancel, and Esc closes only the question', async () => {
+      const card = await openCard();
+      const toggle = card.getByRole('switch', { name: SEE_PEOPLE });
+      fireEvent.click(toggle);
+      fireEvent.click(within(card.getByTestId('add-account-people-confirm')).getByRole('button', { name: 'Cancel' }));
+      expect(toggle.getAttribute('aria-checked')).toBe('false');
+      fireEvent.click(toggle);
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(card.queryByTestId('add-account-people-confirm')).toBeNull();
+      expect(screen.getByRole('form', { name: 'New account' })).toBeTruthy();
+      expect(toggle.getAttribute('aria-checked')).toBe('false');
     });
   });
 });

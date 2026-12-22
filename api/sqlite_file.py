@@ -25,6 +25,9 @@ def is_broken_file(error: sqlite3.DatabaseError) -> bool:
     return type(error) is sqlite3.DatabaseError
 
 
+CHECKPOINT_WAIT_MS = 100  # how long emptying the log waits for a reader
+
+
 class SqliteFile:
     LABEL = "SqliteFile"
     # MIGRATIONS[v] (a tuple of statements) upgrades a file from schema version v to v + 1; version 0 is new
@@ -44,6 +47,7 @@ class SqliteFile:
         self._version = 0  # bumped after every committed write and whenever the file is opened
         self._state: Optional[str] = None  # "newer_version" or "unavailable" while the file can't be used
         self._moved_aside = False  # a broken file was renamed aside in this process: stays set
+        self._log_due = False  # empty_log() could not finish: tried again after the next write and at close
 
     @property
     def available(self) -> bool:
@@ -184,11 +188,27 @@ class SqliteFile:
         self._version += 1
         return True
 
+    def _empty_log(self, conn: sqlite3.Connection):
+        """Writes the write-ahead log back into the file and empties it, so that rows that were deleted or replaced
+        are not left readable in the -wal file (a subclass that keeps private rows calls this after its writes, with
+        secure_delete on; callers hold self._lock). A reader can stand in the way: nothing fails, and it stays due."""
+        try:
+            conn.execute(f"PRAGMA busy_timeout={CHECKPOINT_WAIT_MS}")
+            try:
+                busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+            finally:
+                conn.execute(f"PRAGMA busy_timeout={int(self.BUSY_TIMEOUT * 1000)}")
+            self._log_due = bool(busy)
+        except sqlite3.Error:
+            self._log_due = True
+
     def close(self):
         """Close the file for good; later calls behave like a disabled file. Safe to call twice."""
         with self._lock:
             self._closed = True
             if self._conn is not None:
+                if self._log_due:
+                    self._empty_log(self._conn)
                 try:
                     self._conn.close()
                 finally:

@@ -15,7 +15,7 @@ OWNER = "owner"
 VIEWER = "viewer"
 ROLES = (OWNER, VIEWER)
 # What the owner can allow a viewer, with the defaults of a new viewer account. An owner may everything.
-PERMISSIONS = {"originals": False, "image_search": True, "places": True}
+PERMISSIONS = {"originals": False, "image_search": True, "places": True, "people": False}
 MAX_ACCOUNTS = 50
 NAME_MAX = 32
 NAME_PUNCTUATION = "._-"

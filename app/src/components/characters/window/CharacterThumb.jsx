@@ -28,16 +28,16 @@ export const CharacterThumb = ({ preview, className }) => {
   );
 };
 
-// The round tick on a picture that is chosen (or not yet)
+// The round tick on a picture that is chosen (or not yet). `tick-on`: its colours in the Terminal theme (index.css)
 export const Tick = ({ on, className }) => (
   <span
     aria-hidden="true"
     className={cn(
       'flex h-6 w-6 items-center justify-center rounded-full border-2 transition-all',
-      on ? 'border-white bg-indigo-600 text-white' : 'border-white/90 bg-black/25 text-transparent',
+      on ? 'tick-on border-white bg-indigo-600 text-white' : 'border-white/90 bg-black/25',
       className
     )}
   >
-    <Check className="h-3.5 w-3.5" strokeWidth={3} />
+    {on && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
   </span>
 );

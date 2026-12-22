@@ -41,18 +41,21 @@ import { TerminalResultsModal } from './components/search/TerminalResultsModal';
 import { FolderContentsModal } from './components/folders/FolderContentsModal';
 import { SettingsModal } from './components/settings/SettingsModal';
 import { CharactersWindow } from './components/characters/window/CharactersWindow';
+import { PeopleWindow } from './components/people/PeopleWindow';
+import { fetchPeople } from './components/people/peopleRequests';
 import { FolderPickerModal } from './components/folders/FolderPickerModal';
 import { HttpWarningBanner } from './components/status/HttpWarningBanner';
 import { apiFetch } from './utils/api';
 import { useSession } from './session/sessionContext';
 import { ReplicaContext, useReplicaInfo } from './session/replicaContext';
 import { CharactersReadyContext } from './session/charactersContext';
+import { PeopleReadyContext } from './session/peopleContext';
 import { toCharacterEntry } from './utils/characterNames';
 import { charactersKey } from './utils/searchFilters';
 import { isReadOnlyRefusal, readOnlyMessage, readRefusalBody } from './utils/replica';
 
 function App() {
-  const { mode, isOwner } = useSession();
+  const { mode, isOwner, may } = useSession();
   const [isClearing, setIsClearing] = useState(false);
   const [selectedImage, setSelectedImage] = useState(null);
   // Only the path is kept; the open group is derived from the live videoGroups below so it
@@ -83,6 +86,8 @@ function App() {
   const { readOnly, replica } = replicaInfo;
   // Finding anime characters is on and ready: the search box, the filters and the full-size view only show it then.
   const charactersReady = status.characters_ready === true;
+  // The same for People in photos, and only for a session that may see people.
+  const peopleReady = status.people_ready === true && may('people');
   // Stable so the memoized results modal does not re-render on unrelated App commits.
   const setSelectedVideoGroup = useCallback((group) => {
     setSelectedVideoPath(group ? group.path : null);
@@ -113,7 +118,8 @@ function App() {
     activeTaskId: queue.activeTask?.id ?? null,
     scanActive: mediaInfoScanActive,
     readOnly,
-    charactersReady
+    charactersReady,
+    peopleReady
   });
   const {
     chips: filterChips,
@@ -126,6 +132,11 @@ function App() {
     toggleCharacter,
     clearCharacters,
     syncCharacters,
+    people,
+    setPeople,
+    removePerson,
+    clearPeople,
+    syncPeople,
     detailsFilterActive,
     missingDetails,
     readDetailsNow
@@ -156,6 +167,8 @@ function App() {
     expandingVideoPath,
     canExpandVideos,
     setResultCharacters,
+    setResultPeople,
+    dropResultPeople,
     browseSort,
     setBrowseSort,
     isBrowsing,
@@ -186,7 +199,7 @@ function App() {
   // words search instead. It is shown only while the chips are those of that moment, and goes with the next search.
   const [exactNotice, setExactNotice] = useState(null);
   const latestSearch = useRef(null);
-  latestSearch.current = { query, isBrowsing, isSearching, hasSearched, imageSearchContext, exactNotice, requestFilters, hasCharacters: charactersReady && characters.length > 0 };
+  latestSearch.current = { query, isBrowsing, isSearching, hasSearched, imageSearchContext, exactNotice, requestFilters, hasChips: (charactersReady && characters.length > 0) || people.length > 0 };
   const pickCharacter = useCallback((character) => {
     setExactNotice(null);
     const { filters, status: pickStatus } = addCharacter(character);
@@ -215,12 +228,17 @@ function App() {
     const { query: typed, isBrowsing: browsing } = latestSearch.current;
     if (changed && filters === null && browsing && !typed.trim()) handleCloseSearchResults();
   }, [removeCharacter, handleCloseSearchResults]);
-  // The x of the search box. With words and characters in it, only the words go: the library of those characters takes
-  // the place of a search for the words, ready for other words. Otherwise the text, the chips and the results go. The
-  // other filters always stay.
+  const removePersonChip = useCallback((id) => {
+    const { filters, changed } = removePerson(id);
+    const { query: typed, isBrowsing: browsing } = latestSearch.current;
+    if (changed && filters === null && browsing && !typed.trim()) handleCloseSearchResults();
+  }, [removePerson, handleCloseSearchResults]);
+  // The x of the search box. With words and chips (characters, people) in it, only the words go: the library of those
+  // chips takes the place of a search for the words, ready for other words. Otherwise the text, the chips and the
+  // results go. The other filters always stay.
   const clearSearchBox = useCallback(() => {
     const latest = latestSearch.current;
-    if (latest.query.trim() && latest.hasCharacters) {
+    if (latest.query.trim() && latest.hasChips) {
       const wordsSearched = latest.hasSearched && !latest.imageSearchContext && (latest.isSearching || !latest.isBrowsing);
       if (!wordsSearched) {
         setQuery('');
@@ -232,8 +250,9 @@ function App() {
     }
     setExactNotice(null);
     clearCharacters();
+    clearPeople();
     handleCloseSearchResults();
-  }, [clearCharacters, handleCloseSearchResults, searchWith, setQuery]);
+  }, [clearCharacters, clearPeople, handleCloseSearchResults, searchWith, setQuery]);
   // The page and the results console of the Terminal theme: a search started far down in the results begins at the top.
   const pageRef = useRef(null);
   const consoleScrollRef = useRef(null);
@@ -245,12 +264,26 @@ function App() {
   // The Characters window: null while it is closed, else where it was opened from ('filters' or 'settings'). Settings
   // stays open under it; the Filters panel makes room and comes back when the window is closed.
   const [charactersWindow, setCharactersWindow] = useState(null);
+  // The People window: null while it is closed, else { from ('filters', 'settings' or 'view'), personId, key }; a new
+  // key opens it afresh. Only one of the two windows is open at a time.
+  const [peopleWindow, setPeopleWindow] = useState(null);
+  const peopleWindowKey = useRef(0);
+  const openPeopleWindow = useCallback((from, personId = null) => {
+    peopleWindowKey.current += 1;
+    const key = peopleWindowKey.current;
+    setCharactersWindow(null);
+    // Opened again from the full-size view over it, it still closes back to where it first came from
+    setPeopleWindow(previous => ({ from: from === 'view' && previous ? previous.from : from, personId, key }));
+  }, []);
   // The full-size view when it was opened from the Characters window (a belt, the page of all pictures)
   const windowViewer = useWindowViewer(selectedImage, setSelectedImage);
   const { active: viewerFromWindow, charactersChanged: windowCharactersChanged } = windowViewer;
   // Find similar and a character of the view show their results in the page: the window must not cover them.
   const leaveWindowForResults = useCallback(() => {
-    if (viewerFromWindow) setCharactersWindow(null);
+    if (viewerFromWindow) {
+      setCharactersWindow(null);
+      setPeopleWindow(null);
+    }
   }, [viewerFromWindow]);
   // The pictures keep the corrected characters; the window hears of it too (its list counts, and the card of the
   // picture on the "May show more characters" page, which takes the suggestions that are left)
@@ -271,9 +304,13 @@ function App() {
   const { open: openFilters, close: closeFilters } = searchFilters;
   const openCharactersFromFilters = useCallback(() => {
     closeFilters();
+    setPeopleWindow(null);
     setCharactersWindow('filters');
   }, [closeFilters]);
-  const openCharactersFromSettings = useCallback(() => setCharactersWindow('settings'), []);
+  const openCharactersFromSettings = useCallback(() => {
+    setPeopleWindow(null);
+    setCharactersWindow('settings');
+  }, []);
   const closeCharactersWindow = useCallback(() => {
     if (charactersWindow === 'filters') openFilters();
     setCharactersWindow(null);
@@ -290,6 +327,86 @@ function App() {
   useEffect(() => {
     if (!charactersReady) setCharactersWindow(null);
   }, [charactersReady]);
+
+  // People in photos. The window opens from the filters, from Settings and from a face of the full-size view.
+  const openPeopleFromFilters = useCallback(() => {
+    closeFilters();
+    openPeopleWindow('filters');
+  }, [closeFilters, openPeopleWindow]);
+  const openPeopleFromSettings = useCallback(() => openPeopleWindow('settings'), [openPeopleWindow]);
+  const openPerson = useCallback((personId) => {
+    setSelectedImage(null);
+    setSelectedVideoPath(null);
+    openPeopleWindow('view', personId);
+  }, [openPeopleWindow]);
+  const closePeopleWindow = useCallback(() => {
+    if (peopleWindow?.from === 'filters') openFilters();
+    setPeopleWindow(null);
+  }, [peopleWindow, openFilters]);
+  // "Show photos" in the window: the library of these people, within the other filters.
+  const showChosenPeople = (persons) => {
+    setPeopleWindow(null);
+    setShowSettings(false);
+    setExactNotice(null);
+    scrollResultsToTop();
+    searchWith('', setPeople(persons).filters);
+  };
+  // A name under a photo, or a face for a viewer: the library with that person only.
+  const showPerson = useCallback((person) => {
+    scrollResultsToTop();
+    leaveWindowForResults();
+    if (viewerFromWindow) setShowSettings(false);
+    setSelectedImage(null);
+    setSelectedVideoPath(null);
+    setExactNotice(null);
+    searchWith('', setPeople([person]).filters);
+  }, [setPeople, searchWith, scrollResultsToTop, leaveWindowForResults, viewerFromWindow]);
+  const { open: openViewer } = windowViewer;
+  const openPeoplePicture = useCallback((picture, siblings) => {
+    openViewer(siblings, Math.max(0, siblings.indexOf(picture)));
+  }, [openViewer]);
+  // People in photos was turned off while the window was open (Settings may open it before the status says so)
+  useEffect(() => {
+    if (peopleReady) return;
+    setPeopleWindow(previous => (previous?.from === 'settings' ? previous : null));
+    // No name of a picture that is on screen or in the results may come back when it is turned on again
+    dropResultPeople();
+    setSelectedImage(previous => (previous?.people ? { ...previous, people: undefined } : previous));
+  }, [peopleReady, dropResultPeople]);
+
+  // After a change to the people (a name, who is in a photo): the chips of the search follow or go, and the results
+  // behind are searched again, once the full-size view is closed so that its list does not change under it.
+  const staleResults = useRef(false);
+  const viewOpen = useRef(false);
+  viewOpen.current = selectedImage !== null;
+  const selectedPeople = useRef(people);
+  selectedPeople.current = people;
+  const peopleReadsRef = useRef(0);
+  const followPeopleChange = useCallback(async () => {
+    if (viewOpen.current) staleResults.current = true;
+    else rerunCurrentSearch();
+    if (selectedPeople.current.length === 0) return;
+    peopleReadsRef.current += 1;
+    const read = peopleReadsRef.current;
+    const result = await fetchPeople();
+    if (read === peopleReadsRef.current && result.ok && Array.isArray(result.data?.people)) syncPeople(result.data.people);
+  }, [rerunCurrentSearch, syncPeople]);
+  useEffect(() => {
+    if (selectedImage || !staleResults.current) return;
+    staleResults.current = false;
+    rerunCurrentSearch();
+  }, [selectedImage, rerunCurrentSearch]);
+  // Each side reads again after a change the other made: the window (changeCount) and the full-size view (revision).
+  const [changesInView, setChangesInView] = useState(0);
+  const [changesInWindow, setChangesInWindow] = useState(0);
+  const handlePeopleEditedInView = useCallback(() => {
+    setChangesInView(count => count + 1);
+    followPeopleChange();
+  }, [followPeopleChange]);
+  const handlePeopleEditedInWindow = useCallback(() => {
+    setChangesInWindow(count => count + 1);
+    followPeopleChange();
+  }, [followPeopleChange]);
   const handleSearchSubmit = (event) => {
     setExactNotice(null);
     return handleSearch(event);
@@ -541,6 +658,7 @@ function App() {
         isTriggeringRebuildThumbnails={isTriggeringRebuildThumbnails}
         setToast={setToast}
         onOpenCharacters={openCharactersFromSettings}
+        onOpenPeople={openPeopleFromSettings}
       />
 
       <CharactersWindow
@@ -555,6 +673,18 @@ function App() {
         setToast={setToast}
       />
 
+      <PeopleWindow
+        key={peopleWindow?.key ?? 0}
+        isOpen={peopleWindow !== null && (peopleReady || (peopleWindow.from === 'settings' && isOwner))}
+        startPersonId={peopleWindow?.personId ?? null}
+        onClose={closePeopleWindow}
+        onShowPeople={showChosenPeople}
+        onOpenPicture={openPeoplePicture}
+        setToast={setToast}
+        onChanged={handlePeopleEditedInWindow}
+        changeCount={changesInView}
+      />
+
       {showFolderPicker && !readOnly && (
         <FolderPickerModal uiTheme={uiTheme} onClose={closeFolderPicker} onConfirm={queue.enqueueFolderIndexing} droppedNames={droppedFolderNames} />
       )}
@@ -563,13 +693,13 @@ function App() {
       <FolderContentsModal showFolderContents={showFolderContents} browsingFolder={browsingFolder} folderContents={folderContents} isFetchingFolderContents={isFetchingFolderContents} isCleaningGhostRecords={isCleaningGhostRecords} setIsCleaningGhostRecords={setIsCleaningGhostRecords} folderVisibleLimit={folderVisibleLimit} setFolderVisibleLimit={setFolderVisibleLimit} handleCloseFolderContents={handleCloseFolderContents} handleReindexFolder={handleReindexFolder} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} />
 
       {/* Header */}
-      <AppHeader models={models} openSettings={openSettings} queue={queue} uiTheme={uiTheme} handleSearch={handleSearchSubmit} isSearching={isSearching} searchInputRef={searchInputRef} query={query} setQuery={setQuery} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} hasSearchResults={results.length > 0 || hasSearched} onClearSearch={clearSearchBox} onPickImage={handleImageSearch} characters={characters} onPickCharacter={pickCharacter} onExactCharacter={pickExactCharacter} onRemoveCharacter={removeCharacterChip} characterNotice={characterNotice} onSearchAsWords={searchAsWords} theme={theme} setTheme={setTheme} setUiTheme={setUiTheme} updateAvailable={updates.enabled && hasUpdateAvailable(updates.state)} />
+      <AppHeader models={models} openSettings={openSettings} queue={queue} uiTheme={uiTheme} handleSearch={handleSearchSubmit} isSearching={isSearching} searchInputRef={searchInputRef} query={query} setQuery={setQuery} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} hasSearchResults={results.length > 0 || hasSearched} onClearSearch={clearSearchBox} onPickImage={handleImageSearch} characters={characters} onPickCharacter={pickCharacter} onExactCharacter={pickExactCharacter} onRemoveCharacter={removeCharacterChip} characterNotice={characterNotice} onSearchAsWords={searchAsWords} people={people} onRemovePerson={removePersonChip} theme={theme} setTheme={setTheme} setUiTheme={setUiTheme} updateAvailable={updates.enabled && hasUpdateAvailable(updates.state)} />
 
       {/* A browser on plain HTTP: its password and pictures are readable on the network */}
       <HttpWarningBanner />
 
       {/* Search filters panel (floats under the header) */}
-      <SearchFiltersPanel filters={searchFilters} indexedFolders={indexedFolders} onChooseCharacters={openCharactersFromFilters} />
+      <SearchFiltersPanel filters={searchFilters} indexedFolders={indexedFolders} onChooseCharacters={openCharactersFromFilters} onChoosePeople={openPeopleFromFilters} />
 
       {/* Global Status Bar */}
       <IndexingStatusBar status={status} queue={queue} setToast={setToast} openSettings={openSettings} isCancellingIndexing={isCancellingIndexing} handleCancelIndexing={handleCancelIndexing} />
@@ -585,7 +715,7 @@ function App() {
       <VideoGroupModal selectedVideoGroup={selectedVideoGroup} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} onFindMoreFrames={expandVideo} isFindingMoreFrames={Boolean(selectedVideoPath) && expandingVideoPath === selectedVideoPath} canFindMoreFrames={canExpandVideos} />
 
       {/* Lightbox Modal */}
-      <MediaLightbox selectedImage={selectedImage} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} navItems={windowViewer.items ?? lightboxItems} onShowCharacter={showCharacter} onCharactersChanged={handleCharactersChanged} onFindSimilar={showSimilar} extraAction={windowViewer.extraAction} />
+      <MediaLightbox selectedImage={selectedImage} setSelectedImage={setSelectedImage} setToast={setToast} uiTheme={uiTheme} navItems={windowViewer.items ?? lightboxItems} onShowCharacter={showCharacter} onCharactersChanged={handleCharactersChanged} onFindSimilar={showSimilar} extraAction={windowViewer.extraAction} onShowPerson={showPerson} onOpenPerson={openPerson} onPeopleEdited={handlePeopleEditedInView} onPeopleChanged={setResultPeople} peopleRevision={changesInWindow} />
 
       {/* What's new in the latest VBLIS (same level as the full-size view, and after it, so it is on top) */}
       <UpdateNotesDialog open={showUpdateNotes} onClose={closeUpdateNotes} uiTheme={uiTheme} />
@@ -639,7 +769,7 @@ function App() {
         <SearchResultsGrid results={results} uiTheme={uiTheme} videoGroups={videoGroups} visibleVideoGroups={visibleVideoGroups} onShowMoreVideos={showMoreVideos} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelRef={sentinelRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
 
         {/* Terminal Modal Console for Terminal theme */}
-        <TerminalResultsModal showSearchResults={showSearchResults} results={results} uiTheme={uiTheme} handleCloseSearchResults={handleCloseSearchResults} imageSearchContext={imageSearchContext} query={query} videoGroups={videoGroups} visibleVideoGroups={visibleVideoGroups} onShowMoreVideos={showMoreVideos} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelTerminalRef={sentinelTerminalRef} scrollRef={consoleScrollRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} filterChips={filterChips} characters={characters} onRemoveCharacter={removeCharacterChip} characterNotice={characterNotice} onSearchAsWords={searchAsWords} onClearFilters={clearFilters} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
+        <TerminalResultsModal showSearchResults={showSearchResults} results={results} uiTheme={uiTheme} handleCloseSearchResults={handleCloseSearchResults} imageSearchContext={imageSearchContext} query={query} videoGroups={videoGroups} visibleVideoGroups={visibleVideoGroups} onShowMoreVideos={showMoreVideos} imageResults={imageResults} visibleImageResults={visibleImageResults} visibleResultsCount={visibleResultsCount} setVisibleResultsCount={setVisibleResultsCount} sentinelTerminalRef={sentinelTerminalRef} scrollRef={consoleScrollRef} setSelectedVideoGroup={setSelectedVideoGroup} setSelectedImage={setSelectedImage} filterChips={filterChips} characters={characters} onRemoveCharacter={removeCharacterChip} characterNotice={characterNotice} onSearchAsWords={searchAsWords} people={people} onRemovePerson={removePersonChip} onClearFilters={clearFilters} activeFilterCount={activeFilterCount} filtersOpen={searchFilters.isOpen} onToggleFilters={searchFilters.toggleOpen} isBrowsing={isBrowsing} browseSort={browseSort} onBrowseSortChange={setBrowseSort} browseTotal={browseTotal} showBrowseHint={showBrowseHint} onDismissBrowseHint={dismissBrowseHint} />
       </main>
 
       {/* Back to the search box from far down in the results (the Terminal theme's console has its own button) */}
@@ -683,12 +813,14 @@ function App() {
     </div>
   );
 
-  // The components below read whether the library is a read-only copy from here (useReplica), and whether finding
-  // anime characters is ready (useCharactersReady)
+  // The components below read whether the library is a read-only copy from here (useReplica), whether finding anime
+  // characters is ready (useCharactersReady) and whether people may be shown (usePeopleReady)
   return (
     <ReplicaContext.Provider value={replicaInfo}>
       <CharactersReadyContext.Provider value={charactersReady}>
-        <UpdatesContext.Provider value={updates}>{content}</UpdatesContext.Provider>
+        <PeopleReadyContext.Provider value={peopleReady}>
+          <UpdatesContext.Provider value={updates}>{content}</UpdatesContext.Provider>
+        </PeopleReadyContext.Provider>
       </CharactersReadyContext.Provider>
     </ReplicaContext.Provider>
   );

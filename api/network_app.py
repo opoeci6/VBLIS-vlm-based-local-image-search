@@ -13,13 +13,17 @@ import ratelimit
 import replica
 import security
 from network_gate import OWNER_ROUTE, PUBLIC, VIEWER_ROUTE, NetworkGate
-from routers import app_updates, auth, characters, fs, indexing, media, models, original, queue, search, server_settings, settings
+from routers import (
+    app_updates, auth, characters, fs, indexing, media, models, original, people, queue, search, server_settings,
+    settings,
+)
 
-SHARED_ROUTERS = (settings, search, indexing, queue, models, media, characters, app_updates)
+SHARED_ROUTERS = (settings, search, indexing, queue, models, media, characters, people, app_updates)
 NETWORK_ROUTERS = (auth, fs, original, server_settings)
 
 _VIEWER_IMAGE_SEARCH = VIEWER_ROUTE + ":image_search"
 _VIEWER_ORIGINALS = VIEWER_ROUTE + ":originals"
+_VIEWER_PEOPLE = VIEWER_ROUTE + ":people"
 
 ROUTE_TABLE = {
     # Signing in
@@ -106,6 +110,32 @@ ROUTE_TABLE = {
     ("GET", "/characters/{character_id}/pictures"): VIEWER_ROUTE,
     ("POST", "/characters/{character_id}/names"): OWNER_ROUTE,
     ("POST", "/characters/{character_id}/cover"): OWNER_ROUTE,
+    # People in photos: a viewer with the permission reads the named people, their photos and faces; the rest (and
+    # every change) is the owner's
+    ("GET", "/people/status"): OWNER_ROUTE,
+    ("GET", "/people/list"): _VIEWER_PEOPLE,
+    ("GET", "/people/suggest"): _VIEWER_PEOPLE,
+    ("GET", "/people/groups"): OWNER_ROUTE,
+    ("GET", "/people/groups/{group_id}"): OWNER_ROUTE,
+    ("GET", "/people/questions"): OWNER_ROUTE,
+    ("GET", "/people/hidden"): OWNER_ROUTE,
+    ("GET", "/people/{person_id}/faces"): _VIEWER_PEOPLE,
+    ("GET", "/people/in-photo"): _VIEWER_PEOPLE,
+    ("GET", "/people/faces/{face_id}/crop"): _VIEWER_PEOPLE,
+    ("POST", "/people/enabled"): OWNER_ROUTE,
+    ("POST", "/people/download"): OWNER_ROUTE,
+    ("POST", "/people/download/cancel"): OWNER_ROUTE,
+    ("POST", "/people/scan"): OWNER_ROUTE,
+    ("POST", "/people/assign"): OWNER_ROUTE,
+    ("POST", "/people/refuse"): OWNER_ROUTE,
+    ("POST", "/people/hide"): OWNER_ROUTE,
+    ("POST", "/people/unhide"): OWNER_ROUTE,
+    ("POST", "/people/undo"): OWNER_ROUTE,
+    ("POST", "/people/{person_id}/rename"): OWNER_ROUTE,
+    ("POST", "/people/{person_id}/cover"): OWNER_ROUTE,
+    ("POST", "/people/{person_id}/merge"): OWNER_ROUTE,
+    ("POST", "/people/{person_id}/delete"): OWNER_ROUTE,
+    ("POST", "/people/delete-all"): OWNER_ROUTE,
     # The owner: is there a newer release (the backend asks GitHub; the page can't)
     ("GET", "/app/updates"): OWNER_ROUTE,
     # The owner: server settings and accounts

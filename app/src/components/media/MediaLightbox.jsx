@@ -18,6 +18,10 @@ import { formatPlaceLine } from '../../utils/placeNames';
 import { formatScorePercent, hasScore, isSimilarityKind } from '../../utils/scoreLabel';
 import { OriginalLinks } from './OriginalLinks';
 import { LightboxCharacters } from '../characters/LightboxCharacters';
+import { FaceFrames } from './FaceFrames';
+import { FacePanel } from './FacePanel';
+import { LightboxPeople } from './LightboxPeople';
+import { useLightboxPeople } from './useLightboxPeople';
 
 // A tap that ends a swipe can still produce a click; it must not reach the backdrop and close the view.
 const SWIPE_CLICK_GUARD_MS = 400;
@@ -40,8 +44,11 @@ const NAV_BUTTON = "flex h-10 w-10 flex-shrink-0 items-center justify-center rou
  * picture must be in it, and an item opened from the folder window (`isBrowsing`) has no navigation.
  * `extraAction` is one more toolbar button of whoever opened the view: `{ label, onClick, done }`; a `done` one is
  * shown as a disabled button with a check mark (the Characters window's "Use as cover" turns into "Cover").
+ * People in photos (useLightboxPeople): `onShowPerson(person)` shows their photos, `onOpenPerson(id)` their page in the
+ * People window; `onPeopleEdited()` and `onPeopleChanged(path, people)` follow a change made here; `peopleRevision`
+ * goes up after one made elsewhere.
  */
-export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiTheme, navItems, onShowCharacter, onCharactersChanged, onFindSimilar, extraAction }) => {
+export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiTheme, navItems, onShowCharacter, onCharactersChanged, onFindSimilar, extraAction, onShowPerson, onOpenPerson, onPeopleEdited, onPeopleChanged, peopleRevision }) => {
   // `i18n` is destructured too: it re-renders on a language switch, and the place line is named in that language.
   const { t, i18n } = useTranslation('media');
   // The Windows app has a title bar of 2rem over the view; a browser has none.
@@ -62,6 +69,13 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
     setPlayKey(shownKey);
     setPlay('idle');
   }
+
+  const people = useLightboxPeople({
+    item: selectedImage, isOpen, setToast, onChanged: onPeopleEdited, onPeopleChanged, revision: peopleRevision,
+  });
+  // The <img> (for the frames over it) and the frame the panel was opened from
+  const [photo, setPhoto] = useState(null);
+  const [frame, setFrame] = useState(null);
 
   // The characters of a file as the user last corrected them, by path, while the view is open: the picture's own
   // `characters` come from the search and do not change, so going to the next picture and back would show the old
@@ -371,10 +385,45 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
         />
       ) : (
         <img
+          ref={setPhoto}
           src={previewUrl}
           alt={selectedImage.media_type === 'video' ? t('common:videoFrameAt', { ts: formatVideoTimestamp(selectedImage.timestamp_seconds) }) : t('lightbox.fullSizeAlt')}
           className={previewClassName}
           onClick={(e) => e.stopPropagation()}
+        />
+      )}
+
+      {people.faces && (
+        <FaceFrames
+          photo={photo}
+          url={previewUrl}
+          faces={people.faces}
+          openId={people.openId}
+          opensPanel={people.canEdit}
+          uiTheme={uiTheme}
+          onFace={(face, element) => {
+            if (!people.canEdit) {
+              onShowPerson?.(face.person);
+              return;
+            }
+            setFrame(element);
+            people.setOpenId(face.id);
+          }}
+        />
+      )}
+      {people.canEdit && people.openFace && (
+        <FacePanel
+          key={people.openFace.id}
+          face={people.openFace}
+          title={t('faces.label', {
+            number: people.faces.findIndex((face) => face.id === people.openFace.id) + 1,
+            total: people.faces.length,
+            name: people.openFace.hidden ? t('faces.hiddenName') : people.openFace.person?.name ?? t('faces.noName'),
+          })}
+          anchor={frame}
+          onClose={people.closePanel}
+          actions={people.actions}
+          onOpenPerson={onOpenPerson}
         />
       )}
 
@@ -419,6 +468,7 @@ export const MediaLightbox = ({ selectedImage, setSelectedImage, setToast, uiThe
           setToast={setToast}
           uiTheme={uiTheme}
         />
+        <LightboxPeople people={people} onShowPerson={onShowPerson} uiTheme={uiTheme} />
         {selectedImage.media_type === 'video' && (
           <p className={cn(
             "mb-3 inline-flex items-center gap-2 px-3.5 py-1 text-xs font-bold",

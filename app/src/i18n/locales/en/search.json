@@ -91,6 +91,10 @@
     "submit": "Search",
     "pickImage": "Search with a picture"
   },
+  "people": {
+    "chipsLabel": "People in this search",
+    "remove": "Remove {{name}}"
+  },
   "characters": {
     "suggestionsLabel": "Characters",
     "chipsLabel": "Characters in this search",

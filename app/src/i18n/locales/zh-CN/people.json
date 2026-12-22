@@ -1,0 +1,215 @@
+{
+  "window": {
+    "title": "人物"
+  },
+  "nav": {
+    "label": "要显示的内容",
+    "menuLabel": "显示",
+    "people": "人物",
+    "unnamed": "这是谁？",
+    "questions": "这也是……吗？",
+    "hidden": "已隐藏"
+  },
+  "toolbar": {
+    "search": "查找人物",
+    "clearSearch": "清除搜索",
+    "sort": "排序"
+  },
+  "sort": {
+    "photos": "照片最多",
+    "name": "按名称"
+  },
+  "count": {
+    "photos_other": "{{formatted}} 张照片",
+    "faces_other": "{{formatted}} 张人脸"
+  },
+  "card": {
+    "choose": "选择 {{name}}"
+  },
+  "list": {
+    "loading": "正在加载人物",
+    "failed": "无法加载人物。",
+    "refreshFailed": "无法刷新人物列表。",
+    "noMatch": "没有叫“{{text}}”的人物。"
+  },
+  "empty": {
+    "title": "还没有人物",
+    "none": "起过名的人物会显示在这里。",
+    "viewer": "还没有给任何人起名。",
+    "nameThem": "VBLIS 已把长得像的人脸放在一起。打开“这是谁？”给他们起名。",
+    "name": "给人物起名",
+    "searching": "VBLIS 还在照片中查找人脸。找到之后就可以给人物起名了。",
+    "progress": "已查看 {{done}} / {{total}} 张照片",
+    "paused": "查找人脸已暂停。可在任务队列中继续。",
+    "noFaces": "在你的照片中没有找到人脸。",
+    "noGroups": "还没有可以起名的人。当 VBLIS 在多张照片中找到同一张脸时，人物就会出现。"
+  },
+  "footer": {
+    "chosen": "已选人物",
+    "remove": "移除 {{name}}",
+    "together": "出现在同一张照片中",
+    "limit": "最多可选择 {{max}} 个人物。",
+    "clear": "清除",
+    "show": "显示照片"
+  },
+  "person": {
+    "back": "返回人物",
+    "rename": "重命名",
+    "nameLabel": "名字",
+    "save": "保存",
+    "showPhotos": "显示照片",
+    "merge": "合并……",
+    "delete": "删除人物",
+    "tabs": "要显示的人脸",
+    "tabAll": "全部",
+    "tabConfirmed": "你已确认",
+    "tabAuto": "VBLIS 识别",
+    "tabMaybe": "可能是",
+    "faces": "人脸",
+    "loading": "正在加载人脸",
+    "failed": "无法加载人脸。",
+    "more": "加载更多",
+    "gone": "这个人物已经不存在了。",
+    "emptyAll": "这里没有这个人物的照片。",
+    "emptyConfirmed": "你还没有确认过这个人物的人脸。",
+    "emptyAuto": "VBLIS 还没有找到这个人物的其他人脸。",
+    "emptyMaybe": "目前没有需要确认的内容。"
+  },
+  "source": {
+    "you": "你已确认",
+    "auto": "VBLIS 识别",
+    "maybe": "可能是"
+  },
+  "face": {
+    "open": "打开 {{name}} 的第 {{number}} 张照片，{{source}}",
+    "openPlain": "打开 {{name}} 的第 {{number}} 张照片",
+    "choose": "选择第 {{number}} 张人脸",
+    "menu": "第 {{number}} 张人脸的操作",
+    "not": "这不是 {{name}}",
+    "yes": "是的，这是 {{name}}",
+    "cover": "设为封面",
+    "hide": "隐藏这张人脸",
+    "coverTag": "封面",
+    "yesShort": "是",
+    "noShort": "不是",
+    "yesLabel": "是的，第 {{number}} 张人脸是 {{name}}",
+    "noLabel": "不，第 {{number}} 张人脸不是 {{name}}"
+  },
+  "unnamed": {
+    "groups": "人脸分组",
+    "intro": "长得像的人脸放在一起了。给他们起名，或隐藏你不想起名的人。",
+    "loading": "正在加载人脸",
+    "failed": "无法加载人脸。",
+    "refreshFailed": "无法刷新人脸。",
+    "openGroup": "打开第 {{number}} 组，{{faces}}",
+    "menu": "第 {{number}} 组的操作",
+    "hide": "隐藏这些人脸",
+    "emptyTitle": "目前没有要起名的人脸",
+    "empty": "VBLIS 找到长得像的人脸后，会显示在这里。",
+    "searching": "VBLIS 还在照片中查找人脸。分组会陆续显示在这里。",
+    "doneTitle": "全部完成！",
+    "done": "这里没有要起名的人脸了。"
+  },
+  "group": {
+    "back": "返回分组",
+    "backToQuestion": "返回问题",
+    "title": "这是谁？",
+    "announce": "待起名：{{faces}}",
+    "loading": "正在加载人脸",
+    "failed": "无法加载人脸。",
+    "gone": "这些人脸已经不需要起名了。",
+    "hint": "点击人脸可打开照片。",
+    "unsure": "有些人脸可能是别人，所以没有勾选。请勾选属于同一人的人脸。",
+    "tickAll": "全部勾选",
+    "tickNone": "全部取消",
+    "faces": "这一组的人脸",
+    "open": "打开第 {{number}} 张人脸的照片",
+    "choose": "选择第 {{number}} 张人脸",
+    "name": "名字",
+    "suggestions": "已起名的人物",
+    "assignNone": "请至少勾选一张人脸",
+    "assign_other": "给 {{formatted}} 张人脸起名",
+    "assignNew_other": "把 {{formatted}} 张人脸命名为 {{name}}",
+    "assignExisting_other": "把 {{formatted}} 张人脸添加到 {{name}}",
+    "hide": "隐藏"
+  },
+  "questions": {
+    "ask": "这也是 {{name}} 吗？",
+    "announce": "第 {{number}} 个问题，共 {{total}} 个：{{question}}",
+    "progress": "{{number}} / {{total}}",
+    "known": "{{name}} 的人脸",
+    "group": "新的人脸",
+    "more_other": "还有 {{formatted}} 张",
+    "yes": "是",
+    "no": "不是",
+    "skip": "不确定",
+    "look": "查看这些人脸",
+    "loading": "正在加载问题",
+    "failed": "无法加载问题。",
+    "refreshFailed": "无法刷新问题。",
+    "emptyTitle": "目前没有问题",
+    "empty": "当一些人脸长得像你起过名的人时，VBLIS 会在这里问你。",
+    "doneTitle": "问题都回答完了",
+    "done": "谢谢。VBLIS 拿不准时，新的问题会显示在这里。"
+  },
+  "hidden": {
+    "intro": "这些人脸已隐藏。如果想给他们起名，请重新显示。",
+    "faces": "已隐藏的人脸",
+    "loading": "正在加载已隐藏的人脸",
+    "failed": "无法加载已隐藏的人脸。",
+    "refreshFailed": "无法刷新已隐藏的人脸。",
+    "empty": "没有隐藏的人脸。",
+    "open": "打开第 {{number}} 张已隐藏人脸的照片",
+    "showAgain": "重新显示"
+  },
+  "selection": {
+    "label": "已选人脸",
+    "count_other": "已选 {{formatted}} 张人脸",
+    "hide": "隐藏",
+    "clear": "清除"
+  },
+  "merge": {
+    "title": "把 {{name}} 与另一个人物合并",
+    "found": "可以合并的人物",
+    "none": "没有找到其他人物。",
+    "confirmTitle": "要合并 {{name}} 和 {{other}} 吗？",
+    "confirm": "{{from}} 的所有人脸会移到 {{into}}。保留名字“{{into}}”。",
+    "keep": "保留的名字",
+    "yes": "合并"
+  },
+  "delete": {
+    "title": "要删除 {{name}} 吗？",
+    "text": "这些人脸会重新变为未命名。你的照片会保留。",
+    "yes": "删除"
+  },
+  "duplicate": {
+    "title": "你已经有一个叫 {{name}} 的人物",
+    "text": "如果是同一个人，可以把两者合并：{{from}} 的所有人脸会移到 {{into}}，保留名字“{{into}}”。",
+    "merge": "合并"
+  },
+  "toast": {
+    "refused_other": "已从 {{name}} 中移除 {{formatted}} 张人脸",
+    "confirmed_other": "已确认 {{formatted}} 张人脸是 {{name}}",
+    "hidden_other": "已隐藏 {{formatted}} 张人脸",
+    "named_other": "已把 {{formatted}} 张人脸命名为 {{name}}",
+    "added_other": "已把 {{formatted}} 张人脸添加到 {{name}}",
+    "notThem_other": "已记下：{{formatted}} 张人脸不是 {{name}}",
+    "shownAgain_other": "已重新显示 {{formatted}} 张人脸",
+    "cover": "封面已更换",
+    "renamed": "已重命名为 {{name}}",
+    "merged": "已把 {{from}} 合并到 {{into}}",
+    "deleted": "已删除 {{name}}"
+  },
+  "undo": {
+    "button": "撤销",
+    "done": "已撤销",
+    "tooLate": "已经无法撤销了。"
+  },
+  "errors": {
+    "duplicateName": "已经有同名的人物。",
+    "notReady": "“照片中的人物”尚未就绪。请稍后再试。",
+    "unavailable": "目前无法保存你的人物数据。请稍后再试。",
+    "notFound": "内容已经不存在了。",
+    "generic": "操作未成功。请重试。"
+  }
+}

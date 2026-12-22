@@ -384,13 +384,13 @@ describe('App: finding pictures by anime character', () => {
     it('opens over Settings, which Show pictures closes too', async () => {
       await start();
       fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-      fireEvent.click(await screen.findByRole('tab', { name: 'Models and GPU' }));
+      fireEvent.click(await screen.findByRole('tab', { name: 'Search' }));
       fireEvent.click(await screen.findByRole('button', { name: /Choose characters/ }));
       const found = await screen.findByRole('dialog', { name: 'Characters' });
       fireEvent.click(await within(found).findByRole('button', { name: /^Midori/ }));
       choose(found, 'Show pictures');
       await waitFor(() => expect(calls('/browse')).toHaveLength(1));
-      expect(screen.queryByRole('tab', { name: 'Models and GPU' })).toBeNull();
+      expect(screen.queryByRole('tab', { name: 'Search' })).toBeNull();
     });
 
     it('a picture search on screen is re-run with a character chosen in the window, and a pick in the box shows the library', async () => {

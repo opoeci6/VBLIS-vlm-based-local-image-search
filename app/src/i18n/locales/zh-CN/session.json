@@ -152,6 +152,7 @@
       "originals": "原始文件",
       "imageSearch": "以图搜图",
       "places": "图片位置信息",
+      "people": "人物",
       "on": "启用",
       "actions": "操作"
     },
@@ -159,6 +160,7 @@
       "originals": "打开和下载原始文件",
       "imageSearch": "以图搜图",
       "places": "查看图片位置信息并按地点筛选",
+      "people": "查看人物并按人物筛选",
       "on": "启用此账户"
     },
     "permissionFor": "{{name}}：{{permission}}",
@@ -236,6 +238,9 @@
         "originals": "允许 {{name}} 打开和下载原始文件？",
         "imageSearch": "允许 {{name}} 以图搜图？",
         "places": "允许 {{name}} 查看图片位置信息并按地点筛选？",
+        "people": "允许 {{name}} 查看人物并按人物筛选？",
+        "peopleNewTitle": "允许此账户查看人物？",
+        "peopleDesc": "此账户将能看到你命名过的人物的名字和面部，并可按人物筛选。",
         "desc": "这会扩大 {{name}} 的访问权限，因此需要输入当前账户的密码。之后再关闭则不需要。",
         "submit": "允许"
       },

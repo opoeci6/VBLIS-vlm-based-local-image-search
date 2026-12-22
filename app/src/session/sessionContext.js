@@ -8,7 +8,7 @@ export const DESKTOP_SESSION = Object.freeze({
   role: 'owner',
   isOwner: true,
   account: null,
-  permissions: Object.freeze({ originals: true, image_search: true, places: true }),
+  permissions: Object.freeze({ originals: true, image_search: true, places: true, people: true }),
   may: () => true,
   secure: true,
   caseSensitivePaths: false,
@@ -27,7 +27,8 @@ export const buildNetworkSession = (info, signOut, refresh) => {
   const permissions = Object.freeze({
     originals: Boolean(info.permissions?.originals),
     image_search: Boolean(info.permissions?.image_search),
-    places: Boolean(info.permissions?.places)
+    places: Boolean(info.permissions?.places),
+    people: Boolean(info.permissions?.people)
   });
   return {
     mode: 'network',

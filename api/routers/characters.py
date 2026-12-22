@@ -23,7 +23,7 @@ import character_store
 from auth_context import Auth, current_auth
 from character_store import CHARACTER_ID_PATTERN, MAX_NAME_LENGTH
 from replica import require_writable
-from routers.guards import hide_places
+from routers.guards import hide_private
 from routers.search import _json_response
 from task_queue import TaskStatus, TaskType, WorkerState
 
@@ -380,7 +380,7 @@ def get_unknown_group(group_id: GroupIdPath):
 def get_more(offset: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=200), auth: Auth = Depends(current_auth)):
     """The pictures that may show more characters than they are named for, 60 to a page, the surest suggestions first,
     as search results with `maybe` (the owner's: it is a review list)."""
-    return _json_response(hide_places(auth, app_state.indexer.character_more(offset, limit), key="pictures"))
+    return _json_response(hide_private(auth, app_state.indexer.character_more(offset, limit), key="pictures"))
 
 
 @router.get("/characters/more/settled")
@@ -388,7 +388,7 @@ def get_more(offset: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=200),
 def get_settled(offset: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=200), auth: Auth = Depends(current_auth)):
     """The pictures the user settled in the list above, 60 to a page, the newest settle first, as search results
     (the owner's: it is a review list)."""
-    return _json_response(hide_places(auth, app_state.indexer.character_settled(offset, limit), key="pictures"))
+    return _json_response(hide_private(auth, app_state.indexer.character_settled(offset, limit), key="pictures"))
 
 
 @router.get("/characters/refused")
@@ -396,7 +396,7 @@ def get_settled(offset: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=20
 def get_refused(offset: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=200), auth: Auth = Depends(current_auth)):
     """The files the user marked "not this character" on, 60 to a page, the newest mark first, as search results with
     `refused` (the owner's: it is a review list). Taking a mark back is POST /characters/fix with verdict 0."""
-    return _json_response(hide_places(auth, app_state.indexer.character_refused(offset, limit), key="pictures"))
+    return _json_response(hide_private(auth, app_state.indexer.character_refused(offset, limit), key="pictures"))
 
 
 @router.get("/characters/{character_id}/pictures")
@@ -404,7 +404,7 @@ def get_refused(offset: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=20
 def get_pictures(character_id: CharacterIdPath, offset: int = Query(0, ge=0), limit: int = Query(60, ge=1, le=200),
                  auth: Auth = Depends(current_auth)):
     """The files that show a character, its cover first, 60 to a page (viewers too; places only with the permission)."""
-    return _json_response(hide_places(auth, app_state.indexer.character_pictures(character_id, offset, limit)))
+    return _json_response(hide_private(auth, app_state.indexer.character_pictures(character_id, offset, limit)))
 
 
 # ---------------------------------------------------------------- writing (owner only; blocked on a replica)

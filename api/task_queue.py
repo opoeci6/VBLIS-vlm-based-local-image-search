@@ -23,6 +23,7 @@ class TaskType(str, Enum):
     SCAN_MEDIA_INFO = "SCAN_MEDIA_INFO"
     EXPORT_INDEX = "EXPORT_INDEX"
     TAG_CHARACTERS = "TAG_CHARACTERS"
+    FIND_FACES = "FIND_FACES"
 
 
 # Task types that need an AI model loaded before they can run
@@ -32,14 +33,19 @@ MODEL_DEPENDENT_TASK_TYPES = frozenset({
     TaskType.BATCH_REINDEX,
 })
 
-# TAG_CHARACTERS (finding anime characters) is not listed above: it runs without the embedding model, the character
-# files bring their own
+# TAG_CHARACTERS (finding anime characters) and FIND_FACES are not listed above: they run without the embedding model,
+# their files bring their own
+
+# What VBLIS queues by itself and may run for hours, in the order they run when both wait. They make way for every
+# other task, not for each other
+_BACKGROUND_ORDER = (TaskType.TAG_CHARACTERS, TaskType.FIND_FACES)
+BACKGROUND_TASK_TYPES = frozenset(_BACKGROUND_ORDER)
 
 # PRUNE_DELETED stays in the enum because persisted queues may still hold it, but nothing runs it
 SUPPORTED_TASK_TYPES = frozenset(TaskType) - {TaskType.PRUNE_DELETED}
 
 
-# Tasks that add pictures to the index: new pictures need descriptions afterwards (see queue_character_tagging)
+# Tasks that add pictures to the index: new pictures need descriptions and a look for faces afterwards
 INDEXING_TASK_TYPES = frozenset({
     TaskType.INDEX_FOLDERS,
     TaskType.REINDEX_FOLDER,
@@ -131,6 +137,8 @@ class Task:
             return "Export index"
         elif task_type == TaskType.TAG_CHARACTERS:
             return "Find anime characters"
+        elif task_type == TaskType.FIND_FACES:
+            return "Find faces in photos"
         return str(task_type.value)
 
     def is_paused(self) -> bool:
@@ -418,10 +426,10 @@ class TaskQueueManager:
                 interrupted_task = None
                 if raw_active_task:
                     t = self._task_from_persisted(raw_active_task)
-                    if t and t.type == TaskType.TAG_CHARACTERS and t.status == TaskStatus.RUNNING and not t.is_paused():
+                    if t and t.type in BACKGROUND_TASK_TYPES and t.status == TaskStatus.RUNNING and not t.is_paused():
                         # Nobody started it, it runs for hours and goes on where it stopped: no reason to pause
-                        # the queue. The check after the start queues it again (queue_character_tagging)
-                        print("[TaskQueue] The search for anime characters goes on after the start.")
+                        # the queue. The check after the start queues it again
+                        print(f"[TaskQueue] '{t.title}' goes on after the start.")
                     elif t and t.status in (TaskStatus.RUNNING, TaskStatus.PAUSED, TaskStatus.QUEUED):
                         t.status = TaskStatus.QUEUED
                         interrupted_task = t
@@ -441,7 +449,7 @@ class TaskQueueManager:
                         self.pending_queue = [t for t in self.pending_queue if t not in blocked]
                         if interrupted_task in blocked:
                             interrupted_task = None
-                        print(f"[TaskQueue] Dropped {len(blocked)} indexing task(s): this library is a read-only copy.")
+                        print(f"[TaskQueue] Dropped {len(blocked)} task(s): this library is a read-only copy.")
 
                 if interrupted_task:
                     # Place interrupted task as #1 in the queue (index 0)
@@ -483,10 +491,25 @@ class TaskQueueManager:
                 self.pending_queue.insert(0, task)
             else:
                 self.pending_queue.append(task)
+                if task_type in BACKGROUND_TASK_TYPES:
+                    self._order_background()
             self._check_model_mismatch()
             self.save_to_disk()
             self._wake_event.set()
         return task
+
+    def _order_background(self):
+        """Among themselves the waiting background tasks run in the order of _BACKGROUND_ORDER; every other task
+        keeps its place."""
+        slots = [i for i, task in enumerate(self.pending_queue) if task.type in BACKGROUND_TASK_TYPES]
+        ordered = sorted((self.pending_queue[i] for i in slots), key=lambda t: _BACKGROUND_ORDER.index(t.type))
+        for i, task in zip(slots, ordered):
+            self.pending_queue[i] = task
+
+    def _background_last(self):
+        """Moves the waiting background tasks behind every other one, in their order."""
+        self.pending_queue.sort(key=lambda t: (_BACKGROUND_ORDER.index(t.type) + 1
+                                               if t.type in BACKGROUND_TASK_TYPES else 0))
 
     def enqueue_unique(
         self,
@@ -709,6 +732,8 @@ class TaskQueueManager:
                 model_id=self._get_active_model_id() if target.type in MODEL_DEPENDENT_TASK_TYPES else None
             )
             self.pending_queue.append(new_task)
+            if new_task.type in BACKGROUND_TASK_TYPES:
+                self._order_background()
             self._check_model_mismatch()
             self.save_to_disk()
             self._wake_event.set()
@@ -777,6 +802,9 @@ class TaskQueueManager:
 
                     self._add_to_history(task_to_run)
                     self.active_task = None
+                    # One that ended before it could make way: the other background task must not overtake
+                    if task_to_run.type in BACKGROUND_TASK_TYPES and self._newer_other(task_to_run) is not None:
+                        self._background_last()
 
                     if self.worker_state == WorkerState.STOPPING_AFTER_CURRENT:
                         self.worker_state = WorkerState.PAUSED
@@ -785,18 +813,26 @@ class TaskQueueManager:
                     self.save_to_disk()
                 self._request_warmup()
                 self._queue_character_tagging(task_to_run)
+                self._queue_face_finding(task_to_run)
             else:
                 self._wake_event.wait(timeout=0.5)
                 self._wake_event.clear()
 
+    def _newer_other(self, task: Task) -> Optional[Task]:
+        """The first waiting task that is not a background one, when it was queued after `task` started."""
+        waiting = next((t for t in self.pending_queue if t.type not in BACKGROUND_TASK_TYPES), None)
+        if waiting is None or waiting.created_at <= (task.started_at or 0):
+            return None
+        return waiting
+
     def _others_wait(self, task: Task) -> bool:
-        """Whether a running TAG_CHARACTERS task should make way: another kind of task was queued after it started (an
+        """Whether a running background task should make way: another kind of task was queued after it started (an
         order the user chose before that stays) and could run now."""
         with self.lock:
             if self.worker_state in (WorkerState.PAUSED, WorkerState.STOPPING_AFTER_CURRENT):
                 return False
-            waiting = next((t for t in self.pending_queue if t.type != TaskType.TAG_CHARACTERS), None)
-            if waiting is None or waiting.created_at <= (task.started_at or 0):
+            waiting = self._newer_other(task)
+            if waiting is None:
                 return False
             return waiting.type not in MODEL_DEPENDENT_TASK_TYPES or self._is_model_loaded()
 
@@ -810,6 +846,7 @@ class TaskQueueManager:
             task.started_at = None
             if not any(t.type == task.type for t in self.pending_queue):
                 self.pending_queue.append(task)
+            self._background_last()
             self.active_task = None
             if self.worker_state == WorkerState.STOPPING_AFTER_CURRENT:
                 self.worker_state = WorkerState.PAUSED
@@ -821,24 +858,38 @@ class TaskQueueManager:
         records without a description whose files are there. Never raises, never holds the queue's lock while it
         reads the index. True when a task was queued. Called after an indexing task, after the start and after a
         model switch."""
-        service = getattr(self.indexer, "characters", None)
-        if service is None:
-            return False
         try:
-            if not service.ready:
-                return False
-            collection = getattr(self.indexer, "collection", None)
-            if collection is None or not service.has_work(collection):
-                return False
-            return self.enqueue_unique(TaskType.TAG_CHARACTERS, {})[1]
+            return self._queue_if_work(getattr(self.indexer, "characters", None), TaskType.TAG_CHARACTERS)
         except Exception as e:
             print(f"[Characters] Could not queue the search for characters: {e}")
             return False
+
+    def queue_face_finding(self) -> bool:
+        """The same for one FIND_FACES task (People in photos): when the feature is ready and the active collection
+        has photos that were not scanned. Called at the same moments, after queue_character_tagging."""
+        try:
+            return self._queue_if_work(getattr(self.indexer, "people", None), TaskType.FIND_FACES)
+        except Exception as e:
+            print(f"[Faces] Could not queue the search for faces: {type(e).__name__}")
+            return False
+
+    def _queue_if_work(self, service, task_type: TaskType) -> bool:
+        if service is None or not service.ready:
+            return False
+        collection = getattr(self.indexer, "collection", None)
+        if collection is None or not service.has_work(collection):
+            return False
+        return self.enqueue_unique(task_type, {})[1]
 
     def _queue_character_tagging(self, task: Task):
         """After a finished (not cancelled) indexing task: the new pictures need descriptions. Outside the lock."""
         if task.type in INDEXING_TASK_TYPES and task.status == TaskStatus.COMPLETED:
             self.queue_character_tagging()
+
+    def _queue_face_finding(self, task: Task):
+        """After a finished (not cancelled) indexing task: the new photos may show faces. Outside the lock."""
+        if task.type in INDEXING_TASK_TYPES and task.status == TaskStatus.COMPLETED:
+            self.queue_face_finding()
 
     def _request_warmup(self):
         # A finished task may have changed the index or the media details: reload the caches in the background
@@ -877,6 +928,9 @@ class TaskQueueManager:
             elif task.type == TaskType.TAG_CHARACTERS:
                 task.should_yield = lambda: self._others_wait(task)
                 self.indexer.tag_characters(task_context=task)
+            elif task.type == TaskType.FIND_FACES:
+                task.should_yield = lambda: self._others_wait(task)
+                self.indexer.find_faces(task_context=task)
             elif task.type == TaskType.CLEAR_CACHE:
                 target = task.payload.get("target", "all")
                 cache_store.safe_clear_cache(target=target)

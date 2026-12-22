@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react
 import { Loader2, MoreHorizontal, Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FilterToggle } from '../search/filters/FilterToggle';
+import { ConfirmBox } from './AnimeCharactersParts';
 import { Switch, PermissionSwitch } from './PermissionSwitch';
 import { Field, cardClass, dangerButton, errorClass, primaryButton, secondaryButton } from './serverUi';
 import { useAccounts } from '../../hooks/useAccounts';
@@ -13,9 +14,9 @@ import { cn } from '../../utils/cn';
 import { passwordLength } from '../../utils/passwordProof';
 
 // One grid for the header and the rows, from 640 px up. Below that every account is a stacked card.
-const GRID = 'sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_repeat(4,minmax(0,0.9fr))_auto] sm:items-center sm:gap-3';
+const GRID = 'sm:grid sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_repeat(5,minmax(0,0.9fr))_auto] sm:items-center sm:gap-2 md:gap-3';
 
-const DEFAULT_NEW_PERMISSIONS = { originals: false, image_search: true, places: true };
+const DEFAULT_NEW_PERMISSIONS = { originals: false, image_search: true, places: true, people: false };
 
 const badgeClass = 'px-2 py-0.5 rounded-md text-[9px] font-extrabold uppercase tracking-wider border flex-shrink-0';
 
@@ -45,7 +46,7 @@ function LocationHint() {
   return <p className="text-[11px] text-amber-700 dark:text-amber-300">{t('accounts.locationHint')}</p>;
 }
 
-const GRANT_TITLE_KEYS = { originals: 'originals', image_search: 'imageSearch', places: 'places' };
+const GRANT_TITLE_KEYS = { originals: 'originals', image_search: 'imageSearch', places: 'places', people: 'people' };
 
 // The changes the network server asks the owner's password for even while it remembers a correct one:
 // anything on your own account, a new owner (promoting a viewer, turning an owner back on), and setting an
@@ -96,7 +97,8 @@ function ConfirmStep({ kind, permission, account, isYou, limits, needsPassword, 
   } else if (kind === 'grant') {
     text = {
       title: t(`accounts.confirm.grant.${GRANT_TITLE_KEYS[permission]}`, { name }),
-      desc: t('accounts.confirm.grant.desc', { name }),
+      // What "See people" shows is said outright, also where no password is asked for
+      desc: permission === 'people' ? t('accounts.confirm.grant.peopleDesc') : t('accounts.confirm.grant.desc', { name }),
       submit: t('accounts.confirm.grant.submit')
     };
   } else {
@@ -193,6 +195,8 @@ function AddAccountCard({ limits, passwordFor, onAdd, onClose, uiTheme }) {
   const [error, setError] = useState(null);
   const [isBusy, setIsBusy] = useState(false);
   const [again, setAgain] = useState(false);
+  // The switch "See people" was pressed and waits for a yes
+  const [askPeople, setAskPeople] = useState(false);
   const showPassword = passwordFor === 'always' || (passwordFor === 'owners' && (role === 'owner' || again));
 
   const handleSubmit = async (event) => {
@@ -220,6 +224,11 @@ function AddAccountCard({ limits, passwordFor, onAdd, onClose, uiTheme }) {
   };
 
   const setPermission = (key) => (value) => setPermissions((prev) => ({ ...prev, [key]: value }));
+  // Showing people asks first; taking it back does not.
+  const onPeople = (value) => {
+    setAskPeople(value);
+    if (!value) setPermission('people')(false);
+  };
 
   return (
     <form onSubmit={handleSubmit} className={cardClass} aria-label={t('accounts.add.title')}>
@@ -247,6 +256,19 @@ function AddAccountCard({ limits, passwordFor, onAdd, onClose, uiTheme }) {
           <PermissionSwitch label={t('accounts.switches.originals')} checked={permissions.originals} disabled={isBusy} onChange={setPermission('originals')} uiTheme={uiTheme} />
           <PermissionSwitch label={t('accounts.switches.imageSearch')} checked={permissions.image_search} disabled={isBusy} onChange={setPermission('image_search')} uiTheme={uiTheme} />
           <PermissionSwitch label={t('accounts.switches.places')} checked={permissions.places} disabled={isBusy} onChange={setPermission('places')} uiTheme={uiTheme} />
+          <PermissionSwitch label={t('accounts.switches.people')} checked={permissions.people} disabled={isBusy} onChange={onPeople} uiTheme={uiTheme} />
+          {askPeople && (
+            <ConfirmBox
+              message={t('accounts.confirm.grant.peopleNewTitle')}
+              confirmLabel={t('accounts.confirm.grant.submit')}
+              busy={isBusy}
+              onConfirm={() => { setPermission('people')(true); setAskPeople(false); }}
+              onCancel={() => setAskPeople(false)}
+              testId="add-account-people-confirm"
+            >
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">{t('accounts.confirm.grant.peopleDesc')}</p>
+            </ConfirmBox>
+          )}
           {showsLocationHint('viewer', permissions) && <LocationHint />}
         </div>
       )}
@@ -326,7 +348,8 @@ function AccountRow({ account, isYou, pendingKey, error, isMenuOpen, menuRef, ui
   const permissionColumns = [
     { api: 'originals', column: t('accounts.columns.originals'), label: t('accounts.switches.originals') },
     { api: 'image_search', column: t('accounts.columns.imageSearch'), label: t('accounts.switches.imageSearch') },
-    { api: 'places', column: t('accounts.columns.places'), label: t('accounts.switches.places') }
+    { api: 'places', column: t('accounts.columns.places'), label: t('accounts.switches.places') },
+    { api: 'people', column: t('accounts.columns.people'), label: t('accounts.switches.people') }
   ];
   const switchLabel = (permission) => t('accounts.permissionFor', { permission, name });
   const cellClass = 'flex items-center justify-between gap-3 min-w-0 max-sm:min-h-10 sm:justify-start';
@@ -518,10 +541,10 @@ export function AccountsModal({ onClose, uiTheme = 'modern', setToast, mode: mod
   // Taking access away happens at once. Giving it (a permission switched on, an account turned back on)
   // happens at once on the desktop and while the network server remembers the owner's password; otherwise
   // it asks for it first, as does turning an owner on or off: a browser left signed in can't be used to
-  // widen anyone's access.
+  // widen anyone's access. Showing people is always confirmed first, with or without a password.
   const handlePermission = (account, api, value) => {
     if (!value) return runInline(account.id, api, () => update(account.id, { permissions: { [api]: false } }));
-    if (needsPasswordFor('grant', account)) {
+    if (api === 'people' || needsPasswordFor('grant', account)) {
       openStep({ kind: 'grant', id: account.id, permission: api }, account);
       return undefined;
     }
@@ -672,6 +695,7 @@ export function AccountsModal({ onClose, uiTheme = 'modern', setToast, mode: mod
                 <div role="columnheader">{t('accounts.columns.originals')}</div>
                 <div role="columnheader">{t('accounts.columns.imageSearch')}</div>
                 <div role="columnheader">{t('accounts.columns.places')}</div>
+                <div role="columnheader">{t('accounts.columns.people')}</div>
                 <div role="columnheader">{t('accounts.columns.on')}</div>
                 <div role="columnheader"><span className="sr-only">{t('accounts.columns.actions')}</span></div>
               </div>

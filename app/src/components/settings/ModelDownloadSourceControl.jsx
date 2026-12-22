@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useModelDownloadSource } from '../../hooks/useModelDownloadSource';
+import { SectionTitle } from './SectionTitle';
 import { Field, errorClass, primaryButton } from './serverUi';
 
 const KINDS = [
@@ -11,8 +12,9 @@ const KINDS = [
 
 const radioClass = 'flex items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300 cursor-pointer max-sm:min-h-10';
 
-// "Download models from": where the AI models come from (Hugging Face, the hf-mirror.com mirror or a custom
-// https address). Not the runtime pack's download source (RuntimeSection, Windows app only).
+// Settings, Downloads, "Download models from": where the AI models and the files of anime characters and people in photos
+// come from (Hugging Face, the hf-mirror.com mirror or a custom https address). Not the runtime pack's download source
+// (RuntimeSourceSection, Windows app only).
 export function ModelDownloadSourceControl() {
   const { t } = useTranslation('settings');
   const { source, isSaving, error, saved, save, resetOutcome } = useModelDownloadSource();
@@ -31,8 +33,9 @@ export function ModelDownloadSourceControl() {
   const choose = (value) => { setKind(value); resetOutcome(); };
 
   return (
-    <div className="space-y-2.5 mb-3" data-testid="model-download-source">
-      <h4 className="text-xs font-bold text-neutral-700 dark:text-neutral-300">{t('modelManagement.source.title')}</h4>
+    <div className="space-y-4" data-testid="model-download-source">
+      <SectionTitle>{t('modelManagement.source.title')}</SectionTitle>
+      <p className="text-xs text-neutral-500 dark:text-neutral-400">{t('modelManagement.source.description')}</p>
       <div role="radiogroup" aria-label={t('modelManagement.source.title')} className="space-y-1.5">
         {KINDS.map((item) => (
           <label key={item.value} className={radioClass}>

@@ -146,18 +146,25 @@ function RuntimeSectionBody({ api }) {
         {outcome === 'done' && !showError && <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400" role="status">{t('section.done')}</p>}
         {outcome === 'failed' && <p className={errorClass} role="alert">{t('section.failed')}</p>}
       </div>
-
-      <div className={cardClass}>
-        <DownloadSourceControl api={api} source={state.downloadSource} />
-      </div>
     </div>
   );
 }
 
 // "AI engine" in Settings, Models and GPU (the Windows app, owner): the installed runtime pack variant and what
-// it takes on disk, a switch to another variant, clean-up, repair, and where downloads come from. Nothing in a
-// browser, in dev or in tests: there the page has no `electronAPI.runtime`, and the section renders nothing.
+// it takes on disk, a switch to another variant, clean-up and repair. Nothing in a browser, in dev or in tests: there
+// the page has no `electronAPI.runtime`, and the section renders nothing.
 export function RuntimeSection() {
   const api = window.electronAPI?.runtime;
   return api ? <RuntimeSectionBody api={api} /> : null;
+}
+
+function RuntimeSourceBody({ api }) {
+  const state = useRuntimeState(api);
+  return state ? <DownloadSourceControl api={api} source={state.downloadSource} section /> : null;
+}
+
+// Settings, Downloads: where the AI engine is downloaded from. Nothing where RuntimeSection is nothing.
+export function RuntimeSourceSection() {
+  const api = window.electronAPI?.runtime;
+  return api ? <RuntimeSourceBody api={api} /> : null;
 }

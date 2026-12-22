@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { Check } from 'lucide-react';
 import { cn } from '../../utils/cn';
 
-// The list of SelectMenu and SuggestInput: a portal with a fixed position, so that no overflow-hidden parent cuts
-// it off and no backdrop-blur parent (which would become its containing block) moves it.
+// The list of SelectMenu and SuggestInput, and of small menus (`role`): a portal with a fixed position, so that no
+// overflow-hidden parent cuts it off and no backdrop-blur parent (which would become its containing block) moves it.
 
 const MARGIN = 8;
 const GAP = 4;
@@ -16,7 +16,7 @@ const MIN_ROOM = 96;
 const hostOf = (anchor) => anchor?.closest?.('.terminal-theme') ?? document.body;
 
 // `maxHeight`: no taller than this many pixels; `sameWidth`: as wide as its anchor, else at least that wide
-export function FloatingList({ anchorRef, listRef, align = 'left', maxHeight = Infinity, sameWidth = false, onDismiss, id, ariaLabel, className, children }) {
+export function FloatingList({ anchorRef, listRef, align = 'left', maxHeight = Infinity, sameWidth = false, onDismiss, id, ariaLabel, role = 'listbox', className, children }) {
   const [place, setPlace] = useState(null);
   const dismissRef = useRef(onDismiss);
   useEffect(() => {
@@ -63,7 +63,7 @@ export function FloatingList({ anchorRef, listRef, align = 'left', maxHeight = I
     <div
       ref={listRef}
       id={id}
-      role="listbox"
+      role={role}
       aria-label={ariaLabel}
       style={place ?? { top: 0, left: 0, visibility: 'hidden' }}
       className={cn(

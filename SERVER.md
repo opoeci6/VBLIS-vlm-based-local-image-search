@@ -15,9 +15,11 @@ Everyone signs in with their own **account**: a name and a password. Each accoun
 | Search with a picture | yes | if allowed for that account (on for a new account) |
 | Place names and the Place filter | yes | if allowed for that account (on for a new account) |
 | Find pictures by anime character (when an owner turned it on) | yes | yes |
+| See the names of people in photos and find photos by person (when an owner turned it on) | yes | if allowed for that account (off for a new account) |
 | Open or download original files | yes | if allowed for that account (off for a new account; otherwise a resized copy without location data is shown) |
 | Add, re-sync and remove folders | yes | no |
 | Turn anime characters on, correct them, teach new ones | yes | no |
+| Turn People in photos on, name and correct faces, see faces without a name | yes | no |
 | Models, queue, caches, server settings, accounts | yes | no |
 
 Names have up to 32 letters or digits (any language) and may use `.`, `_` and `-`; upper and lower case count as the same name. Passwords have at least 8 characters. There can be several owners; at least one has to stay. Every account can change its own password under **Settings**.
@@ -172,7 +174,7 @@ Only one VBLIS backend can use a data folder at a time. Pointing the server at t
 
 A small machine (an Orange Pi or another single-board computer, a NAS, a server elsewhere) can search a library that the Windows app has indexed, without indexing anything itself. The PC writes its index into one file; the other machine imports it and serves it read-only.
 
-1. **On the PC:** in **Settings** → **Library**, choose **Export for another device** and pick where to save the file. It holds the index, the media details (dates, sizes, places), the list of indexed folders, what you use of the anime characters (your own characters, names and corrections, and what VBLIS needs to recognize the others without looking through the pictures again) and, if you leave the box ticked, the thumbnails. It also holds the full paths of your files and where your photos were taken, so keep it private. With the app closed, `main.py export-index FILE` does the same.
+1. **On the PC:** in **Settings** → **Library**, choose **Export for another device** and pick where to save the file. It holds the index, the media details (dates, sizes, places), the list of indexed folders, what you use of the anime characters (your own characters, names and corrections, and what VBLIS needs to recognize the others without looking through the pictures again) and, if you leave the box ticked, the thumbnails. It also holds the full paths of your files and where your photos were taken, so keep it private. Faces and the names of people are never in it. With the app closed, `main.py export-index FILE` does the same.
 2. **Put the pictures on the other machine** with the same folders below each indexed folder: a copy (`rsync -a` keeps the file times), an external drive, or a network share.
 3. **Import, with the server stopped.** Give one `--map` for each indexed folder of the PC, from its path on the PC to where it is now (`vblis` as in [Install on Linux](#install-on-linux)):
 
@@ -187,8 +189,8 @@ A small machine (an Orange Pi or another single-board computer, a NAS, a server 
 4. **Add an owner account if there is none, start the server, sign in, and download the model** the import names in **Settings**. Each model has its own index, so the copy needs the same model as the PC. A machine with 4 GB of memory cannot run so400m. Index the library with SigLIP 2 base or CLIP on the PC, and export that index.
 
 **What a copy does:**
-- **Works as usual:** search, browsing, filters, places, duplicates, and original files (as each account is allowed). Anime characters too, once an owner turns them on in **Settings** → **Models and GPU** (a download of about 173 MB).
-- **Refused:** indexing, adding or removing folders, reading media details, clearing the index, switching to another model, and changing the characters of a picture. The interface hides these and shows where the copy came from.
+- **Works as usual:** search, browsing, filters, places, duplicates, and original files (as each account is allowed). Anime characters too, once an owner turns them on in **Settings** → **Search** (a download of about 173 MB).
+- **Refused:** indexing, adding or removing folders, reading media details, clearing the index, switching to another model, and changing the characters of a picture. People in photos isn't available on a copy. If the data folder held a library of its own before the import, its face data stays unused in `faces`; delete that folder if you don't want it. The interface hides these and shows where the copy came from.
 - **Belongs to the machine itself:** accounts, sharing settings, the thumbnail cache and GPU settings.
 
 **To update the copy,** export again on the PC, stop the server and import the new file. It replaces the old copy, your characters and corrections included. Both machines need VBLIS v0.9.0 or newer when the PC uses anime characters: an older version refuses the file.
@@ -206,7 +208,7 @@ The settings live in `data/server.json` inside the data folder. Change them with
 | `add-account NAME --role owner\|viewer` | Add an account (the password is asked twice; `--stdin` reads one line for scripts). |
 | `set-password NAME` | A new password for that account; its browsers are signed out. |
 | `rename-account NAME NEW_NAME` / `set-role NAME owner\|viewer` | Rename (the account stays signed in) or change the role. |
-| `allow NAME originals\|image_search\|places on\|off` | What that viewer may do: open and download originals, search with a picture, see place names. |
+| `allow NAME originals\|image_search\|places\|people on\|off` | What that viewer may do: open and download originals, search with a picture, see place names, see the people you named. |
 | `disable-account NAME` / `enable-account NAME` / `remove-account NAME` | Turn an account off (it can't sign in, its browsers are signed out), on again, or delete it. The last owner can't be turned off, demoted or deleted. |
 | `sign-out NAME` | That account has to sign in again in every browser. |
 | `list-accounts` | The accounts, their roles and permissions. |
@@ -225,9 +227,9 @@ An owner can do the same in the browser, under **Settings → Manage accounts**.
 
 A permission that isn't `true` or `false` in a hand-edited `server.json` counts as off.
 
-**Where models download from.** By default from Hugging Face. Where that is slow or blocked, an owner can choose the hf-mirror.com mirror or another https address in the browser under **Settings → Models and GPU → Download models from**, or set `MODEL_SOURCE` in the data folder's `.env` (`huggingface`, `hf-mirror`, or an address such as `https://models.example.org`; in Docker also as an environment variable). Every model file is downloaded at a fixed revision and checked against its SHA-256, so a mirror can only deliver the same files.
+**Where models download from.** By default from Hugging Face. Where that is slow or blocked, an owner can choose the hf-mirror.com mirror or another https address in the browser under **Settings → Downloads → Download models from**, or set `MODEL_SOURCE` in the data folder's `.env` (`huggingface`, `hf-mirror`, or an address such as `https://models.example.org`; in Docker also as an environment variable). Every model file is downloaded at a fixed revision and checked against its SHA-256, so a mirror can only deliver the same files.
 
-**Downloading through a proxy.** Add `HTTPS_PROXY` to the data folder's `.env`, for example `HTTPS_PROXY=http://proxy.example.org:3128`, and restart VBLIS (in Docker it can also be an environment variable). `NO_PROXY` names hosts to reach directly. This applies to model and character downloads and to the check for new versions; people who open the server in a browser are not affected. Only HTTP proxies work. In the Windows app, use **Settings → Models and GPU → Proxy** instead.
+**Downloading through a proxy.** Add `HTTPS_PROXY` to the data folder's `.env`, for example `HTTPS_PROXY=http://proxy.example.org:3128`, and restart VBLIS (in Docker it can also be an environment variable). `NO_PROXY` names hosts to reach directly. This applies to model and character downloads and to the check for new versions; people who open the server in a browser are not affected. Only HTTP proxies work. In the Windows app, use **Settings → Downloads → Proxy** instead.
 
 For Docker or systemd, these environment variables override the file: `VBLIS_SERVER_HOST`, `VBLIS_SERVER_PORT`, `VBLIS_SERVER_TLS`, `VBLIS_SERVER_CERT_FILE`, `VBLIS_SERVER_KEY_FILE`, `VBLIS_SERVER_LIBRARY_ROOTS` (separated by `:` on Linux, `;` on Windows), `VBLIS_SERVER_ALLOWED_HOSTS`, `VBLIS_SERVER_TRUSTED_PROXIES` and `VBLIS_SERVER_LOCAL_NETWORKS` (comma-separated), and `VBLIS_SERVER_PUBLIC_ACCESS`.
 

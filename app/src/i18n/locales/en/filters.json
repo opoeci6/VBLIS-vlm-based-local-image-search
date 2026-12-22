@@ -57,6 +57,7 @@
     "dateTaken": "Date taken",
     "place": "Place",
     "character": "Character",
+    "people": "People",
     "orientation": "Orientation",
     "format": "Format",
     "duplicates": "Duplicates",
@@ -86,6 +87,12 @@
   },
   "character": {
     "limit": "You can pick up to {{max}} characters."
+  },
+  "people": {
+    "choose": "Choose people",
+    "change": "Change",
+    "count_one": "{{formatted}} person",
+    "count_other": "{{formatted}} people"
   },
   "format": {
     "images": "Images",
