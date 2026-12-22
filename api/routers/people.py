@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator, model
 
 import app_state
 import face_rules
+import messages
 import people
 import people_store
 import replica
@@ -55,7 +56,7 @@ _Limit = Annotated[int, Query(ge=1, le=200)]
 # ---------------------------------------------------------------- errors
 
 def _failure(status: int, detail: str, code: str, **more) -> JSONResponse:
-    return JSONResponse({"detail": detail, "code": code, **more}, status_code=status)
+    return JSONResponse({**messages.answer(detail, code), **more}, status_code=status)
 
 
 def _answers(route):
@@ -74,13 +75,13 @@ def _answers(route):
         except people.Invalid as e:
             return _failure(422, str(e) or "That value is not acceptable.", "invalid")
         except people_store.Changed:
-            return _failure(409, "That has been changed again since, so it can't be undone.", "changed")
+            return _failure(409, messages.coded_text("changed"), "changed")
         except people_store.StoreUnavailable:
             print(f"[Faces] {route.__name__}: the people file cannot be written")
             return _failure(409, "Your people can't be saved right now. Try again in a moment.", "unavailable")
         except Exception as e:  # noqa: BLE001
             print(f"[Faces] {route.__name__} failed: {type(e).__name__}")
-            return _failure(500, "Something went wrong with People in photos.", "failed")
+            return _failure(500, messages.coded_text("people_failed"), "failed")
     return wrapper
 
 
@@ -337,13 +338,13 @@ def delete_all(req: DeleteAllRequest):
     service = _service()
     service.set_enabled(False)
     if not _stop_finding(service, SCAN_STOP_SECONDS):
-        return _failure(409, "VBLIS is still looking for faces in your photos. Try again in a moment.", "busy")
+        return _failure(409, messages.coded_text("faces_still_scanning"), "busy")
     if not _wait_until(lambda: not _downloading(service), DOWNLOAD_STOP_SECONDS):
-        return _failure(409, "The download of the face models has not stopped yet. Try again in a moment.", "busy")
+        return _failure(409, messages.coded_text("faces_download_stopping"), "busy")
     try:
         service.delete_all()
     except RuntimeError as e:  # its texts hold no path: a file in use, a download or a scan that started again
-        return _failure(409, str(e), "busy")
+        return _failure(409, messages.text_of(e), "busy")
     return _status()
 
 

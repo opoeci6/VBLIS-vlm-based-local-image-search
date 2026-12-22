@@ -12,7 +12,9 @@
 //   pieces at runtime, because word order differs between languages.
 // - Never pass defaultValue for a key that may not exist (tests throw on a missing key, and defaultValue
 //   triggers that too). Use i18n.exists(key).
-// - Backend text (current_item, HTTP detail, task.errors, download_error) stays English.
+// - Backend text (current_item, HTTP detail, task.errors, download_error) arrives in English, with a code for the
+//   backend's own sentences: show it through utils/backendText.js, which looks the code up in `backend`. A new code
+//   in api/messages.py needs a key there in both languages; texts without a code (a library's) stay English.
 //
 // Tests run in English whatever the machine language is, and a key missing from the English catalog throws.
 import i18n from 'i18next';

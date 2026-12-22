@@ -15,6 +15,7 @@ from typing import NamedTuple, Optional
 import numpy as np
 
 import engine
+import messages
 import paths
 from character_catalog import Catalog
 from character_head import FEATURE_DIM, ListedHead
@@ -62,7 +63,7 @@ _PREVIOUS_PINS = (
 _CHARACTERS = {_REVISION: 24524, _REVISION_V090: 2751}
 
 CHECK_SECONDS = 1.0  # loaded() looks at the files at most this often (a search asks several times)
-CANCELLED_TEXT = "Download cancelled by user"  # what ModelDownloader writes
+CANCELLED_TEXT = messages.coded_text("download_cancelled")  # what ModelDownloader writes
 
 
 class Bundle(NamedTuple):
@@ -263,7 +264,7 @@ class CharacterAssets:
         if (state in ("absent", "unavailable") or (state == "ready" and update)) and d.download_error:
             cancelled = CANCELLED_TEXT.lower() in str(d.download_error).lower()
             error = "cancelled" if cancelled else "failed"
-            detail = None if cancelled else str(d.download_error)
+            detail = None if cancelled else messages.text_of(d.download_error)
         running = state == "downloading"
         if update:
             size = int(previous.total_bytes)  # the files on disk, which "Remove downloaded files" would free
@@ -280,6 +281,7 @@ class CharacterAssets:
             "eta": float(d.download_eta) if running else 0.0,
             "error": error,
             "error_detail": detail,
+            **messages.code_fields(detail, "error_detail"),
             "update_available": update,
             "update_bytes": self._update_bytes() if update else 0,
             "update_characters": self._update_characters(previous) if update else 0,
@@ -317,7 +319,7 @@ class CharacterAssets:
             self._drop_previous()
         except Exception as e:  # noqa: BLE001 (download_model keeps the message in download_error; this is the log)
             if not d.download_error:
-                d.download_error = str(e) or type(e).__name__
+                d.download_error = messages.text_of(e) or type(e).__name__
             print(f"[Characters] The download of the character files failed: {d.download_error}")
         finally:
             self._forget_load()
@@ -396,14 +398,15 @@ class CharacterAssets:
         while a download runs."""
         with self._lock:
             if self._running():
-                raise RuntimeError("The character files are being downloaded. Cancel the download first.")
+                raise RuntimeError(messages.coded_text("characters_downloading"))
             folder = self._hub_folder()
             for target in (folder, self.hub_dir / ".locks" / folder.name):
                 try:
                     if target.exists():
                         shutil.rmtree(target)
                 except OSError as e:
-                    raise RuntimeError(f"Could not delete the character files in {target}: {e}") from e
+                    raise RuntimeError(messages.coded_text("characters_delete_failed", target=str(target),
+                                                           error=str(e))) from e
             self.downloader.download_error = None
         self._forget_load()
 

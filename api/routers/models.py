@@ -2,6 +2,7 @@ import shutil
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 import app_state
+import messages
 import paths
 import replica
 import settings_store
@@ -46,9 +47,9 @@ def delete_model(req: ModelDeleteRequest):
     if req.delete_index:
         replica.check_writable("Deleting the index")
     if (app_state.task_queue.active_task and app_state.task_queue.active_task.status in (TaskStatus.RUNNING, TaskStatus.PAUSED)) or app_state.indexer.is_indexing:
-        raise HTTPException(status_code=409, detail="Cannot delete model while an indexing or rebuild task is in progress.")
+        raise messages.CodedError(409, "model_delete_during_task")
     if app_state.model_manager.is_downloading:
-        raise HTTPException(status_code=400, detail="Cannot delete model while a download is in progress.")
+        raise messages.CodedError(400, "model_delete_during_download")
 
     model_id = req.model_name
     folder_name = app_state.model_manager.downloader.get_model_folder_name(model_id)
@@ -80,7 +81,7 @@ def delete_model(req: ModelDeleteRequest):
         app_state.indexer.delete_collection(collection_name)
 
     if not any(model_path.exists() for model_path, _ in folders):
-        raise HTTPException(status_code=404, detail="Model folder not found locally.")
+        raise messages.CodedError(404, "model_folder_missing")
 
     try:
         for model_path, locks_path in folders:
@@ -92,7 +93,7 @@ def delete_model(req: ModelDeleteRequest):
 
         return {"status": "success", "message": f"Model {model_id} deleted successfully."}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to delete model: {str(e)}")
+        raise messages.CodedError(500, "model_delete_failed", error=str(e))
 
 @router.post("/models/download")
 async def download_model(req: ModelSwitchRequest, background_tasks: BackgroundTasks):
@@ -148,9 +149,9 @@ async def download_model(req: ModelSwitchRequest, background_tasks: BackgroundTa
             else:
                 print(f"[ModelDownload] Successfully downloaded {model_name}. Preserving active model '{app_state.model_manager.current_model_id}' (queued tasks expect {queued_model_ids or 'existing active model'}).")
         except Exception as e:
-            error_msg = str(e)
+            error_msg = messages.text_of(e)
             if "cancelled by user" in error_msg.lower():
-                error_msg = "Download cancelled by user"
+                error_msg = messages.coded_text("download_cancelled")
             app_state.model_manager.download_error = error_msg
             print(f"Error downloading {model_name}: {error_msg}")
 
@@ -168,15 +169,9 @@ def switch_model(req: ModelSwitchRequest):
     replica.check_model(req.model_name, "Switching to another model")
     # Guard: Cannot switch while an active task is running
     if app_state.task_queue.active_task and app_state.task_queue.active_task.status in (TaskStatus.RUNNING, TaskStatus.PAUSED):
-        raise HTTPException(
-            status_code=409,
-            detail="Cannot switch models while an indexing or rebuild task is in progress. Please cancel the current task before switching."
-        )
+        raise messages.CodedError(409, "model_switch_during_task")
     if app_state.indexer.is_indexing or app_state.indexer.is_rebuilding_video_thumbnails:
-        raise HTTPException(
-            status_code=409,
-            detail="Cannot switch models while indexing or rebuilding is in progress."
-        )
+        raise messages.CodedError(409, "model_switch_during_indexing")
 
     if req.clear_queue:
         with app_state.task_queue.lock:
@@ -194,12 +189,12 @@ def switch_model(req: ModelSwitchRequest):
         app_state.queue_character_tagging_soon()  # pictures only this model's index has
         return {"status": "Model switched correctly", "active_model": req.model_name}
     except Exception as e:
-        raise HTTPException(status_code=404, detail=f"Model not found locally: {str(e)}")
+        raise messages.CodedError(404, "model_load_failed", error=str(e))
 
 @router.post("/models/unload")
 def unload_model():
     if (app_state.task_queue.active_task and app_state.task_queue.active_task.status in (TaskStatus.RUNNING, TaskStatus.PAUSED)) or app_state.indexer.is_indexing:
-        raise HTTPException(status_code=409, detail="Cannot unload or eject model while an indexing task is in progress.")
+        raise messages.CodedError(409, "model_unload_during_task")
     try:
         app_state.model_manager.unload_model()
         app_state.task_queue.current_model_id = None
@@ -207,4 +202,4 @@ def unload_model():
         app_state.task_queue.save_to_disk()
         return {"status": "success", "message": "Model unloaded and VRAM cleared successfully."}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to unload model: {str(e)}")
+        raise messages.CodedError(500, "model_unload_failed", error=str(e))

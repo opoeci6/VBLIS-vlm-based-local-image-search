@@ -4,11 +4,12 @@ import os
 import stat
 import sys
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 import app_state
 import local_places
+import messages
 from auth_context import Auth, NetRequest, current_auth, net_request
 from media_image import is_skipped_dir
 from routers.guards import real_path_inside
@@ -91,7 +92,7 @@ def list_folder(
     auth: Auth = Depends(current_auth),
 ):
     if "\0" in path or not os.path.isabs(path):
-        raise HTTPException(status_code=400, detail="The folder path must be absolute.")
+        raise messages.CodedError(400, "folder_not_absolute")
     normalized = os.path.abspath(os.path.normpath(path))
     library_roots = net.store.current().library_roots
     if auth.on_this_computer:
@@ -99,9 +100,9 @@ def list_folder(
     else:
         root = _root_for(normalized, library_roots)
         if root is None:
-            raise HTTPException(status_code=403, detail="This folder is outside the library folders set on the server.")
+            raise messages.CodedError(403, "outside_library")
     if not os.path.isdir(normalized):
-        raise HTTPException(status_code=404, detail="Folder not found.")
+        raise messages.CodedError(404, "folder_not_found")
 
     indexed = app_state.indexer.folders.all_selected()
     folders, skipped, truncated = [], 0, False
@@ -133,7 +134,7 @@ def list_folder(
     except PermissionError:
         return _permission_denied()
     except OSError:
-        raise HTTPException(status_code=404, detail="Folder not found.")
+        raise messages.CodedError(404, "folder_not_found")
 
     folders.sort(key=lambda item: (item["name"].casefold(), item["name"]))
     at_root = is_within(normalized, [root]) and is_within(root, [normalized])

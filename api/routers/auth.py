@@ -7,11 +7,12 @@ import math
 import os
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 import accounts as acct
+import messages
 import password_proof
 import path_keys
 import replica
@@ -80,7 +81,7 @@ def _clear_session_cookie(response: Response, net: NetRequest) -> None:
 
 def _challenges(net: NetRequest):
     if net.challenges is None:
-        raise HTTPException(status_code=503, detail="Signing in isn't available here.")
+        raise messages.CodedError(503, "sign_in_unavailable")
     return net.challenges
 
 
@@ -112,8 +113,7 @@ def check_proof(net: NetRequest, purpose: str, subject: str, proof: Proof, find,
     shared = signed_in_as is None
     wait = net.limiter.begin(net.client, shared=shared, account=signed_in_as, group=net.sign_in_group)
     if wait > 0:
-        raise HTTPException(status_code=429, detail="Too many attempts. Wait a moment and try again.",
-                            headers={"Retry-After": str(math.ceil(wait))})
+        raise messages.CodedError(429, "too_many_attempts", headers={"Retry-After": str(math.ceil(wait))})
     if not _challenges(net).take(proof.challenge, purpose, subject, net.client):
         net.limiter.succeeded(net.client, shared=shared, account=signed_in_as, group=net.sign_in_group)
         raise ChallengeExpired()

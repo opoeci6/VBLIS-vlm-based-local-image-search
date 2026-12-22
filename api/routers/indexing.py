@@ -2,6 +2,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 import app_state
+import messages
 from auth_context import Auth, current_auth
 from replica import require_writable, summary as replica_summary
 from task_queue import TaskType
@@ -55,7 +56,7 @@ def get_indexed_folder_contents(
     try:
         return app_state.indexer.get_folder_contents(folder_path, limit, skip_links=auth.is_network)
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise messages.http_error(400, e)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -72,7 +73,7 @@ def delete_folder_index(req: FolderDeleteRequest):
 def reindex_folder(req: FolderDeleteRequest, auth: Auth = Depends(current_auth)):
     folder_path = check_index_target(auth, req.folder_path)
     if not os.path.isdir(folder_path):
-        raise HTTPException(status_code=400, detail="Invalid directory path.")
+        raise messages.CodedError(400, "invalid_directory")
 
     t = app_state.task_queue.enqueue(
         TaskType.REINDEX_FOLDER,
@@ -95,7 +96,7 @@ def batch_reindex_folders(req: BatchFolderRequest, auth: Auth = Depends(current_
     canonical = [check_index_target(auth, p) for p in req.folder_paths]
     valid_dirs = [d for d in canonical if os.path.isdir(d)]
     if not valid_dirs:
-        raise HTTPException(status_code=400, detail="No valid directory paths provided.")
+        raise messages.CodedError(400, "no_valid_directories")
     enqueued = []
     for d in valid_dirs:
         t = app_state.task_queue.enqueue(

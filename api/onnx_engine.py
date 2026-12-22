@@ -30,6 +30,7 @@ from PIL import Image
 import dml_probe
 import dxgi_adapters
 import fixed_prep
+import messages
 import naflex_prep
 import paths
 from engine_types import PreparedImage, TextQuery, ImageQuery  # noqa: F401 (re-exported)
@@ -441,7 +442,8 @@ class OnnxModelManager:
                 try:
                     self._move_vision_tower(model, "dml")
                 except Exception as e:  # noqa: BLE001 (_move_vision_tower has marked DirectML as failed)
-                    message = f"Failed to reload the model on {target.name}: {_short(decode_error(e))}"
+                    message = messages.coded_text("gpu_adapter_failed", card=target.name,
+                                                  error=_short(decode_error(e)))
                     print(message)
                     try:
                         self._move_vision_tower(model, "cpu")
@@ -458,7 +460,8 @@ class OnnxModelManager:
         problem = self._directml_problem(probe=True)
         if problem is None:
             return None
-        return {"code": problem["code"], "detail": f"The GPU can't be used ({problem['code']}): {problem['detail']}"}
+        return {"code": problem["code"],
+                "detail": messages.coded_text("gpu_unusable", reason=problem["code"], detail=problem["detail"])}
 
     def get_gpu_name(self) -> str:
         return self.adapter.name if self.adapter is not None else "N/A"
@@ -672,7 +675,9 @@ class OnnxModelManager:
                 self._move_vision_tower(model, new_device)
             except Exception as e:  # noqa: BLE001
                 print(f"Failed to move the model to {new_device}: {_short(decode_error(e))}")
-                return {"status": "error", "message": f"Failed to reload model on {new_device}: {_short(decode_error(e))}",
+                return {"status": "error",
+                        "message": messages.coded_text("gpu_reload_failed", device=new_device,
+                                                       error=_short(decode_error(e))),
                         "device": self.device}
         self.use_gpu = use_gpu
         self.device = new_device
@@ -715,7 +720,7 @@ class OnnxModelManager:
             processor = self.processor
 
         if model is None or processor is None:
-            raise RuntimeError("Model not loaded. Please select and download a model first.")
+            raise RuntimeError(messages.coded_text("model_not_loaded"))
 
         rgb = image.convert("RGB") if image.mode != "RGB" else image
         resized = None
@@ -770,10 +775,10 @@ class OnnxModelManager:
             model_id = self.current_model_id
 
         if model is None:
-            raise RuntimeError("Model not loaded. Please select and download a model first.")
+            raise RuntimeError(messages.coded_text("model_not_loaded"))
 
         if any(item.model_id != model_id for item in items):
-            raise RuntimeError("The active model changed while images were being prepared. Please retry.")
+            raise RuntimeError(messages.coded_text("model_changed_preparing"))
 
         if task_context and not task_context.check_paused_or_cancelled():
             return []
@@ -798,7 +803,7 @@ class OnnxModelManager:
                 right = self.embed_prepared(items[mid:], task_context=task_context)
                 return left + right
             print("[OOM Error] GPU Out of memory on single item (batch_size=1).")
-            raise RuntimeError(f"The GPU ran out of memory on a single image: {_short(str(oom))}") from oom
+            raise RuntimeError(messages.coded_text("gpu_out_of_memory", error=_short(str(oom)))) from oom
 
     def _run_vision(self, model: _LoadedModel, feed: dict):
         """One forward pass of the vision tower. On DirectML: out of memory raises _GpuOutOfMemory; a lost device
@@ -872,7 +877,7 @@ class OnnxModelManager:
             model_id = self.current_model_id
 
         if model is None or processor is None:
-            raise RuntimeError("Model not loaded. Please select and download a model first.")
+            raise RuntimeError(messages.coded_text("model_not_loaded"))
 
         # SigLIP was trained on lowercase text and its tokenizer does not lowercase (CLIP's does).
         # Long queries are cut at the text tower's limit (64 tokens on SigLIP 2, 77 on CLIP).

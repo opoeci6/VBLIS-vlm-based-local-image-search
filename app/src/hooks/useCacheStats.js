@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { API_BASE } from '../config';
 import { apiFetch } from '../utils/api';
+import { errorText } from '../utils/backendText';
 import { useSession } from '../session/sessionContext';
 import i18n from '../i18n';
 
@@ -44,7 +45,7 @@ export const useCacheStats = ({ isSettingsOpen, status, setToast }) => {
         setToast({ message, type: 'success' });
         fetchCacheStats();
       } else {
-        setToast({ message: data.detail || i18n.t('messages:cacheStats.clearFailed'), type: 'error' });
+        setToast({ message: errorText(data, i18n.t('messages:cacheStats.clearFailed')), type: 'error' });
       }
     } catch (err) {
       console.error(err);
@@ -65,7 +66,7 @@ export const useCacheStats = ({ isSettingsOpen, status, setToast }) => {
         setToast({ message: i18n.t('messages:cacheStats.rebuildStarted'), type: 'info' });
         fetchCacheStats();
       } else {
-        setToast({ message: data.detail || i18n.t('messages:cacheStats.rebuildFailed'), type: 'error' });
+        setToast({ message: errorText(data, i18n.t('messages:cacheStats.rebuildFailed')), type: 'error' });
       }
     } catch (err) {
       console.error(err);

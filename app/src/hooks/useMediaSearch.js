@@ -3,6 +3,7 @@ import { API_BASE } from '../config';
 import { annotateDuplicates, groupVideoResults, getImageResults, countSearchResults } from '../utils/searchResults';
 import { useProgressiveList } from './useProgressiveList';
 import { apiFetch } from '../utils/api';
+import { errorText } from '../utils/backendText';
 import { formatVideoTimestamp } from '../utils/formatters';
 import { getFileName } from '../utils/media';
 import { readJson, writeJson } from '../utils/storage';
@@ -38,11 +39,9 @@ const postJson = (path, body) => apiFetch(`${API_BASE}${path}`, {
   body: JSON.stringify(body)
 });
 
-// What to tell the user when a text search failed: the backend's own message (English) when it sent
-// one, otherwise a generic sentence.
-const searchFailureMessage = (err) => (
-  typeof err?.detail === 'string' && err.detail ? err.detail : i18n.t('messages:mediaSearch.searchFailed')
-);
+// What to tell the user when a text search failed: the backend's own message when it sent one (translated when
+// it has a code), otherwise a generic sentence.
+const searchFailureMessage = (err) => errorText(err?.body, i18n.t('messages:mediaSearch.searchFailed'));
 
 // `filters` is the request object from useSearchFilters (null when no filter is active). It is
 // sent with every search and, when it changes, the search behind the current results is re-run.
@@ -234,15 +233,15 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
   }, [cancelFilterRerun]);
 
   // Posts a text search with the current filters. Returns false when a newer search made the
-  // response stale and it was dropped. Throws on an HTTP error (with `detail`, the backend's
-  // message, when it sent one), so the caller can say what failed.
+  // response stale and it was dropped. Throws on an HTTP error (with `body`, the backend's JSON
+  // answer, when it sent one), so the caller can say what failed.
   const postTextSearch = async (body, seq, explicit) => {
     const res = await postJson('/search', withFilters(body, explicit));
     if (seq !== searchSeq.current) return false;
     if (!res.ok) {
       const failure = await res.json().catch(() => null);
       const error = new Error(`Search failed with HTTP ${res.status}`);
-      error.detail = failure?.detail;
+      error.body = failure;
       throw error;
     }
     const data = await res.json();

@@ -25,6 +25,7 @@ import numpy as np
 
 import anime_vit
 import media_video
+import messages
 from media_image import open_image_upright
 from thumbnail_cache import is_thumbnail_cached
 
@@ -185,13 +186,13 @@ def run(service, indexer, task):
     payload = getattr(task, "payload", None)
     retry_failed = bool(isinstance(payload, dict) and payload.get("retry_failed"))
     if not service.enabled:
-        task.update_progress(0, 0, "Anime characters are off")
+        task.update_progress(0, 0, messages.coded_text("characters_off"))
         return
     if not service.ready:
-        task.add_error("The anime character files are missing or cannot be used. Turn the feature on again in Settings.")
+        task.add_error(messages.coded_text("characters_files_missing"))
         return
     if not indexer._ensure_collection():
-        task.add_error("No active collection.")
+        task.add_error(messages.coded_text("no_active_collection"))
         return
     with service.tagging():
         _run(service, indexer, task, indexer.collection, retry_failed)
@@ -200,15 +201,15 @@ def run(service, indexer, task):
 def _run(service, indexer, task, collection, retry_failed):
     features, index = service.features, service.index
     if features is None or index is None:  # turned off or removed just now
-        task.update_progress(0, 0, "Anime characters are off")
+        task.update_progress(0, 0, messages.coded_text("characters_off"))
         return
     records = index.records(collection)
     pictures, videos = _pictures_and_frames(records, features, retry_failed)
     total = len(pictures) + sum(len(frames) for frames in videos.values())
     if total == 0:
-        task.update_progress(0, 0, "Anime characters are up to date")
+        task.update_progress(0, 0, messages.coded_text("characters_up_to_date"))
         return
-    task.update_progress(0, total, f"Finding anime characters (0/{total})")
+    task.update_progress(0, total, messages.coded_text("finding_characters", done=0, total=total))
 
     state = {"runner": None, "done": 0, "failed": 0, "missing": 0, "unreadable": 0, "stop": False}
     batch = []   # (Item, pixels) waiting for the runner
@@ -216,14 +217,15 @@ def _run(service, indexer, task, collection, retry_failed):
 
     def progress():
         here = total - state["missing"]
-        task.update_progress(state["done"], here, f"Finding anime characters ({state['done']}/{here})")
+        task.update_progress(state["done"], here,
+                             messages.coded_text("finding_characters", done=state["done"], total=here))
 
     def start() -> bool:
         """Makes the runner when the first picture that can be embedded is there. False when it cannot start."""
         try:
             state["runner"] = anime_vit.create_runner(service.assets.folder(), service.model_manager)
         except Exception as e:  # noqa: BLE001
-            task.add_error(f"The anime picture reader could not start: {_text(e)}")
+            task.add_error(messages.coded_text("characters_reader_start", error=_text(e)))
             return False
         return True
 
@@ -236,7 +238,7 @@ def _run(service, indexer, task, collection, retry_failed):
 
     def store(new_rows):
         if new_rows and not features.put(new_rows):
-            task.add_error("The descriptions of the pictures could not be saved.")
+            task.add_error(messages.coded_text("characters_save_failed"))
             state["stop"] = True
 
     def flush(last=False) -> bool:
@@ -258,7 +260,7 @@ def _run(service, indexer, task, collection, retry_failed):
         rows.clear()
         progress()
         if state["unreadable"] >= MAX_CONSECUTIVE_FAILURES:
-            task.add_error("The anime picture reader keeps failing. Stopped; try again after restarting VBLIS.")
+            task.add_error(messages.coded_text("characters_reader_failing"))
             return False
         should_yield = getattr(task, "should_yield", None)
         if not last and not state["stop"] and should_yield is not None and should_yield():

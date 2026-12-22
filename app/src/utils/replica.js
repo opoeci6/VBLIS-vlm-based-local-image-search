@@ -18,7 +18,8 @@ export const readOnlyMessage = () => (
   knownHost ? i18n.t('replica:refused', { host: knownHost }) : i18n.t('replica:refusedNoHost')
 );
 
-// The sentence for a refused request's JSON body: the read-only sentence for a read_only refusal, else `fallback`.
+// The sentence for a refused request's JSON body: the read-only sentence for a read_only refusal, else `fallback`
+// (callers make that with errorText of utils/backendText.js, which translates the other codes).
 export const refusalText = (body, fallback) => (isReadOnlyRefusal(body) ? readOnlyMessage() : fallback);
 
 // Task types the backend refuses to queue or retry on a copy.

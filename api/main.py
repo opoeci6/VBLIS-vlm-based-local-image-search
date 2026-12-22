@@ -19,6 +19,7 @@ from fastapi import FastAPI
 
 # Importing app_state runs bootstrap (env, HF_HOME, data migration) before anything loads transformers
 import app_state
+import messages
 import paths
 import replica
 import security
@@ -58,6 +59,7 @@ app = FastAPI(title="Local Image Search API", lifespan=desktop_lifespan)
 # Only clients holding the token (the Electron app passes it via env) may call the API
 security.install(app, API_TOKEN)
 security.install_validation_errors(app)
+messages.install(app)
 # A read-only copy of another machine's index answers writes to it with 409
 replica.install(app)
 

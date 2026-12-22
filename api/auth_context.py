@@ -5,6 +5,8 @@ from typing import NamedTuple, Optional
 
 from fastapi import HTTPException, Request
 
+import messages
+
 SCOPE_KEY = "vblis.auth"
 OWNER = "owner"
 VIEWER = "viewer"
@@ -60,7 +62,7 @@ class NetRequest(NamedTuple):
 def current_auth(request: Request) -> Auth:
     auth = request.scope.get(SCOPE_KEY)
     if not isinstance(auth, Auth):
-        raise HTTPException(status_code=401, detail="Not signed in")
+        raise messages.CodedError(401, "not_signed_in")
     return auth
 
 

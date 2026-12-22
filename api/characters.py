@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Mapping, NamedTuple, Optional
 
+import messages
 from character_assets import CharacterAssets
 from character_features import FeatureStore
 from character_head import OWN_MIN_EXAMPLES
@@ -178,7 +179,7 @@ class CharacterService:
         """Deletes the downloaded files and the descriptions (never what the user made). RuntimeError while a
         tagging task or a download runs: the route cancels them first."""
         if self.is_tagging:
-            raise RuntimeError("VBLIS is looking for anime characters in the pictures right now. Cancel that first.")
+            raise RuntimeError(messages.coded_text("characters_tagging_running"))
         self.assets.remove()
         with self._lock:
             if self._features is not None:
@@ -789,7 +790,7 @@ class CharacterService:
                 raise NotReady("The anime character files are not ready yet.")
             registry_key = MediaRegistry.key_for(path)
             if registry_key not in got[0].files_of.get(character_id, ()):
-                raise ValueError("That picture does not show this character.")
+                raise ValueError(messages.coded_text("picture_lacks_character"))
             records = self.index.records(collection)
             picture = records.pictures.get(registry_key)
             video = records.videos.get(registry_key)
@@ -803,7 +804,7 @@ class CharacterService:
                 self.store.set_cover(character_id, "video:" + registry_key, video.path,
                                      frame.ms if frame is not None else None)
             else:
-                raise ValueError("That picture does not show this character.")
+                raise ValueError(messages.coded_text("picture_lacks_character"))
         got = self._view(collection)
         return {"preview": got[0].previews.get(character_id) if got else None}
 

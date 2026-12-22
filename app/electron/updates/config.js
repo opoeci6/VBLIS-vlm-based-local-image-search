@@ -40,7 +40,7 @@ export function normalizeReleasesUrl(input) {
  *   env            process.env
  *   isPackaged     app.isPackaged
  *   isInstalled    a packaged build installed by the NSIS installer (not the portable one)
- *   dataDir        resolveDataDir() of main.js (null in dev unless VBLIS_DATA_DIR is set)
+ *   dataDir        the data folder (dataDir.js; null in dev unless VBLIS_DATA_DIR is set)
  *   userDataDir    app.getPath('userData')
  * Returns {kind, downloadDir, releasesUrl, publicKeyPem}. `kind` is 'installer', 'portable', 'dev' or
  * 'dry-run' (see updater.js). downloadDir is null for the kinds that never download.

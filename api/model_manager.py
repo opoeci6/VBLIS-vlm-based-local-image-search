@@ -18,6 +18,7 @@ import time
 import threading
 import fixed_prep
 import gpu_support
+import messages
 from index_export import collection_name_for
 from engine_types import PreparedImage, TextQuery, ImageQuery  # noqa: F401 (re-exported)
 from model_downloader import ModelDownloader
@@ -120,17 +121,18 @@ class ModelManager:
             return None
         if _cpu_runtime():
             return {"code": "cpu_runtime",
-                    "detail": "This AI engine runs on the processor. The NVIDIA engine can be chosen in "
-                              "Settings -> AI engine."}
+                    "detail": messages.coded_text("cpu_runtime")}
         if gpu_support.pick_device(True, probe=True) == "cpu":
             cuda_check = gpu_support.check_cuda(probe=True)
             if cuda_check.code:
                 return {"code": cuda_check.code,
-                        "detail": f"The GPU can't be used ({cuda_check.code}): {cuda_check.detail}"}
+                        "detail": messages.coded_text("gpu_unusable", reason=cuda_check.code,
+                                                      detail=cuda_check.detail)}
             mps_check = gpu_support.check_mps(probe=True)
             if mps_check.code:
                 return {"code": mps_check.code,
-                        "detail": f"The GPU can't be used ({mps_check.code}): {mps_check.detail}"}
+                        "detail": messages.coded_text("gpu_unusable", reason=mps_check.code,
+                                                      detail=mps_check.detail)}
         return None
 
     @property
@@ -378,7 +380,8 @@ class ModelManager:
             self.load_model(active_model, local_files_only=True)
         except Exception as e:
             print(f"Failed to reload model for the new precision: {e}")
-            return {"status": "error", "message": f"Failed to reload model for precision {mode}: {str(e)}"}
+            return {"status": "error",
+                    "message": messages.coded_text("gpu_precision_failed", mode=mode, error=str(e))}
         return {"status": "success", "message": f"Precision set to {mode}"}
 
     def set_device(self, use_gpu: bool):
@@ -416,7 +419,9 @@ class ModelManager:
                 self.load_model(active_model, local_files_only=True)
             except Exception as e:
                 print(f"Failed to reload model on new device: {e}")
-                return {"status": "error", "message": f"Failed to reload model on {self.device}: {str(e)}", "device": self.device}
+                return {"status": "error",
+                        "message": messages.coded_text("gpu_reload_failed", device=self.device, error=str(e)),
+                        "device": self.device}
 
         return {"status": "success", "message": f"Switched to {self.device}", "device": self.device}
 
@@ -459,7 +464,7 @@ class ModelManager:
             processor = self.processor
 
         if not model_loaded or processor is None:
-            raise RuntimeError("Model not loaded. Please select and download a model first.")
+            raise RuntimeError(messages.coded_text("model_not_loaded"))
 
         rgb = image.convert("RGB") if image.mode != "RGB" else image
         resized = None
@@ -555,10 +560,10 @@ class ModelManager:
             model_id = self.current_model_id
 
         if model is None:
-            raise RuntimeError("Model not loaded. Please select and download a model first.")
+            raise RuntimeError(messages.coded_text("model_not_loaded"))
 
         if any(item.model_id != model_id for item in items):
-            raise RuntimeError("The active model changed while images were being prepared. Please retry.")
+            raise RuntimeError(messages.coded_text("model_changed_preparing"))
 
         # VRAM Guard: Prevent Windows WDDM from spilling dedicated VRAM allocations into System Shared Memory
         run_singly = False
@@ -697,7 +702,7 @@ class ModelManager:
             model_id = self.current_model_id
             
         if model is None or processor is None:
-            raise RuntimeError("Model not loaded. Please select and download a model first.")
+            raise RuntimeError(messages.coded_text("model_not_loaded"))
 
         # SigLIP was trained on lowercase text and its tokenizer does not lowercase (CLIP's does)
         # Long queries are cut at the text tower's limit: without an explicit length only the naflex processors

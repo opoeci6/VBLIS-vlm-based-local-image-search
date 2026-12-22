@@ -2,6 +2,7 @@ import { Play, Pause, Square, Layers, AlertCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getTaskTypeIcon } from './taskIcon';
 import { formatDuration } from '../../utils/formatters';
+import { progressText } from '../../utils/backendText';
 import { taskTitle, taskTypeLabel } from '../../utils/taskTitle';
 
 export const ActiveTaskCard = ({ task, onPause, onResume, onCancel, uiTheme = 'modern' }) => {
@@ -24,6 +25,7 @@ export const ActiveTaskCard = ({ task, onPause, onResume, onCancel, uiTheme = 'm
 
   const isModern = uiTheme === 'modern';
   const isPaused = task.status === 'paused' || task.is_paused;
+  const current = progressText(task);
 
   return (
     <div
@@ -74,8 +76,8 @@ export const ActiveTaskCard = ({ task, onPause, onResume, onCancel, uiTheme = 'm
       {/* Progress Track */}
       <div className="space-y-1.5 mb-3">
         <div className="flex justify-between items-center text-xs font-mono">
-          <span className="text-[11px] text-neutral-600 dark:text-neutral-400 font-medium truncate max-w-[200px] max-sm:max-w-[60%]" title={task.current_item}>
-            {task.current_item ? t('activeTask.current', { item: task.current_item }) : t('activeTask.processing')}
+          <span className="text-[11px] text-neutral-600 dark:text-neutral-400 font-medium truncate max-w-[200px] max-sm:max-w-[60%]" title={current}>
+            {current ? t('activeTask.current', { item: current }) : t('activeTask.processing')}
           </span>
           <span className="font-bold text-neutral-900 dark:text-white ml-2">
             {task.progress}%

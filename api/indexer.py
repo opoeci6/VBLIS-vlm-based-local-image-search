@@ -16,6 +16,7 @@ import pathlib
 import paths
 import path_keys
 import media_sync
+import messages
 import replica
 import security
 from media_image import (
@@ -67,6 +68,11 @@ SEARCH_CANDIDATES = 2000
 # 7 missed 1-2 items at 2000 candidates (against the Unlimited ranking); at 8000, 6 of them were exact, for
 # about 30 ms more. Candidates the filter rejects cost no metadata read (see _walk_ranking).
 FILTERED_SEARCH_CANDIDATES = 8000
+
+# When those candidates hold too few files that pass the filter, and no more records than this belong to files that do,
+# they are scored exactly instead of ranking the whole library (see Indexer._filtered_candidates). Measured on 27k
+# records: finding them takes about 50 ms and reading their embeddings 0.1 ms each, the wider ranking about 250 ms.
+FILTERED_EXACT_LIMIT = 1000
 
 # One video fills one result slot of the top_k; this many of its best frames come with it
 VIDEO_FRAMES_PER_RESULT = 50
@@ -707,10 +713,10 @@ class Indexer:
         must never fail the run."""
         try:
             with self._status_lock:
-                self.current_file = "Reading media details..."
+                self.current_file = messages.coded_text("reading_media")
             if task_context:
                 task_context.update_progress(
-                    task_context.processed_count, task_context.total_count, "Reading media details..."
+                    task_context.processed_count, task_context.total_count, messages.coded_text("reading_media")
                 )
             # A file the OS refused to open before is read again (its permissions may have been fixed, or it
             # was only locked), unless this run just failed to read it too
@@ -747,26 +753,24 @@ class Indexer:
         or the AI model, so it runs without a model loaded."""
         if not self.media_registry.available:
             if task_context:
-                task_context.add_error(
-                    "Media details are unavailable: the media registry file could not be opened (see the log)"
-                )
+                task_context.add_error(messages.coded_text("media_registry_unavailable"))
             return
         roots = self._media_scan_roots()
         if task_context:
-            task_context.update_progress(0, 0, "Finding media files...")
+            task_context.update_progress(0, 0, messages.coded_text("finding_media"))
         images, videos, file_stats = self.discover_media_files(roots)
         if self.cancel_requested:
             return
 
         def on_progress(done, total):
             if task_context:
-                task_context.update_progress(done, total, f"Reading media details ({done}/{total})")
+                task_context.update_progress(done, total, messages.coded_text("reading_media_count", done=done, total=total))
 
         # The manual read also tries again the files the OS refused to open (access denied, held by another program)
         result = self._run_media_sync(roots, images, videos, file_stats, task_context, on_progress,
                                       retry_access_errors=True)
         if task_context and not result.stopped and result.probed == 0:
-            task_context.update_progress(0, 0, "Media details are up to date")
+            task_context.update_progress(0, 0, messages.coded_text("media_up_to_date"))
 
     def get_folder_contents(self, folder_path: str, limit: int = 50000, skip_links: bool = False):
         """List supported media in a folder with indexing status and ghost record detection."""
@@ -1014,7 +1018,7 @@ class Indexer:
                 )
 
             if stored_count == 0:
-                raise ValueError("No decodable frames were found in the video.")
+                raise ValueError(messages.coded_text("no_video_frames"))
             return stored_count
         except Exception:
             if attempted_ids:
@@ -1111,7 +1115,7 @@ class Indexer:
                     self.error_count += 1
                     self.failed_files.append(normalized_path)
                 if task_context:
-                    task_context.add_error(f"{os.path.basename(normalized_path)}: {e}")
+                    task_context.add_error(messages.file_error(os.path.basename(normalized_path), e))
             finally:
                 self._advance_progress(normalized_path, task_context)
 
@@ -1168,6 +1172,7 @@ class Indexer:
             "total_files": total_files,
             "indexed_files": indexed_files,
             "current_file": current_file,
+            **messages.code_fields(current_file, "current_file"),
             "errors": error_count,
             "failed_files": failed_files,
             "last_task_id": last_task_id,
@@ -1177,6 +1182,7 @@ class Indexer:
             "download_speed": self.model_manager.download_speed,
             "download_eta": self.model_manager.download_eta,
             "download_error": self.model_manager.download_error,
+            **messages.code_fields(self.model_manager.download_error, "download_error"),
             "cancel_download": self.model_manager.cancel_download,
             "is_loading_model": self.model_manager.is_loading_model,
             "oom_triggered": getattr(self.model_manager, "oom_triggered", False),
@@ -1195,7 +1201,7 @@ class Indexer:
 
         if not self._ensure_collection():
             if task_context:
-                task_context.add_error("No active collection.")
+                task_context.add_error(messages.coded_text("no_active_collection"))
             return {"status": "error", "message": "No active collection."}
 
         with self._status_lock:
@@ -1207,7 +1213,7 @@ class Indexer:
             entries_by_path = self._get_existing_video_entries()
             if not entries_by_path:
                 if task_context:
-                    task_context.update_progress(0, 0, "No indexed video records found.")
+                    task_context.update_progress(0, 0, messages.coded_text("no_video_records"))
                 return {"status": "success", "message": "No indexed video records found.", "rebuilt": 0}
 
             total_frames = 0
@@ -1217,7 +1223,7 @@ class Indexer:
             with self._status_lock:
                 self.total_video_frames_to_rebuild = total_frames
             if task_context:
-                task_context.update_progress(0, total_frames, "Starting video thumbnail rebuild...")
+                task_context.update_progress(0, total_frames, messages.coded_text("rebuilding_thumbnails"))
 
             for filepath, entries in entries_by_path.items():
                 if self.cancel_requested or (task_context and not task_context.check_paused_or_cancelled()):
@@ -1251,7 +1257,7 @@ class Indexer:
         except Exception as e:
             print(f"Error rebuilding video thumbnails: {e}")
             if task_context:
-                task_context.add_error(str(e))
+                task_context.add_error(messages.text_of(e))
             return {"status": "error", "message": str(e)}
         finally:
             with self._status_lock:
@@ -1281,7 +1287,7 @@ class Indexer:
             self.error_count += 1
             self.failed_files.append(filepath)
         if task_context:
-            task_context.add_error(f"{os.path.basename(filepath)}: {err}")
+            task_context.add_error(messages.file_error(os.path.basename(filepath), err))
         self._advance_progress(filepath, task_context)
 
     @staticmethod
@@ -1372,7 +1378,7 @@ class Indexer:
         except Exception as e:
             print(f"Error upgrading index records during {label.lower()}: {e}")
             if task_context:
-                task_context.add_error(f"Index record upgrade failed: {e}")
+                task_context.add_error(messages.coded_text("index_upgrade_failed", error=str(e)))
             return 0
 
     def _delete_records(self, record_ids):
@@ -1423,7 +1429,7 @@ class Indexer:
                 except Exception as ex:
                     print(f"Error adding reused embedding for {filepath}: {ex}")
                     if task_context:
-                        task_context.add_error(f"{os.path.basename(filepath)}: {ex}")
+                        task_context.add_error(messages.file_error(os.path.basename(filepath), ex))
         self._advance_progress(ids[-1], task_context, count=len(ids))
 
     def _store_embedded(self, pairs, embed_queue, stats, task_context):
@@ -1635,14 +1641,14 @@ class Indexer:
 
         try:
             if task_context:
-                task_context.update_progress(0, 0, "Discovering media files...")
+                task_context.update_progress(0, 0, messages.coded_text("discovering_media"))
             files_to_index, discovered_videos, file_stats = self.discover_media_files(folder_paths)
             total_files = len(files_to_index) + len(discovered_videos)
             with self._status_lock:
                 self.discovered_video_count = len(discovered_videos)
                 self.total_files = total_files
             if task_context:
-                task_context.update_progress(0, total_files, "Comparing index cache...")
+                task_context.update_progress(0, total_files, messages.coded_text("comparing_index"))
 
             # Get existing IDs (paths) to avoid redundant work
             existing_results = self.collection.get(include=["metadatas"])
@@ -1660,7 +1666,7 @@ class Indexer:
             with self._status_lock:
                 self.indexed_files = len(files_to_index) - len(pending_files)
             if task_context:
-                task_context.update_progress(*self._progress_counts(), "Indexing items...")
+                task_context.update_progress(*self._progress_counts(), messages.coded_text("indexing_items"))
 
             self._index_image_files(pending_files, task_context=task_context, label="Indexing", stats=file_stats)
 
@@ -1683,7 +1689,7 @@ class Indexer:
         if not os.path.isdir(directory):
             print(f"[Error] Cannot reindex: Directory '{directory}' not found.")
             if task_context:
-                task_context.add_error(f"Directory '{directory}' not found.")
+                task_context.add_error(messages.coded_text("directory_not_found", directory=directory))
             return
 
         self.cancel_requested = False
@@ -1699,7 +1705,7 @@ class Indexer:
         try:
             norm_target = os.path.normpath(directory)
             if task_context:
-                task_context.update_progress(0, 0, f"Scanning {os.path.basename(norm_target)}...")
+                task_context.update_progress(0, 0, messages.coded_text("scanning_folder", folder=os.path.basename(norm_target)))
 
             # 1. Get current files on disk
             discovered_images, discovered_videos, file_stats = self.discover_media_files([directory])
@@ -1741,7 +1747,7 @@ class Indexer:
             with self._status_lock:
                 self.total_files = total_files
             if task_context:
-                task_context.update_progress(0, total_files, "Cleaning stale entries...")
+                task_context.update_progress(0, total_files, messages.coded_text("cleaning_stale"))
 
             # 3. Remove entries from DB that are no longer on disk
             ids_to_remove = [entry["id"] for entry in stale_entries]
@@ -1756,7 +1762,7 @@ class Indexer:
             with self._status_lock:
                 self.indexed_files = len(stale_source_paths)
             if task_context:
-                task_context.update_progress(*self._progress_counts(), "Processing updated files...")
+                task_context.update_progress(*self._progress_counts(), messages.coded_text("processing_updates"))
 
             # 4. Add or update files from disk in batched chunks
             upgraded_count, reembedded_count = self._index_image_files(
@@ -2118,7 +2124,7 @@ class Indexer:
         if query_model_id is not None:
             expected = query_model_id.replace("/", "_").replace("-", "_")
             if collection.name != expected:
-                raise RuntimeError("The active model changed during the search. Please search again.")
+                raise RuntimeError(messages.coded_text("model_changed_during_search"))
 
     def _do_search(self, collection, query_embedding, top_k, scorer, record_filter=None, file_exists=None):
         if top_k < 1:
@@ -2137,6 +2143,7 @@ class Indexer:
         if file_exists is None:
             file_exists = _FileExistenceCache()  # shared by the re-query passes
         metas_by_id = {}
+        tried_exact = False
         while True:
             results = collection.query(
                 query_embeddings=[query_embedding],
@@ -2154,6 +2161,14 @@ class Indexer:
 
             if items >= top_k or cut < len(ids) or len(ids) < n or n >= total:
                 break
+            if record_filter is not None and not tried_exact:
+                # Few files pass the filter: scoring their records one by one is much cheaper than ranking the whole
+                # library, and finds the same
+                tried_exact = True
+                candidates = self._filtered_candidates(collection, record_filter)
+                if candidates is not None:
+                    return self._search_exactly(collection, query_embedding, top_k, scorer, candidates, record_filter,
+                                                file_exists, scorer.min_score)
             n = min(total, max(2 * n, math.ceil(1.25 * n * top_k / max(items, 1))), 8 * n)
 
         return self._finish_results(collection, found, scorer.kind, file_exists)
@@ -2218,6 +2233,26 @@ class Indexer:
         candidates = self._tagged_candidates(collection, record_filter)
         if candidates is None:
             return None
+        return self._search_exactly(collection, query_embedding, top_k, scorer, candidates, record_filter, file_exists)
+
+    def _filtered_candidates(self, collection, record_filter):
+        """[(record id, metadata)] of the records whose file passes the filter; None when there are more than
+        FILTERED_EXACT_LIMIT. The metadata dicts are the cached scan's, shared: never changed."""
+        scan = collection.get(include=["metadatas"])
+        candidates = []
+        for record_id, meta in zip(scan.get("ids") or [], scan.get("metadatas") or []):
+            path = meta.get("path") if meta else None
+            if not path or not record_filter.allows_path(path, _is_video(meta)):
+                continue
+            candidates.append((record_id, meta))
+            if len(candidates) > FILTERED_EXACT_LIMIT:
+                return None
+        return candidates
+
+    def _search_exactly(self, collection, query_embedding, top_k, scorer, candidates, record_filter, file_exists,
+                        min_score=None):
+        """The results among `candidates` ([(record id, metadata)]), each scored with its stored embedding and ranked by
+        score, then record id. Without `min_score` they are listed however weak."""
         query = np.asarray(query_embedding, dtype=np.float64)
         query_norm = np.linalg.norm(query)
         ranked = []  # (score, record id)
@@ -2237,8 +2272,9 @@ class Indexer:
         ranked.sort(key=lambda item: (-item[0], item[1]))
         ids = [record_id for _, record_id in ranked]
         scores = [score for score, _ in ranked]
+        cut = len(ids) if min_score is None else next((i for i, s in enumerate(scores) if s < min_score), len(ids))
         metas_by_id = dict(candidates)  # every id is known: the walk reads no metadata
-        found, _ = _walk_ranking(collection, ids, scores, len(ids), top_k, metas_by_id, file_exists,
+        found, _ = _walk_ranking(collection, ids, scores, cut, top_k, metas_by_id, file_exists,
                                  self._video_paths_by_sha, record_filter)
         return self._finish_results(collection, found, scorer.kind, file_exists)
 
