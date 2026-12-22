@@ -31,6 +31,7 @@ from folder_registry import FolderRegistry
 from media_registry import MediaRegistry
 from collection_cache import CachedCollection
 from characters import CharacterService
+from people import PeopleService
 from duplicate_index import DuplicateIndex
 from search_scoring import DEFAULT_TEXT_MIN_SCORE, DEFAULT_IMAGE_MIN_SIMILARITY, make_scorer
 from place_map import PlaceResolver
@@ -430,6 +431,11 @@ class Indexer:
         self.characters = CharacterService(self.data_dir, self.cache_dir, model_manager)
         self.is_tagging_characters = False
         self._character_problems = set()
+        # People in photos (faces, the FIND_FACES task). Off means off, as above; made before the first
+        # switch_collection too
+        self.people = PeopleService(self.data_dir)
+        self.is_finding_faces = False
+        self._people_problems = set()
         self.video_cache_dir = self.cache_dir / "videos"
         self.folders = FolderRegistry(self.data_dir, self.cache_dir)
         self.media_registry = MediaRegistry(self.data_dir / "media_registry.sqlite3")
@@ -496,6 +502,7 @@ class Indexer:
         print(f"Switching to Chroma collection: {collection_name}")
         self.duplicate_index.reset()
         self._reset_characters()
+        self._reset_people()
         self.collection = CachedCollection(self.client.get_or_create_collection(
             name=collection_name,
             metadata={"hnsw:space": "cosine"}
@@ -534,6 +541,66 @@ class Indexer:
             self._character_problem("status", e)
             return False
 
+    def _people_problem(self, what, error):
+        """Says once per kind of problem that the people service failed; only the kind of the error, its text may
+        hold a path. A failure there never fails anything else."""
+        if what not in self._people_problems:
+            self._people_problems.add(what)
+            print(f"[Faces] {what}: {type(error).__name__}")
+
+    def _people_stale(self):
+        """While the library is being indexed or looked through for faces, a view a few seconds old will do."""
+        return self.is_indexing or self.is_finding_faces
+
+    def _forget_people_files(self, all_gone=False):
+        """Deletes the found faces and face pictures of photos that are not in the active collection any more (what
+        the user decided stays), also while People in photos is off. Never fails what removed the photos. Without an
+        active collection nothing goes, as what is indexed is not known, unless `all_gone` says it was deleted."""
+        if self.collection is None and not all_gone:
+            return
+        try:
+            self.people.forget_files(self.collection)
+        except Exception as e:
+            self._people_problem("The face data of removed photos could not be deleted", e)
+
+    def person_face_page(self, person_id, state, offset=0, limit=60, viewer=False):
+        """One page of a person's faces (PeopleService.person_faces), each with its photo as a search result
+        (`picture`). people.NotReady while the feature is not ready, people.NotFound for an unknown person."""
+        collection = self._search_collection() if self.people.ready else None   # none made while it is off
+        facts = {}
+
+        def date_of(registry_key):
+            if not facts:
+                facts.update(self.media_registry.snapshot().facts)
+            fact = facts.get(registry_key)
+            return fact.taken_at if fact is not None else None
+
+        page = self.people.person_faces(collection, person_id, state, offset, limit, viewer=viewer, date_of=date_of,
+                                        reuse_stale=self._people_stale())
+        entries = page.pop("entries")  # (face id, source, record id, path)
+        unique = list(dict.fromkeys((record_id, path) for _, _, record_id, path in entries))
+        pictures = {result["id"]: result for result in self._results_of_entries(collection, unique)}
+        page["faces"] = [{"id": face_id, "source": source, "picture": pictures[record_id]}
+                         for face_id, source, record_id, _ in entries if record_id in pictures]
+        return page
+
+    def _reset_people(self):
+        """The collection was switched, cleared or deleted: the people view is made again on the next use (the faces
+        and what the user made stay)."""
+        try:
+            self.people.reset()
+        except Exception as e:
+            self._people_problem("reset", e)
+
+    @property
+    def people_ready(self) -> bool:
+        """True when People in photos is on and its files are there (`people_ready` of /status)."""
+        try:
+            return bool(self.people.ready)
+        except Exception as e:
+            self._people_problem("status", e)
+            return False
+
     def _ensure_collection(self):
         """Ensure the collection is initialized before use."""
         if not self.collection and self.model_manager.current_model_id:
@@ -551,7 +618,9 @@ class Indexer:
             self.duplicate_index.reset()
             self.duplicate_index.forget(collection_name)
             self._reset_characters()
+            self._reset_people()
             self.switch_collection(collection_name)
+            self._forget_people_files()
             self.run_maintenance()
 
     def delete_collection(self, collection_name: str):
@@ -559,12 +628,15 @@ class Indexer:
         print(f"Deleting Chroma collection: {collection_name}")
         try:
             self.client.delete_collection(name=collection_name)
-            if self.collection and self.collection.name == collection_name:
+            active = bool(self.collection and self.collection.name == collection_name)
+            if active:
                 self.collection = None
                 self.duplicate_index.reset()
                 self._reset_characters()
+                self._reset_people()
             self.folders.forget(collection_name)
             self.duplicate_index.forget(collection_name)
+            self._forget_people_files(all_gone=active)
             self.run_maintenance()
         except Exception as e:
             print(f"Error deleting collection {collection_name}: {e}")
@@ -1066,6 +1138,7 @@ class Indexer:
             if ids_to_delete:
                 print(f"Deleting {len(ids_to_delete)} entries for folder: {folder_path}")
                 self.collection.delete(ids=ids_to_delete)
+                self._forget_people_files()
                 self.run_maintenance()
                 return len(ids_to_delete)
             return 0
@@ -1540,6 +1613,8 @@ class Indexer:
             self.is_indexing = False
             self.current_file = ""
             self.last_task_id += 1
+        # A run can also replace the records of changed files: what was found in the old content goes
+        self._forget_people_files()
 
     def batch_index_folders(self, folder_paths: list[str], task_context=None):
         if self.is_indexing and task_context is None:
@@ -1674,8 +1749,9 @@ class Indexer:
             if ids_to_remove:
                 print(f"Removing {len(ids_to_remove)} dead entries from index for {directory}")
                 self.collection.delete(ids=ids_to_remove)
+                self._forget_people_files()
                 self.run_maintenance()
-            
+
             # Update progress
             with self._status_lock:
                 self.indexed_files = len(stale_source_paths)
@@ -1717,6 +1793,21 @@ class Indexer:
             character_tagger.run(self.characters, self, task_context)
         finally:
             self.is_tagging_characters = False
+
+    def find_faces(self, task_context=None):
+        """The body of the FIND_FACES task: finds the faces in every photo of the active collection that was not
+        scanned yet (face_scan). Not indexing: `is_indexing` stays as it is, `is_finding_faces` says it."""
+        import face_scan
+        self.is_finding_faces = True
+        collection = self.collection
+        try:
+            face_scan.run(self.people, self, task_context)
+        finally:
+            self.is_finding_faces = False
+            # A scan that was stopped can have stored photos that were removed while it ran. Not after a switch to
+            # another collection: that would drop what was found for this one
+            if collection is None or collection is self.collection:
+                self._forget_people_files()
 
     def run_maintenance(self):
         """Perform database maintenance: VACUUM the SQLite database and return space saved."""
@@ -1847,7 +1938,17 @@ class Indexer:
         return compile_filters(filters, self.media_registry.snapshot,
                                lambda: self._duplicates_predicate(collection, filters.duplicates, file_exists),
                                lambda: self.places.ids(self.media_registry.snapshot()),
-                               lambda: self._character_sets(collection, filters.characters))
+                               lambda: self._character_sets(collection, filters.characters),
+                               lambda: self._people_sets(collection, filters.people))
+
+    def _people_sets(self, collection, ids):
+        """{person id: frozenset of registry keys} for a people filter; like _character_sets, a filter that cannot
+        be answered matches nothing."""
+        try:
+            return self.people.filter_sets(collection, ids, reuse_stale=self._people_stale())
+        except Exception as e:
+            self._people_problem("The people filter could not be answered, so it matches nothing", e)
+            return {}
 
     def _character_sets(self, collection, ids):
         """{character id: frozenset of registry keys} for a character filter. A character that is not known, a
@@ -1970,7 +2071,17 @@ class Indexer:
             print(f"[Places] Could not list the places of the library: {e}")
             options = filter_options(scan, snapshot, roots, registry_available, duplicates)
         options.update(self._character_options(collection))
+        options.update(self._people_options(collection))
         return options
+
+    def _people_options(self, collection):
+        """The two keys of the People filter: {"people_available", "people_count"} (False and 0 while the feature
+        is off or not ready, and when the service fails)."""
+        try:
+            return self.people.options(collection, reuse_stale=self._people_stale())
+        except Exception as e:
+            self._people_problem("The people filter options could not be listed", e)
+            return {"people_available": False, "people_count": 0}
 
     def _character_options(self, collection):
         """The two keys of the Character filter: {"characters_available", "character_count"} (False and 0 while the
@@ -2048,9 +2159,9 @@ class Indexer:
         return self._finish_results(collection, found, scorer.kind, file_exists)
 
     def _ranked_search(self, collection, query_embedding, top_k, scorer, filters, record_filter, file_exists):
-        """The results of one search: the exact scoring of the files that show the chosen characters when the
-        filters name characters (and there are not too many), else the ordinary search."""
-        if filters is not None and filters.characters and record_filter is not None:
+        """The results of one search: the exact scoring of the files that show the chosen characters and people when
+        the filters name any (and there are not too many such files), else the ordinary search."""
+        if filters is not None and (filters.characters or filters.people) and record_filter is not None:
             results = self._search_tagged(collection, query_embedding, top_k, scorer, record_filter, file_exists)
             if results is not None:
                 return results
@@ -2058,18 +2169,18 @@ class Indexer:
                                file_exists=file_exists)
 
     def _tagged_candidates(self, collection, record_filter):
-        """[(record id, metadata)] of the records a search with character chips ranks: those of the files that are in
-        every chosen character's set (a video: its frames that show them, or all of them when it has none). None
-        when there are more than TAGGED_SEARCH_LIMIT. The metadata dicts are the cached scan's, shared: never
-        changed."""
-        files = record_filter.character_files()
+        """[(record id, metadata)] of the records a search with character or people chips ranks: those of the files
+        that are in every chosen character's and person's set (a video, which never shows a chosen person: its
+        frames that show the characters, or all of them when it has none). None when there are more than
+        TAGGED_SEARCH_LIMIT. The metadata dicts are the cached scan's, shared: never changed."""
+        files = record_filter.named_files()
         if not files:
             return []
         ordered = sorted(files, key=len)
         wanted = ordered[0].intersection(*ordered[1:])
         if not wanted:
             return []
-        frames = self._tagged_frames(collection, record_filter.characters)
+        frames = self._tagged_frames(collection, record_filter.characters) if record_filter.characters else {}
         if frames is None:
             return []
         scan = collection.get(include=["metadatas"])
@@ -2085,6 +2196,8 @@ class Indexer:
             if key not in wanted:
                 continue
             if _is_video(meta):
+                if record_filter.people:
+                    continue
                 shown = frames.get(key)
                 if shown and record_id not in shown:
                     continue
@@ -2094,12 +2207,12 @@ class Indexer:
         return candidates
 
     def _search_tagged(self, collection, query_embedding, top_k, scorer, record_filter, file_exists):
-        """A search whose candidates are the records of the files that show every chosen character, each scored
-        exactly (cosine with the stored embeddings, `scorer.score`) and ranked by score, then record id. The
+        """A search whose candidates are the records of the files that show every chosen character and person, each
+        scored exactly (cosine with the stored embeddings, `scorer.score`) and ranked by score, then record id. The
         approximate nearest-neighbour query is skipped: its candidate list holds the best matches of the whole
-        library, mostly files without the character. There is no min_score cut: the user chose the characters, so
-        their pictures are listed in order of fit, however weak. The other filters apply in the walk as always.
-        None (use the ordinary search) when there are more than TAGGED_SEARCH_LIMIT candidates."""
+        library, mostly files without them, so somebody in few photos would be lost. There is no min_score cut: the
+        user chose who, so their pictures are listed in order of fit, however weak. The other filters apply in the walk
+        as always. None (use the ordinary search) when there are more than TAGGED_SEARCH_LIMIT candidates."""
         if top_k < 1:
             return []
         candidates = self._tagged_candidates(collection, record_filter)
@@ -2177,7 +2290,17 @@ class Indexer:
             Indexer._attach_exact_copies(collection, formatted, head_id_set, file_exists)
         self._attach_places(formatted)
         self._attach_characters(formatted, collection)
+        self._attach_people(formatted, collection)
         return formatted
+
+    def _attach_people(self, formatted, collection):
+        """Adds `people` (PeopleService.attach) to every image result that shows somebody who is named. Like the
+        characters, they never fail a search. The routes take them out again for a viewer without the permission."""
+        try:
+            if formatted:
+                self.people.attach(formatted, collection, reuse_stale=self._people_stale())
+        except Exception as e:
+            self._people_problem("The people could not be added to the search results", e)
 
     def _attach_characters(self, formatted, collection):
         """Adds `characters` (CharacterService.attach) to every result whose file shows any. Nothing is added while

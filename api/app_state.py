@@ -23,8 +23,14 @@ indexer.warmer = CacheWarmer(indexer)
 task_queue = TaskQueueManager(indexer, persistence_path=str(paths.DATA_DIR / "task_queue.json"))
 
 def queue_character_tagging_soon():
-    """Queues the search for anime characters when pictures need it, without making the caller wait."""
-    threading.Thread(target=task_queue.queue_character_tagging, name="characters-start", daemon=True).start()
+    """Queues the searches for anime characters and for faces when pictures need them, without making the caller
+    wait."""
+    threading.Thread(target=_queue_background_tasks, name="characters-start", daemon=True).start()
+
+
+def _queue_background_tasks():
+    task_queue.queue_character_tagging()  # first: it goes first when both have work
+    task_queue.queue_face_finding()
 
 
 @asynccontextmanager
@@ -48,12 +54,14 @@ async def lifespan(app: FastAPI):
     task_queue.start()
     # Load the library caches in the background so the first library view and Filters panel don't wait
     indexer.request_warmup()
-    # Pictures that have no anime-character description yet (indexed before the feature was on, or while the app was
-    # closed) get a TAG_CHARACTERS task. In the background: counting them reads the index, and the start never waits
+    # Pictures that have no anime-character description yet or were not looked through for faces (indexed before the
+    # feature was on, or while the app was closed) get a task. In the background: counting them reads the index, and the
+    # start never waits
     queue_character_tagging_soon()
     yield
     print("Shutting down API backend...")
     task_queue.stop()
     indexer.warmer.stop()
     indexer.media_registry.close()
+    indexer.people.close()
     indexer.characters.close()
