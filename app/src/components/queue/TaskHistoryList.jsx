@@ -3,6 +3,7 @@ import { CheckCircle2, AlertCircle, XCircle, RotateCcw, Trash2, ChevronDown, Che
 import { useTranslation } from 'react-i18next';
 import { formatDuration, formatTimeAgo } from '../../utils/formatters';
 import { taskTitle } from '../../utils/taskTitle';
+import { taskErrorTexts } from '../../utils/backendText';
 import { INDEXING_TASK_TYPES } from '../../utils/replica';
 import { useReplica } from '../../session/replicaContext';
 
@@ -129,7 +130,7 @@ export const TaskHistoryList = ({ history, onRetry, onClearHistory, uiTheme = 'm
 
                   {isErrorExpanded && (
                     <div className="mt-2 p-2.5 bg-rose-50/60 dark:bg-rose-950/30 border border-rose-200/60 dark:border-rose-500/20 rounded-xl text-[10px] font-mono text-rose-700 dark:text-rose-300 max-h-28 overflow-y-auto space-y-1 custom-scrollbar">
-                      {task.errors.map((err, i) => (
+                      {taskErrorTexts(task).map((err, i) => (
                         <div key={i} className="truncate" title={err}>
                           • {err}
                         </div>

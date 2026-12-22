@@ -1,6 +1,7 @@
 import os
 import time
 import json
+import itertools
 import uuid
 import threading
 from enum import Enum
@@ -10,7 +11,10 @@ import paths
 import path_keys
 import cache_store
 import index_export
+import messages
 import replica
+
+_order = itertools.count(1)  # see Task.created_no
 
 
 class TaskType(str, Enum):
@@ -94,11 +98,18 @@ class Task:
         self.status: TaskStatus = TaskStatus.QUEUED
         self.progress: float = 0.0
         self.current_item: str = ""
+        self.current_code: Optional[str] = None  # what current_item says, for the window to translate (messages.py)
+        self.current_params: Optional[Dict[str, Any]] = None
         self.processed_count: int = 0
         self.total_count: int = 0
         self.error_count: int = 0
         self.errors: List[str] = []
+        self.error_codes: List[Optional[Dict[str, Any]]] = []  # one per entry of errors: {"code", "params"} or None
         self.created_at: float = time.time()
+        # The order in which tasks were made and started in this process. The clock can't tell it: on Windows it can
+        # stand still for 16 ms, so a task queued right after another one started has the same time.
+        self.created_no: int = next(_order)
+        self.started_no: Optional[int] = None
         self.started_at: Optional[float] = None
         self.completed_at: Optional[float] = None
         self.cancel_requested: bool = False
@@ -170,7 +181,14 @@ class Task:
             time.sleep(0.2)
         return not self.cancel_requested
 
-    def update_progress(self, processed: int, total: int, current_item: str = ""):
+    def update_progress(self, processed: int, total: int, current_item: str = "", code: Optional[str] = None, **params):
+        """`code` and its params name the text of current_item; a CodedText as current_item brings its own.
+        Without current_item the code's English text is used."""
+        if code and not current_item:
+            current_item = messages.coded_text(code, **params)
+        found = messages.coded(current_item)
+        if found is not None and not code:
+            code, params = found.code, found.params
         with self._progress_lock:
             self.processed_count = processed
             self.total_count = total
@@ -179,13 +197,21 @@ class Task:
             else:
                 self.progress = 0.0
             if current_item:
-                self.current_item = current_item
+                self.current_item = str(current_item)
+                self.current_code = code
+                self.current_params = dict(params) if code and params else None
 
-    def add_error(self, error_msg: str):
+    def add_error(self, error_msg: str = "", code: Optional[str] = None, **params):
+        if code and not error_msg:
+            error_msg = messages.coded_text(code, **params)
+        found = messages.coded(error_msg)
+        if found is not None and not code:
+            code, params = found.code, found.params
         with self._progress_lock:
             self.error_count += 1
             if len(self.errors) < 50:
-                self.errors.append(error_msg)
+                self.errors.append(str(error_msg))
+                self.error_codes.append({"code": code, "params": dict(params)} if code else None)
 
     def to_dict(self) -> Dict[str, Any]:
         with self._progress_lock:
@@ -201,10 +227,13 @@ class Task:
             "status": self.status.value if hasattr(self.status, "value") else str(self.status),
             "progress": self.progress,
             "current_item": self.current_item,
+            "current_code": self.current_code,
+            "current_params": self.current_params,
             "processed_count": self.processed_count,
             "total_count": self.total_count,
             "error_count": self.error_count,
             "errors": list(self.errors),
+            "error_codes": list(self.error_codes),
             "created_at": self.created_at,
             "started_at": self.started_at,
             "completed_at": self.completed_at,
@@ -240,10 +269,14 @@ class Task:
 
         task.progress = float(d.get("progress", 0.0))
         task.current_item = str(d.get("current_item", ""))
+        task.current_code = d.get("current_code")
+        task.current_params = d.get("current_params")
         task.processed_count = int(d.get("processed_count", 0))
         task.total_count = int(d.get("total_count", 0))
         task.error_count = int(d.get("error_count", 0))
         task.errors = list(d.get("errors", []))
+        codes = list(d.get("error_codes") or [])  # a queue saved by an older version has none
+        task.error_codes = (codes + [None] * len(task.errors))[:len(task.errors)]
         task.created_at = float(d.get("created_at", time.time()))
         task.started_at = d.get("started_at")
         task.completed_at = d.get("completed_at")
@@ -624,7 +657,7 @@ class TaskQueueManager:
                         "success": False,
                         "worker_state": self.worker_state.value,
                         "active_task_id": self.active_task.id if self.active_task else None,
-                        "error": "No AI model loaded in memory. Please select and download/activate a model in Settings first.",
+                        "error": messages.coded_text("queue_no_model"),
                         "model_mismatch": self.model_mismatch_warning
                     }
 
@@ -784,6 +817,7 @@ class TaskQueueManager:
                             self.active_task = task_to_run
                             task_to_run.status = TaskStatus.RUNNING
                             task_to_run.started_at = time.time()
+                            task_to_run.started_no = next(_order)
                             task_to_run.resume()
                             self.save_to_disk()
 
@@ -821,7 +855,7 @@ class TaskQueueManager:
     def _newer_other(self, task: Task) -> Optional[Task]:
         """The first waiting task that is not a background one, when it was queued after `task` started."""
         waiting = next((t for t in self.pending_queue if t.type not in BACKGROUND_TASK_TYPES), None)
-        if waiting is None or waiting.created_at <= (task.started_at or 0):
+        if waiting is None or waiting.created_no <= (task.started_no or 0):
             return None
         return waiting
 
@@ -844,6 +878,7 @@ class TaskQueueManager:
             task.yielded = False
             task.status = TaskStatus.QUEUED
             task.started_at = None
+            task.started_no = None
             if not any(t.type == task.type for t in self.pending_queue):
                 self.pending_queue.append(task)
             self._background_last()
@@ -903,7 +938,7 @@ class TaskQueueManager:
 
     def _execute_task(self, task: Task):
         if not self.indexer:
-            task.add_error("Indexer engine is not initialized.")
+            task.add_error(messages.coded_text("engine_not_initialized"))
             return
 
         try:
@@ -934,9 +969,11 @@ class TaskQueueManager:
             elif task.type == TaskType.CLEAR_CACHE:
                 target = task.payload.get("target", "all")
                 cache_store.safe_clear_cache(target=target)
-                task.update_progress(1, 1, f"Cleared {target} cache")
+                code = f"cache_cleared_{target}"
+                task.update_progress(1, 1, messages.coded_text(code) if code in messages.PROGRESS
+                                     else f"Cleared {target} cache")
             else:
-                task.add_error(f"Unsupported task type: {task.type.value}")
+                task.add_error(messages.coded_text("unsupported_task", type=task.type.value))
         except Exception as e:
             print(f"[TaskQueue] Task {task.id} execution error: {e}")
-            task.add_error(str(e))
+            task.add_error(messages.text_of(e))

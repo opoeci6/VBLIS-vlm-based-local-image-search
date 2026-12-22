@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { API_BASE } from '../config';
 import { keepIfEqual } from '../utils/jsonEqual';
 import { apiFetch } from '../utils/api';
+import { errorText } from '../utils/backendText';
 import i18n from '../i18n';
 
 export const useFolderContents = ({ activeModel, lastTaskId, setToast, refreshFolders }) => {
@@ -29,7 +30,7 @@ export const useFolderContents = ({ activeModel, lastTaskId, setToast, refreshFo
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(data.detail || i18n.t('messages:folderContents.browseFailed'));
+        throw new Error(errorText(data, i18n.t('messages:folderContents.browseFailed')));
       }
 
       setFolderContents(keepIfEqual(data));

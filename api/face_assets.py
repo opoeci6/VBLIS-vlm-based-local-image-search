@@ -17,6 +17,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
+import messages
 import paths
 from model_downloader import ModelDownloader
 from model_pins import ModelPin, PinnedFile
@@ -44,7 +45,7 @@ ASSET_PINS = {
 }
 
 CHECK_SECONDS = 1.0  # loaded() looks at the files at most this often
-CANCELLED_TEXT = "Download cancelled by user"  # what ModelDownloader writes
+CANCELLED_TEXT = messages.coded_text("download_cancelled")  # what ModelDownloader writes
 
 
 class Models(NamedTuple):
@@ -153,7 +154,7 @@ class FaceAssets:
         if state in ("absent", "unavailable") and d.download_error:
             cancelled = CANCELLED_TEXT.lower() in str(d.download_error).lower()
             error = "cancelled" if cancelled else "failed"
-            detail = None if cancelled else str(d.download_error)
+            detail = None if cancelled else messages.text_of(d.download_error)
         current = total = speed = eta = 0.0
         if state == "downloading":
             total = float(self._total_bytes())
@@ -170,6 +171,7 @@ class FaceAssets:
             "eta": eta,
             "error": error,
             "error_detail": detail,
+            **messages.code_fields(detail, "error_detail"),
         }
 
     def _size_bytes(self, override) -> int:
@@ -218,7 +220,7 @@ class FaceAssets:
                     d.download_current_bytes = 0.0  # counted in _done_bytes now
         except Exception as e:  # noqa: BLE001 (download_model keeps the message in download_error; this is the log)
             if not d.download_error:
-                d.download_error = str(e) or type(e).__name__
+                d.download_error = messages.text_of(e) or type(e).__name__
             print(f"[Faces] The download of the face models failed: {type(e).__name__}")
         finally:
             self._fetching = False
@@ -236,7 +238,7 @@ class FaceAssets:
         download runs."""
         with self._lock:
             if self._running():
-                raise RuntimeError("The face models are being downloaded. Cancel the download first.")
+                raise RuntimeError(messages.coded_text("faces_downloading"))
             for repo, _ in MODEL_FILES:
                 folder = self._hub_folder(repo)
                 for target in (folder, self.hub_dir / ".locks" / folder.name):
@@ -244,7 +246,8 @@ class FaceAssets:
                         if target.exists():
                             shutil.rmtree(target)
                     except OSError as e:
-                        raise RuntimeError(f"Could not delete the face models: {e.strerror or type(e).__name__}") from e
+                        raise RuntimeError(messages.coded_text("faces_models_delete_failed",
+                                                               error=e.strerror or type(e).__name__)) from e
             self.downloader.download_error = None
         self._forget_load()
 
@@ -302,9 +305,10 @@ class FaceAssets:
             try:
                 models = self._load(files)
             except OSError as e:
-                error = f"A face model could not be read: {e.strerror or type(e).__name__}"  # e itself has the path
+                error = messages.coded_text("faces_model_unreadable",  # e itself has the path
+                                            error=e.strerror or type(e).__name__)
             except ValueError as e:
-                error = str(e)
+                error = messages.text_of(e)
             if error is not None:
                 print(f"[Faces] The face models cannot be used: {error}")
             self._loaded = (files, stats, models, error)
@@ -316,10 +320,10 @@ class FaceAssets:
         for (repo, name), path in zip(MODEL_FILES, files):
             data = path.read_bytes()
             if not data:
-                raise ValueError(f"{name} is empty")
+                raise ValueError(messages.coded_text("faces_model_empty", file=name))
             digest = hashlib.sha256(data).hexdigest()
             if downloaded and any(f.path == name and f.sha256.lower() != digest for f in self._pins[repo].files):
-                raise ValueError(f"{name} is damaged: its checksum is wrong")
+                raise ValueError(messages.coded_text("faces_model_damaged", file=name))
             buffers.append(np.frombuffer(data, np.uint8))
             digests.append(digest[:12])
         return Models(buffers[0], buffers[1], "-".join(digests))

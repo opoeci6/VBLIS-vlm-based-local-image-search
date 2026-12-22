@@ -3,7 +3,7 @@
 ; customInit: builds before VBLIS_DATA_DIR kept models, the search index, caches and settings inside
 ; the install folder (resources\api\_internal). An upgrade runs the previous version's uninstaller
 ; before installing, and that deletes the whole install folder, so move those items to the
-; per-user data folder that new builds use (resolveDataDir in electron/main.js) first.
+; per-user data folder that new builds use (electron/dataDir.js) first.
 ; api/paths.py moves anything still left behind when the app starts (e.g. portable builds).
 ;
 ; customUnInstall: a real uninstall of a per-user install ("Only for me") removes the AI runtime the
@@ -13,6 +13,11 @@
 ; packs). A per-machine uninstall runs elevated, so it deletes nothing in the user's folder (a link
 ; the user's programs swap in between the check and the delete could redirect it) and says where
 ; the runtime is instead.
+;
+; The two messages are in Simplified Chinese when Setup runs in Chinese ($LANGUAGE 2052 or 1028),
+; else in English. Not LangStrings: electron-builder compiles some 26 languages with warnings as
+; errors, so each would need the string. This file is UTF-8 (electron-builder passes
+; -INPUTCHARSET UTF8 to makensis).
 
 ; This file is included before electron-builder's templates load LogicLib, and the uninstaller
 ; function below is defined at include time
@@ -26,8 +31,8 @@
 !define VBLIS_ATTR_DIRECTORY_OR_LINK 1040
 
 ; Put the data folder the installed app uses into OUT: %LOCALAPPDATA%\VBLIS, or
-; %LOCALAPPDATA%\VBLIS-data when that folder is the install folder or lies inside it (resolveDataDir
-; in electron/main.js; a VBLIS_DATA_DIR set by the user is not looked at). Per-user even for
+; %LOCALAPPDATA%\VBLIS-data when that folder is the install folder or lies inside it
+; (electron/dataDir.js; a VBLIS_DATA_DIR set by the user is not looked at). Per-user even for
 ; per-machine installs, like the app (process.env.LOCALAPPDATA). $INSTDIR must be the install
 ; folder. Changes $R8 and $R9.
 !macro vblisDataDir OUT
@@ -63,7 +68,12 @@
       ${EndIf}
       ${If} ${Errors}
         !insertmacro vblisRemoveFolder "${DST}\${VBLIS_STAGING}" ""
-        MessageBox MB_OK|MB_ICONSTOP "Setup could not move your VBLIS data ($\"${NAME}$\") from$\r$\n${SRC}$\r$\nto$\r$\n${DST}.$\r$\n$\r$\nClose VBLIS, copy it there yourself, then run Setup again." /SD IDOK
+        ${If} $LANGUAGE == 2052
+        ${OrIf} $LANGUAGE == 1028
+          MessageBox MB_OK|MB_ICONSTOP "安装程序无法将 VBLIS 数据（“${NAME}”）从$\r$\n${SRC}$\r$\n移动到$\r$\n${DST}。$\r$\n$\r$\n请关闭 VBLIS，手动将其复制过去，然后重新运行安装程序。" /SD IDOK
+        ${Else}
+          MessageBox MB_OK|MB_ICONSTOP "Setup could not move your VBLIS data ($\"${NAME}$\") from$\r$\n${SRC}$\r$\nto$\r$\n${DST}.$\r$\n$\r$\nClose VBLIS, copy it there yourself, then run Setup again." /SD IDOK
+        ${EndIf}
         Abort
       ${EndIf}
       !insertmacro vblisRemoveFolder "${DST}\${VBLIS_STAGING}" ""
@@ -216,7 +226,12 @@
     !insertmacro vblisDataDir $R0
     ${If} $installMode == "all"
       ${If} ${FileExists} "$R0\runtime\*.*"
-        MessageBox MB_OK|MB_ICONINFORMATION "VBLIS left the AI runtime it downloaded in$\r$\n$R0\runtime$\r$\n$\r$\nDelete that folder to free its disk space. Your search index, models and settings in$\r$\n$R0$\r$\nare not affected." /SD IDOK
+        ${If} $LANGUAGE == 2052
+        ${OrIf} $LANGUAGE == 1028
+          MessageBox MB_OK|MB_ICONINFORMATION "VBLIS 下载的 AI 引擎仍保留在$\r$\n$R0\runtime$\r$\n$\r$\n删除该文件夹即可释放磁盘空间。以下文件夹中的搜索索引、模型和设置不受影响：$\r$\n$R0" /SD IDOK
+        ${Else}
+          MessageBox MB_OK|MB_ICONINFORMATION "VBLIS left the AI runtime it downloaded in$\r$\n$R0\runtime$\r$\n$\r$\nDelete that folder to free its disk space. Your search index, models and settings in$\r$\n$R0$\r$\nare not affected." /SD IDOK
+        ${EndIf}
       ${EndIf}
     ${Else}
       !insertmacro vblisRemoveRuntime $R0 "un."

@@ -29,6 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple, Optional
 
 import face_engine
+import messages
 from character_tagger import _holds  # "is this file still what was indexed": the same question for both scans
 from face_store import ScanRow
 from media_image import open_image_upright
@@ -116,27 +117,27 @@ def run(service, indexer, task):
     payload = getattr(task, "payload", None)
     retry_failed = bool(isinstance(payload, dict) and payload.get("retry_failed"))
     if not service.enabled:
-        task.update_progress(0, 0, "People in photos is off")
+        task.update_progress(0, 0, messages.coded_text("faces_off"))
         return
     models = service.assets.loaded()
     if models is None:
-        task.add_error("The face model files are missing or cannot be used. Turn the feature on again in Settings.")
+        task.add_error(messages.coded_text("faces_files_missing"))
         return
     if not indexer._ensure_collection():
-        task.add_error("No active collection.")
+        task.add_error(messages.coded_text("no_active_collection"))
         return
     with service.scan_run() as allowed:
         if allowed:
             try:
                 _run(service, indexer, task, models, indexer.collection, retry_failed)
             except Exception as e:  # noqa: BLE001 (the queue would log its text, which may hold a path)
-                task.add_error(f"Finding faces stopped: {type(e).__name__}.")
+                task.add_error(messages.coded_text("faces_stopped", error=type(e).__name__))
 
 
 def _run(service, indexer, task, models, collection, retry_failed):
     faces = service.faces
     if not service.use_engine(models.engine):
-        task.add_error("The file for the found faces cannot be used, so no faces can be stored.")
+        task.add_error(messages.coded_text("faces_file_unusable"))
         return
 
     removals = service.removals
@@ -169,14 +170,14 @@ def _run(service, indexer, task, models, collection, retry_failed):
     total = len(items)
     if total == 0:
         prune()
-        task.update_progress(0, 0, "Faces are up to date")
+        task.update_progress(0, 0, messages.coded_text("faces_up_to_date"))
         return
-    task.update_progress(0, total, f"Finding faces (0/{total})")
+    task.update_progress(0, total, messages.coded_text("finding_faces", done=0, total=total))
 
     try:
         engine = face_engine.FaceEngine(models)
     except Exception as e:  # noqa: BLE001
-        task.add_error(f"Finding faces could not start: {type(e).__name__}.")
+        task.add_error(messages.coded_text("faces_start_failed", error=type(e).__name__))
         return
 
     state = {"done": 0, "failed": 0, "missing": 0, "removed": 0, "seen": 0, "flushed": time.monotonic()}
@@ -195,7 +196,7 @@ def _run(service, indexer, task, models, collection, retry_failed):
             return indexed() is not None
         stored = service.put_scanned(rows, models.engine, indexed)
         if stored is False and not service.stop_requested:  # (closing the app closes the file)
-            task.add_error("The found faces could not be saved.")
+            task.add_error(messages.coded_text("faces_save_failed"))
         if not stored:
             return False
         rows.clear()
@@ -218,7 +219,7 @@ def _run(service, indexer, task, models, collection, retry_failed):
         if not store():
             return False
         here = total - state["missing"] - state["removed"]
-        task.update_progress(state["done"], here, f"Finding faces ({state['done']}/{here})")
+        task.update_progress(state["done"], here, messages.coded_text("finding_faces", done=state["done"], total=here))
         if not task.check_paused_or_cancelled() or indexer.cancel_requested or service.stop_requested:
             return False
         should_yield = getattr(task, "should_yield", None)
@@ -246,7 +247,7 @@ def _run(service, indexer, task, models, collection, retry_failed):
                         broken.append(ScanRow(item.key, value, 0, 0, ()))
                         if len(broken) >= MAX_CONSECUTIVE_FAILURES:
                             checkpoint(last=True)
-                            task.add_error("Finding faces keeps failing. Stopped; try again after restarting VBLIS.")
+                            task.add_error(messages.coded_text("faces_failing"))
                             return False
                     else:
                         release()

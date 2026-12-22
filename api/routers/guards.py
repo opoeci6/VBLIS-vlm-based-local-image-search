@@ -1,10 +1,9 @@
 import os
 from fastapi import HTTPException
 import app_state
+import messages
 from media_image import is_skipped_dir
 from security import is_within
-
-_OUTSIDE = "Path is not inside an indexed folder"
 
 # A viewer account without this permission sees no place names and can't filter by place (place ids
 # would tell where photos were taken just as well). The desktop app's local owner may everything.
@@ -19,9 +18,9 @@ def check_private_filters(auth, filters) -> None:
     if filters is None:
         return
     if filters.places and not auth.may(PLACES):
-        raise HTTPException(status_code=403, detail="The owner hasn't allowed place names for this account.")
+        raise messages.CodedError(403, "place_names_not_allowed")
     if filters.people and not auth.may(PEOPLE):
-        raise HTTPException(status_code=403, detail="The owner hasn't allowed people in photos for this account.")
+        raise messages.CodedError(403, "people_not_allowed")
 
 
 def trim_items(auth, items) -> None:
@@ -86,13 +85,13 @@ def require_indexed_path(path: str, extensions=None, auth=None, is_folder: bool 
     folder can't serve a file from somewhere else, and must not pass through a folder that indexing
     skips (caches and trash folders hold copies of files from elsewhere)."""
     if not app_state.indexer.is_path_in_indexed_folders(path):
-        raise HTTPException(status_code=403, detail=_OUTSIDE)
+        raise messages.CodedError(403, "outside_index")
     if extensions is not None and os.path.splitext(path)[1].lower() not in extensions:
         raise HTTPException(status_code=403, detail="Unsupported file type")
     if auth is not None and auth.is_network:
         roots = app_state.indexer.folders.all_selected()
         if not real_path_inside(path, roots) or passes_skipped_folder(path, roots, is_folder):
-            raise HTTPException(status_code=403, detail=_OUTSIDE)
+            raise messages.CodedError(403, "outside_index")
 
 
 def check_index_target(auth, path) -> str:
@@ -106,7 +105,7 @@ def check_index_target(auth, path) -> str:
     if auth is None or not auth.is_network:
         return os.path.abspath(os.path.normpath(path))
     if not os.path.isabs(path):
-        raise HTTPException(status_code=400, detail="The folder path must be absolute.")
+        raise messages.CodedError(400, "folder_not_absolute")
     normalized = os.path.abspath(os.path.normpath(path))
     allowed = list(app_state.server_config.current().library_roots) + app_state.indexer.folders.all_selected()
     for root in allowed:
@@ -114,7 +113,7 @@ def check_index_target(auth, path) -> str:
             return normalized
     if auth.on_this_computer:
         return os.path.realpath(normalized)
-    raise HTTPException(status_code=403, detail="This folder is outside the library folders set on the server.")
+    raise messages.CodedError(403, "outside_library")
 
 
 def payload_folders(payload) -> list:

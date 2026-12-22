@@ -20,6 +20,7 @@ from starlette.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.routing import Match
 
 import error_pages
+import messages
 import netaddr
 import ratelimit
 import sessions
@@ -178,7 +179,7 @@ class NetworkGate:
             response = error_pages.page_response(page, status, request_headers.get("accept-language"),
                                                  address=address, headers=headers)
         else:
-            response = JSONResponse({"detail": detail}, status_code=status, headers=headers)
+            response = JSONResponse(messages.text_body(detail), status_code=status, headers=headers)
         await response(scope, receive, send)
 
     # ---------------------------------------------------------------- the request
@@ -326,7 +327,7 @@ class NetworkGate:
                 return
             limit = MAX_UPLOAD_BODY if sub_path in UPLOAD_PATHS else MAX_JSON_BODY
             if length is not None and (not length.isascii() or not length.isdigit() or int(length) > limit):
-                await self._refuse(scope, receive, send, 413, "The request is too large.")
+                await self._refuse(scope, receive, send, 413, messages.coded_text("request_too_large"))
                 return
 
         # 5. Who is asking
@@ -354,19 +355,19 @@ class NetworkGate:
         route_path, requirement = self.requirement(child)
         if route_path is not None:
             if requirement is None:
-                await self._refuse(scope, receive, send, 403, "This isn't available over the network.",
+                await self._refuse(scope, receive, send, 403, messages.coded_text("not_over_network"),
                                    page="not_on_network")
                 return
             if requirement != PUBLIC:
                 if auth is None:
-                    await self._refuse(scope, receive, send, 401, "Sign in first.", page="sign_in")
+                    await self._refuse(scope, receive, send, 401, messages.coded_text("sign_in_first"), page="sign_in")
                     return
                 level, _, permission = requirement.partition(":")
                 if level == OWNER_ROUTE and not auth.is_owner:
-                    await self._refuse(scope, receive, send, 403, "Only the owner can do this.", page="owner_only")
+                    await self._refuse(scope, receive, send, 403, messages.coded_text("owner_only"), page="owner_only")
                     return
                 if permission and not auth.may(permission):
-                    await self._refuse(scope, receive, send, 403, "The owner hasn't allowed this.",
+                    await self._refuse(scope, receive, send, 403, messages.coded_text("not_allowed"),
                                        page="not_permitted")
                     return
 
@@ -378,7 +379,7 @@ class NetworkGate:
             self._api_slots = asyncio.Semaphore(MAX_PARALLEL_API)
         if sub_path in UPLOAD_PATHS and method == "POST":
             if self._uploads >= MAX_PARALLEL_UPLOADS:
-                await self._refuse(scope, receive, send, 503, "The server is busy. Try again in a moment.",
+                await self._refuse(scope, receive, send, 503, messages.coded_text("server_busy"),
                                    headers={"retry-after": "2"})
                 return
             self._uploads += 1

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { keepIfEqual } from '../utils/jsonEqual';
 import { apiFetch } from '../utils/api';
+import { errorText } from '../utils/backendText';
 import { taskTitle } from '../utils/taskTitle';
 import { useSession } from '../session/sessionContext';
 import { refusalText } from '../utils/replica';
@@ -124,7 +125,7 @@ export const useTaskQueue = (API_BASE, setToast) => {
         fetchQueue();
         return data;
       } else {
-        setToast?.({ message: refusalText(data, i18n.t('messages:taskQueue.queueError', { detail: data.detail || res.statusText })), type: 'error' });
+        setToast?.({ message: refusalText(data, i18n.t('messages:taskQueue.queueError', { detail: errorText(data, res.statusText) })), type: 'error' });
         return null;
       }
     } catch {
@@ -141,7 +142,7 @@ export const useTaskQueue = (API_BASE, setToast) => {
         setToast?.({ message: i18n.t('messages:taskQueue.cancelRequested'), type: 'info' });
         fetchQueue();
       } else {
-        setToast?.({ message: data.detail || i18n.t('messages:taskQueue.cancelFailed'), type: 'error' });
+        setToast?.({ message: errorText(data, i18n.t('messages:taskQueue.cancelFailed')), type: 'error' });
       }
     } catch {
       setToast?.({ message: i18n.t('messages:taskQueue.cancelNetworkError'), type: 'error' });
@@ -156,7 +157,7 @@ export const useTaskQueue = (API_BASE, setToast) => {
         setToast?.({ message: i18n.t('messages:taskQueue.paused'), type: 'info' });
         fetchQueue();
       } else {
-        setToast?.({ message: data.detail || i18n.t('messages:taskQueue.pauseFailed'), type: 'error' });
+        setToast?.({ message: errorText(data, i18n.t('messages:taskQueue.pauseFailed')), type: 'error' });
       }
     } catch {
       setToast?.({ message: i18n.t('messages:taskQueue.pauseNetworkError'), type: 'error' });
@@ -171,7 +172,7 @@ export const useTaskQueue = (API_BASE, setToast) => {
         setToast?.({ message: i18n.t('messages:taskQueue.resumed'), type: 'success' });
         fetchQueue();
       } else {
-        setToast?.({ message: data.detail || i18n.t('messages:taskQueue.resumeFailed'), type: 'error' });
+        setToast?.({ message: errorText(data, i18n.t('messages:taskQueue.resumeFailed')), type: 'error' });
       }
     } catch {
       setToast?.({ message: i18n.t('messages:taskQueue.resumeNetworkError'), type: 'error' });
@@ -198,7 +199,7 @@ export const useTaskQueue = (API_BASE, setToast) => {
         fetchQueue();
       } else {
         setToast?.({
-          message: data.detail || i18n.t('messages:taskQueue.workerUpdateFailed'),
+          message: errorText(data, i18n.t('messages:taskQueue.workerUpdateFailed')),
           type: 'error'
         });
         fetchQueue();
@@ -250,7 +251,7 @@ export const useTaskQueue = (API_BASE, setToast) => {
         setToast?.({ message: i18n.t('messages:taskQueue.requeued', { title: taskTitle(data.task) || '' }), type: 'success' });
         fetchQueue();
       } else {
-        setToast?.({ message: refusalText(data, data.detail || i18n.t('messages:taskQueue.retryFailed')), type: 'error' });
+        setToast?.({ message: refusalText(data, errorText(data, i18n.t('messages:taskQueue.retryFailed'))), type: 'error' });
       }
     } catch {
       setToast?.({ message: i18n.t('messages:taskQueue.retryNetworkError'), type: 'error' });

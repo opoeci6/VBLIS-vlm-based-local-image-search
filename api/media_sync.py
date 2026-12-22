@@ -11,12 +11,15 @@ from PIL import UnidentifiedImageError
 
 from media_image import _format_offset, _format_taken, is_macos_junk_path, probe_image_info
 from media_registry import ACCESS_ERROR_PREFIX
-from media_video import probe_video_info
+from media_video import VIDEO_EXTENSIONS, probe_video_info
 
-# Bump when the probers change. What each version changed, and so which rows are read again:
+# Bump when the probers change. What each version changed, and so which rows are read again (see
+# _row_is_current):
 #   2: the size and orientation of a HEIC / HEIF file whose container already turns it (irot / imir) no
-#      longer count its EXIF orientation too. Only .heic / .heif rows can be wrong, see _row_is_current.
-PROBE_VERSION = 2
+#      longer count its EXIF orientation too. Only .heic / .heif rows of version 1 can be wrong.
+#   3: the rotation of a video whose display matrix mirrors the picture says so (360 or more, see
+#      media_video). Only video rows of version 1 and 2 can be wrong.
+PROBE_VERSION = 3
 _HEIF_EXTENSIONS = (".heic", ".heif")
 
 
@@ -24,7 +27,11 @@ def _row_is_current(path, probe_version) -> bool:
     """True when a row probed under `probe_version` needs no new read (the file itself unchanged)."""
     if probe_version >= PROBE_VERSION:
         return True
-    return probe_version == 1 and not path.lower().endswith(_HEIF_EXTENSIONS)
+    if path.lower().endswith(tuple(VIDEO_EXTENSIONS)):
+        return False
+    if probe_version == 1:
+        return not path.lower().endswith(_HEIF_EXTENSIONS)
+    return probe_version == 2
 
 
 SYNC_CHUNK = 500

@@ -14,6 +14,8 @@ import { createUpdater } from './updates/updater.js';
 import { registerUpdatesIpc } from './updates/ipc.js';
 import { createInstallerSpawner } from './updates/spawnInstaller.js';
 import { createProxyController, registerProxyIpc } from './proxy.js';
+import { PRODUCT_NAME, chooseFolders, confirmFallback, isSameOrInside } from './dataDir.js';
+import { startupText } from './startupText.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -106,80 +108,32 @@ let quitInstallHandled = false; // before-quit: the update installer has been de
 // always use a fresh one.
 const apiToken = (!app.isPackaged && process.env.VBLIS_API_TOKEN) || crypto.randomBytes(32).toString('hex');
 
-// Folder where the backend keeps models, the index and caches (VBLIS_DATA_DIR, see api/paths.py).
-// Dev leaves it unset so the backend keeps using api/. Installed builds (NSIS puts an uninstaller
-// next to the exe) use a per-user folder outside the install directory that updates replace;
-// the portable build keeps its data in a folder beside the exe so it stays self-contained.
-// Must match "build.productName" in package.json, which names the exe and the NSIS uninstaller.
-// app.getName() can't be used: Electron only reads a top-level productName, so it returns "app".
-const PRODUCT_NAME = 'VBLIS';
+// The data folder and Electron's profile, decided once (dataDir.js): the backend, the runtime and the
+// updates all get this answer
+const folders = chooseFolders({
+  env: process.env,
+  isPackaged: app.isPackaged,
+  execPath: process.execPath,
+  appData: app.getPath('appData'),
+});
+// For the dialogs shown without a window, in the language of Windows
+const text = startupText(() => app.getPreferredSystemLanguages());
 
-function isSameOrInside(child, parent) {
-  const relative = path.relative(parent, child);
-  return !relative.startsWith('..') && !path.isAbsolute(relative);
-}
-
-function isInstalledBuild() {
-  return fs.existsSync(path.join(path.dirname(process.execPath), `Uninstall ${PRODUCT_NAME}.exe`));
-}
-
-function resolveDataDir() {
-  if (process.env.VBLIS_DATA_DIR) return process.env.VBLIS_DATA_DIR;
-  if (!app.isPackaged) return null;
-
-  const exeDir = path.dirname(process.execPath);
-  if (isInstalledBuild()) {
-    const localAppData = process.env.LOCALAPPDATA || app.getPath('appData');
-    const dataDir = path.join(localAppData, PRODUCT_NAME);
-    // Installed straight into that folder: keep the data out of the directory updates replace
-    return isSameOrInside(dataDir, exeDir) ? path.join(localAppData, `${PRODUCT_NAME}-data`) : dataDir;
-  }
-  return path.join(exeDir, `${PRODUCT_NAME}-data`);
-}
-
-// Electron's own profile (userData: Chromium storage such as localStorage, and the
-// single-instance lock). With package.json's name "app" it was %APPDATA%\app, shared by dev and
-// every build; that folder is left alone, since another app may use the name. Dev and installed
-// builds now get their own folder in %APPDATA%, the portable build keeps it with its data.
-function resolveUserDataDir() {
-  const appData = app.getPath('appData');
-  if (!app.isPackaged) return path.join(appData, `${PRODUCT_NAME}-dev`);
-  if (isInstalledBuild()) return path.join(appData, PRODUCT_NAME);
-  return path.join(path.dirname(process.execPath), `${PRODUCT_NAME}-data`, 'electron');
-}
-
-function isWritableDir(dir) {
-  try {
-    fs.mkdirSync(dir, { recursive: true });
-    // Per process, so two instances started at once don't delete each other's probe
-    const probe = path.join(dir, `.write-test-${process.pid}`);
-    fs.writeFileSync(probe, '');
-    fs.unlinkSync(probe);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// A portable copy unzipped where the user can't write (Program Files) can't keep its profile or
-// data there: say so, instead of quitting silently when the profile lock fails
-const userDataDir = resolveUserDataDir();
-const canWriteUserData = isWritableDir(userDataDir);
-if (canWriteUserData) {
-  app.setPath('userData', userDataDir);
+// Nowhere to write: say so, instead of quitting silently when the profile lock fails
+if (!folders.error) {
+  app.setPath('userData', folders.userDataDir);
 } else {
   // Chromium still writes some caches while quitting; keep them out of the old %APPDATA%\app
   app.setPath('userData', path.join(app.getPath('temp'), `${PRODUCT_NAME}-startup-error`));
-  dialog.showErrorBox(
-    `${PRODUCT_NAME} can't start`,
-    `${PRODUCT_NAME} keeps its data in\n${userDataDir}\nbut can't write there.\n\n` +
-      'If this is the portable version, move its folder somewhere you can write to (not Program Files), or use the installer.'
-  );
+  const { title, message } = folders.error.reason === 'data-read-only'
+    ? text.dataReadOnly(folders.error.dir)
+    : text.cannotStart(folders.error.dir);
+  dialog.showErrorBox(title, message);
 }
 
 // One instance per profile: a second one would start a second backend on the same data folder.
 // Requested after userData is set, because the lock lives there.
-const hasSingleInstanceLock = canWriteUserData && app.requestSingleInstanceLock();
+const hasSingleInstanceLock = !folders.error && app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
   app.quit();
 } else {
@@ -290,7 +244,7 @@ const runtimeConfig = resolveRuntimeConfig({
   env: process.env,
   resourcesPath: process.resourcesPath,
   devApiDir: DEV_API_DIR,
-  dataDir: resolveDataDir(),
+  dataDir: folders.dataDir,
   embedded: readEmbeddedManifest(),
 });
 const useRuntime = runtimeConfig.mode === 'runtime';
@@ -305,7 +259,7 @@ function startDevBackend() {
   devBackend = createBackend({ logDir: null });
   devBackend.start(devLaunchSpec({
     apiDir: DEV_API_DIR,
-    env: buildBackendEnv({ baseEnv: backendBaseEnv(), token: apiToken, dataDir: resolveDataDir() }),
+    env: buildBackendEnv({ baseEnv: backendBaseEnv(), token: apiToken, dataDir: folders.dataDir }),
   }));
 }
 
@@ -385,13 +339,19 @@ app.whenReady().then(async () => {
   // Quitting (a second instance, or the profile folder can't be written): no backend, no window
   if (!hasSingleInstanceLock) return;
 
+  // A portable copy that can't write to its own folder: say once where the data goes, before anything starts
+  if (folders.notice && !(await confirmFallback({
+    notice: folders.notice,
+    text: text.fallbackNotice(folders.notice.dir),
+    showMessageBox: (options) => dialog.showMessageBox(options),
+  }))) {
+    app.quit();
+    return;
+  }
+
   if (!(await waitForPortFree(API_PORT, API_HOST))) {
-    dialog.showErrorBox(
-      `${PRODUCT_NAME} is already running`,
-      `Port ${API_PORT} is in use, so ${PRODUCT_NAME} can't start its search service.\n\n` +
-        `Another copy of ${PRODUCT_NAME} (installed, portable or dev) is probably open: close it and start ${PRODUCT_NAME} again. ` +
-        `If none is open, another program is using port ${API_PORT}.`
-    );
+    const { title, message } = text.portInUse(API_PORT);
+    dialog.showErrorBox(title, message);
     app.quit();
     return;
   }
@@ -435,8 +395,8 @@ app.whenReady().then(async () => {
   const updateConfig = resolveUpdateConfig({
     env: process.env,
     isPackaged: app.isPackaged,
-    isInstalled: app.isPackaged && isInstalledBuild(),
-    dataDir: resolveDataDir(),
+    isInstalled: folders.isInstalled,
+    dataDir: folders.dataDir,
     userDataDir: app.getPath('userData'),
   });
   updater = createUpdater({

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '../../utils/cn';
 import { hasModelDependentTask } from '../../utils/taskTypes';
 import { taskTitle } from '../../utils/taskTitle';
+import { progressText, statusFileText } from '../../utils/backendText';
 import { useSession } from '../../session/sessionContext';
 
 export const IndexingStatusBar = ({ status, queue, setToast, openSettings, isCancellingIndexing, handleCancelIndexing }) => {
@@ -16,6 +17,7 @@ export const IndexingStatusBar = ({ status, queue, setToast, openSettings, isCan
   const progressPct = queue.activeTask ? queue.activeTask.progress : (displayTask ? displayTask.progress : Math.round(status.percent));
   const processedCount = queue.activeTask ? queue.activeTask.processed_count : (displayTask ? displayTask.processed_count : 0);
   const totalCount = queue.activeTask ? (queue.activeTask.total_count || 0) : (displayTask ? (displayTask.total_count || 0) : 0);
+  const currentItem = progressText(displayTask) || statusFileText(status);
 
   return (
     <div className="w-full max-w-7xl px-4 sm:px-6 mb-6 animate-in slide-in-from-top-4 duration-500">
@@ -165,14 +167,14 @@ export const IndexingStatusBar = ({ status, queue, setToast, openSettings, isCan
         </div>
 
         <div className="flex justify-between items-center text-xs text-neutral-500 dark:text-neutral-400 font-medium pt-0.5 gap-3">
-          <p className="flex-1 min-w-0 break-all font-mono text-[11px] leading-snug" title={displayTask?.current_item || status.current_file}>
+          <p className="flex-1 min-w-0 break-all font-mono text-[11px] leading-snug" title={currentItem}>
             {isMissingModel
               ? t('indexing.noModelLine')
               : isModelMismatch
               ? t('indexing.mismatchLine', { queued: queue.modelMismatch.queued_model?.split('/').pop(), active: queue.modelMismatch.active_model?.split('/').pop() })
               : isQueuePaused
-              ? t('indexing.pausedAt', { item: displayTask?.current_item || status.current_file || t('indexing.currentItemFallback') })
-              : t('indexing.processing', { item: displayTask?.current_item || status.current_file || t('indexing.preparingFallback') })}
+              ? t('indexing.pausedAt', { item: currentItem || t('indexing.currentItemFallback') })
+              : t('indexing.processing', { item: currentItem || t('indexing.preparingFallback') })}
           </p>
           {isOwner && (
             <button

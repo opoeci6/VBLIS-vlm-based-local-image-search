@@ -9,6 +9,7 @@ import { PermissionSwitch } from './PermissionSwitch';
 import { SectionTitle } from './SectionTitle';
 import { Fact, cardClass, errorClass, primaryButton, secondaryButton } from './serverUi';
 import { useAnimeCharacters } from '../../hooks/useAnimeCharacters';
+import { assetErrorText } from '../../utils/backendText';
 import { formatBytes, formatDuration, formatNumber } from '../../utils/formatters';
 import { cn } from '../../utils/cn';
 
@@ -165,7 +166,7 @@ export function AnimeCharactersSection({ uiTheme, onOpenCharacters }) {
   const hasFiles = filesReady || broken;
   // The files in use are those of an older revision; a newer one can be downloaded meanwhile
   const updateAvailable = assets.update_available === true;
-  const brokenDetail = typeof assets.error_detail === 'string' ? assets.error_detail : '';
+  const brokenDetail = assetErrorText(assets);
   const sizeBytes = Number(assets.size_bytes) || 0;
   const tagging = status.tagging ?? {};
 

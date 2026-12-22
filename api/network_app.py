@@ -8,6 +8,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+import messages
 import netaddr
 import ratelimit
 import replica
@@ -164,17 +165,20 @@ def build_core_app() -> FastAPI:
             error_id = secrets.token_hex(4)
             print(f"[Network] {request.method} {request.url.path!r} failed ({error_id}): {exc.detail!r}")
             return JSONResponse(
-                {"detail": "Something went wrong on the server.", "error_id": error_id},
+                {"detail": messages.ERRORS["server_error"], "code": "server_error", "error_id": error_id},
                 status_code=exc.status_code,
                 headers=getattr(exc, "headers", None),
             )
+        if isinstance(exc, messages.CodedError):
+            return messages.response(exc)
         return await http_exception_handler(request, exc)
 
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception):
         error_id = secrets.token_hex(4)
         print(f"[Network] {request.method} {request.url.path!r} failed ({error_id}): {exc!r}")
-        return JSONResponse({"detail": "Something went wrong on the server.", "error_id": error_id}, status_code=500)
+        return JSONResponse({"detail": messages.ERRORS["server_error"], "code": "server_error", "error_id": error_id},
+                            status_code=500)
 
     return app
 

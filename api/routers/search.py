@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile, 
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError, model_validator
 import app_state
+import messages
 import security
 from auth_context import Auth, current_auth
 from media_image import open_image_upright
@@ -81,9 +82,9 @@ def search_images(req: SearchQuery, auth: Auth = Depends(current_auth)):
         found = app_state.indexer.run_text_search(req.query, req.top_k, req.min_score, filters=req.filters)
         return _json_response(hide_private(auth, found))
     except SearchSessionExpired as e:
-        raise HTTPException(status_code=410, detail=str(e))
+        raise messages.http_error(410, e)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise messages.http_error(500, e)
 
 @router.post("/search/image")
 def search_images_by_file(file: UploadFile = File(...), top_k: int = 50,
@@ -98,16 +99,16 @@ def search_images_by_file(file: UploadFile = File(...), top_k: int = 50,
             raise HTTPException(status_code=422, detail=e.errors(include_url=False, include_context=False, include_input=False))
     check_private_filters(auth, parsed_filters)
     if file.size is not None and file.size > security.MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Upload too large (max 50 MB)")
+        raise messages.CodedError(413, "upload_too_large")
     try:
         contents = file.file.read()
         img = open_image_upright(io.BytesIO(contents))[0]
         found = app_state.indexer.run_image_search(img, top_k, min_score, filters=parsed_filters)
         return _json_response(hide_private(auth, found))
     except SearchSessionExpired as e:
-        raise HTTPException(status_code=410, detail=str(e))
+        raise messages.http_error(410, e)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise messages.http_error(500, e)
 
 @router.post("/search/similar")
 def search_similar_to_indexed(req: SearchSimilarQuery, auth: Auth = Depends(current_auth)):
@@ -115,9 +116,9 @@ def search_similar_to_indexed(req: SearchSimilarQuery, auth: Auth = Depends(curr
     try:
         found = app_state.indexer.run_similar_search(req.id, req.top_k, req.min_score, filters=req.filters)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise messages.http_error(500, e)
     if found is None:
-        raise HTTPException(status_code=404, detail="This picture is not in the index.")
+        raise messages.CodedError(404, "picture_not_indexed")
     return _json_response(hide_private(auth, found))
 
 @router.post("/search/ref")
@@ -127,16 +128,16 @@ def search_again_by_ref(req: SearchRefQuery, auth: Auth = Depends(current_auth))
         found = app_state.indexer.rerun_search(req.query_ref, req.top_k, req.min_score, filters=req.filters)
         return _json_response(hide_private(auth, found))
     except SearchSessionExpired as e:
-        raise HTTPException(status_code=410, detail=str(e))
+        raise messages.http_error(410, e)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise messages.http_error(500, e)
 
 @router.get("/search/filter-options")
 def search_filter_options(auth: Auth = Depends(current_auth)):
     try:
         return hide_private_options(auth, app_state.indexer.search_filter_options())
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise messages.http_error(500, e)
 
 @router.post("/search/video")
 def search_video_frames(req: SearchVideoQuery, auth: Auth = Depends(current_auth)):
@@ -145,9 +146,9 @@ def search_video_frames(req: SearchVideoQuery, auth: Auth = Depends(current_auth
                                                                 characters=req.characters or None),
                            key="frames")
     except SearchSessionExpired as e:
-        raise HTTPException(status_code=410, detail=str(e))
+        raise messages.http_error(410, e)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise messages.http_error(500, e)
 
 @router.post("/browse")
 def browse_library(req: BrowseQuery, auth: Auth = Depends(current_auth)):
@@ -156,4 +157,4 @@ def browse_library(req: BrowseQuery, auth: Auth = Depends(current_auth)):
         found = app_state.indexer.browse_library(filters=req.filters, sort=req.sort, top_k=req.top_k)
         return _json_response(hide_private(auth, found))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise messages.http_error(500, e)

@@ -7,6 +7,7 @@ import requests
 from collections import deque
 from pathlib import Path
 
+import messages
 import model_source
 from outgoing_proxy import ProxySession
 
@@ -167,7 +168,7 @@ class ModelDownloader:
 
     def _check_cancelled(self):
         if self.cancel_requested:
-            raise RuntimeError("Download cancelled by user")
+            raise RuntimeError(messages.coded_text("download_cancelled"))
 
     def _file_is_valid(self, path: Path, pinned) -> bool:
         """True when the file has the pinned size and SHA-256 (the whole file is hashed)."""
@@ -251,7 +252,8 @@ class ModelDownloader:
                 print(f"[ModelDownloader] Network glitch on {rfilename} (Attempt {retry_count}/{max_retries}): {err}")
                 self._check_cancelled()
                 if retry_count >= max_retries:
-                    raise RuntimeError(f"Failed downloading {rfilename} after {max_retries} retries: {err}")
+                    raise RuntimeError(messages.coded_text("download_retries", file=rfilename, retries=max_retries,
+                                                           error=str(err)))
                 time.sleep(RETRY_DELAY_S * retry_count)
 
     def download_model(self, model_id: str):
@@ -262,7 +264,7 @@ class ModelDownloader:
         """
         pin = self.pins.get(model_id)
         if pin is None:
-            raise RuntimeError(f"No pinned download is defined for model {model_id}.")
+            raise RuntimeError(messages.coded_text("download_no_pin", model=model_id))
 
         self.is_downloading = True
         self.cancel_requested = False
@@ -366,10 +368,7 @@ class ModelDownloader:
                     self._file_bytes[rfilename] = 0.0
                     self._update_progress_metrics()
                 else:
-                    raise RuntimeError(
-                        f"{rfilename} downloaded from {endpoint} does not match the expected checksum, "
-                        f"even after downloading it twice. The download source may be serving a different file."
-                    )
+                    raise RuntimeError(messages.coded_text("download_checksum", file=rfilename, source=endpoint))
 
             # All required files completed
             self.clean_incomplete_files(model_id)
@@ -379,7 +378,7 @@ class ModelDownloader:
             print(f"[ModelDownloader] Successfully finished downloading {model_id}")
 
         except Exception as e:
-            err_msg = str(e)
+            err_msg = messages.text_of(e)
             print(f"[ModelDownloader] Error during download: {err_msg}")
             if "cancelled by user" in err_msg.lower():
                 self.write_download_state(model_id, "interrupted", total_bytes=self.download_total_bytes, current_bytes=self.download_current_bytes, error="Download cancelled by user")

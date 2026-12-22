@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 import app_state
 import characters as characters_module
 import character_store
+import messages
 from auth_context import Auth, current_auth
 from character_store import CHARACTER_ID_PATTERN, MAX_NAME_LENGTH
 from replica import require_writable
@@ -46,7 +47,7 @@ MAX_MARKED = 2000                                    # pictures named or hidden 
 # ---------------------------------------------------------------- errors
 
 def _failure(status: int, detail: str, code: str) -> JSONResponse:
-    return JSONResponse({"detail": detail, "code": code}, status_code=status)
+    return JSONResponse(messages.answer(detail, code), status_code=status)
 
 
 def _answers(bad_value_status: int = 422):
@@ -68,11 +69,11 @@ def _answers(bad_value_status: int = 422):
             except KeyError:
                 return _failure(404, "That character does not exist.", "not_found")
             except ValueError as e:
-                return _failure(bad_value_status, str(e) or "That value is not acceptable.",
+                return _failure(bad_value_status, messages.text_of(e) or "That value is not acceptable.",
                                 "not_found" if bad_value_status == 404 else "invalid")
             except Exception as e:  # noqa: BLE001 (the cause is logged; the answer is a plain sentence)
                 print(f"[Characters] {route.__name__} failed: {e!r}")
-                return _failure(500, "Something went wrong with the anime characters.", "failed")
+                return _failure(500, messages.coded_text("characters_failed"), "failed")
         return wrapper
     return decorate
 
@@ -287,14 +288,13 @@ def remove_files():
     service.set_enabled(False)
     _cancel_tagging()
     if not service.wait_tagging_idle(TAGGING_STOP_SECONDS):
-        return _failure(409, "VBLIS is still looking for anime characters in your pictures. Try again in a moment.",
-                        "busy")
+        return _failure(409, messages.coded_text("characters_still_tagging"), "busy")
     if not _wait_until(lambda: not _downloading(service), DOWNLOAD_STOP_SECONDS):
-        return _failure(409, "The download of the character files has not stopped yet. Try again in a moment.", "busy")
+        return _failure(409, messages.coded_text("characters_download_stopping"), "busy")
     try:
         service.remove()
     except RuntimeError as e:  # a download or a tagging run that started again, or a file that can't be deleted
-        return _failure(409, str(e), "busy")
+        return _failure(409, messages.text_of(e), "busy")
     return _status()
 
 

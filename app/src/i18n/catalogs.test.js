@@ -141,7 +141,7 @@ describe('catalog files', () => {
     expect(Object.keys(catalogs).sort()).toEqual(['en', 'zh-CN']);
     expect(Object.keys(catalogs['zh-CN']).sort()).toEqual(Object.keys(catalogs.en).sort());
     expect(Object.keys(catalogs.en).sort()).toEqual([
-      'characters', 'common', 'filters', 'folders', 'format', 'home', 'media', 'messages', 'people', 'queue', 'replica', 'runtime', 'search', 'session', 'settings', 'status',
+      'backend', 'characters', 'common', 'filters', 'folders', 'format', 'home', 'media', 'messages', 'people', 'queue', 'replica', 'runtime', 'search', 'session', 'settings', 'status',
     ]);
   });
 
