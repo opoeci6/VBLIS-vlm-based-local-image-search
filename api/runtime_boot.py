@@ -32,10 +32,13 @@ The packs are looked up in <data dir>\runtime\current.json, or in DIR\current.js
 on the command line goes to main.py unchanged.
 
 Data folder: --data-dir, else VBLIS_DATA_DIR, is used as it is (the order cli.py uses). Without
-both, the script picks the folder the way the desktop app does (main.js resolveDataDir) and sets
+both, the script picks the folder the way the desktop app does (app/electron/dataDir.js) and sets
 VBLIS_DATA_DIR: with "Uninstall VBLIS.exe" in the install folder (an installed build)
 %LOCALAPPDATA%\VBLIS (%LOCALAPPDATA%\VBLIS-data when that folder is the install folder or lies
-inside it); otherwise (a portable copy) <install>\VBLIS-data.
+inside it); otherwise (a portable copy) <install>\VBLIS-data. When a portable copy has no
+VBLIS-data and can't make one (unzipped into Program Files), it is %LOCALAPPDATA%\VBLIS-portable,
+but only after the desktop app was told to keep the data there (its .portable-data marker);
+without the marker the script stops and asks for --data-dir.
 The install folder is two levels above this file, and it must contain VBLIS.exe; otherwise the
 script stops and asks for --data-dir, so nothing is ever written into an unknown folder.
 
@@ -174,9 +177,25 @@ def _is_same_or_inside(child, parent):
     return relative != ".." and not relative.startswith(".." + os.sep) and not os.path.isabs(relative)
 
 
+def _can_create(folder):
+    """Whether the missing folder `folder` could be made and written to. Leaves nothing behind."""
+    # Not tempfile: in a folder without write permission, Python 3.11 on Windows retries for a very long time
+    probe = folder.parent / f".write-test-{os.getpid()}"
+    try:
+        probe.mkdir(exist_ok=True)
+        try:
+            (probe / "probe").write_bytes(b"")
+            (probe / "probe").unlink()
+        finally:
+            probe.rmdir()
+    except OSError:
+        return False
+    return True
+
+
 def resolve_data_dir(api_dir, env):
     """The data folder the desktop app would use for the install this api folder belongs to
-    (app/electron/main.js resolveDataDir). Exits with code 2 when it cannot tell."""
+    (app/electron/dataDir.js chooseFolders). Exits with code 2 when it cannot tell."""
     install_dir = Path(api_dir).parent.parent
     if not (install_dir / f"{PRODUCT_NAME}.exe").is_file():
         _fail(EXIT_BAD_ARGS, f"cannot tell where to keep the data: {install_dir / (PRODUCT_NAME + '.exe')} "
@@ -187,11 +206,21 @@ def resolve_data_dir(api_dir, env):
             _fail(EXIT_BAD_ARGS, "LOCALAPPDATA is not set. Pass --data-dir DIR (or set VBLIS_DATA_DIR).")
         data_dir = Path(local_app_data) / PRODUCT_NAME
         # Installed straight into that folder: keep the data out of the directory that updates
-        # replace (the same rule as main.js, so both pick the same folder)
+        # replace (the same rule as dataDir.js, so both pick the same folder)
         if _is_same_or_inside(data_dir, install_dir):
             return Path(local_app_data) / f"{PRODUCT_NAME}-data"
         return data_dir
-    return install_dir / f"{PRODUCT_NAME}-data"
+    portable = install_dir / f"{PRODUCT_NAME}-data"
+    if os.path.exists(portable) or _can_create(portable):
+        return portable
+    local_app_data = env.get("LOCALAPPDATA")
+    if local_app_data:
+        fallback = Path(local_app_data) / f"{PRODUCT_NAME}-portable"
+        apart = not _is_same_or_inside(fallback, install_dir) and not _is_same_or_inside(install_dir, fallback)
+        if apart and (fallback / ".portable-data").exists():
+            return fallback
+    _fail(EXIT_BAD_ARGS, f"cannot keep the data in {portable}: {install_dir} cannot be written to. "
+                         "Pass --data-dir DIR (or set VBLIS_DATA_DIR).")
 
 
 # ---------------------------------------------------------------- packs
