@@ -6,6 +6,9 @@ import { useSession } from '../session/sessionContext';
 import { refusalText } from '../utils/replica';
 import i18n from '../i18n';
 
+// The task types the backend queues by itself (BACKGROUND_TASK_TYPES in api/task_queue.py).
+const SELF_STARTED = new Set(['TAG_CHARACTERS', 'FIND_FACES']);
+
 // The toast for folders that were just queued. The backend's own message is English, so it is
 // built here from the counts in the response.
 const enqueueMessage = (data, folderCount) => {
@@ -64,8 +67,9 @@ export const useTaskQueue = (API_BASE, setToast) => {
       if (prevActiveTaskId.current && !data.active_task && data.history && data.history.length > 0) {
         const lastFinished = data.history[0];
         if (lastFinished.id === prevActiveTaskId.current) {
-          // The search for anime characters starts by itself; when it found nothing to look at, there is nothing to say
-          const silent = lastFinished.type === 'TAG_CHARACTERS' && !lastFinished.processed_count;
+          // The searches for anime characters and faces start by themselves; when one found nothing to look at, there
+          // is nothing to say
+          const silent = SELF_STARTED.has(lastFinished.type) && !lastFinished.processed_count;
           if (lastFinished.status === 'completed' && !silent) {
             setToast?.({
               message: i18n.t('messages:taskQueue.completed', { title: taskTitle(lastFinished), count: lastFinished.processed_count ?? 0 }),

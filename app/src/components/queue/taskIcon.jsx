@@ -1,4 +1,4 @@
-import { Folder, Video, RefreshCw, FileSearch, FileDown, UserRound } from 'lucide-react';
+import { Folder, Video, RefreshCw, FileSearch, FileDown, UserRound, ScanFace } from 'lucide-react';
 
 // Icon (and colour) shown for a queue task of the given type.
 export const getTaskTypeIcon = (type) => {
@@ -15,6 +15,8 @@ export const getTaskTypeIcon = (type) => {
       return <FileDown className="w-4 h-4 text-amber-500" />;
     case 'TAG_CHARACTERS':
       return <UserRound className="w-4 h-4 text-pink-500" />;
+    case 'FIND_FACES':
+      return <ScanFace className="w-4 h-4 text-rose-500" />;
     default:
       return <RefreshCw className="w-4 h-4 text-emerald-500" />;
   }

@@ -5,9 +5,12 @@ import { ThemeStyleSection } from './ThemeStyleSection';
 import { LanguageSection } from './LanguageSection';
 import { PerformanceSection } from './PerformanceSection';
 import { ModelManagementSection } from './ModelManagementSection';
-import { RuntimeSection } from './RuntimeSection';
+import { ModelDownloadSourceControl } from './ModelDownloadSourceControl';
+import { RuntimeSection, RuntimeSourceSection } from './RuntimeSection';
+import { SettingsLinks } from './SettingsLinks';
 import { ProxyControl } from './ProxyControl';
 import { AnimeCharactersSection } from './AnimeCharactersSection';
+import { PeopleSection } from './PeopleSection';
 import { SearchTuningSection } from './SearchTuningSection';
 import { IndexDangerZone } from './IndexDangerZone';
 import { ThumbnailCacheSection } from './ThumbnailCacheSection';
@@ -42,7 +45,7 @@ const SectionWrapper = ({ children }) => (
   <div className="py-6 first:pt-0 last:pb-0 empty:hidden">{children}</div>
 );
 
-export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiTheme, gpuSettings, status, isSwitchingGpu, handleToggleGpu, handleUpdatePerformanceSettings, models, pendingModel, handleUnloadModel, isUnloadingModel, handleModelSwitch, isSwitchingModel, setPendingModel, handleDownloadModel, handleCancelDownload, showConfirmDeleteModel, setShowConfirmDeleteModel, deleteIndexWithModel, setDeleteIndexWithModel, handleDeleteModel, isDeletingModel, minScore, setMinScore, minSimilarity, setMinSimilarity, maxResults, setMaxResults, resetSearchTuning, showConfirmClear, setShowConfirmClear, handleClearCache, isClearing, cacheStats, showConfirmClearThumbnails, setShowConfirmClearThumbnails, handleClearThumbnailCache, isClearingThumbnails, handleRebuildVideoThumbnails, isTriggeringRebuildThumbnails, setToast, openRequest, onOpenCharacters }) => {
+export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiTheme, gpuSettings, status, isSwitchingGpu, handleToggleGpu, handleUpdatePerformanceSettings, models, pendingModel, handleUnloadModel, isUnloadingModel, handleModelSwitch, isSwitchingModel, setPendingModel, handleDownloadModel, handleCancelDownload, showConfirmDeleteModel, setShowConfirmDeleteModel, deleteIndexWithModel, setDeleteIndexWithModel, handleDeleteModel, isDeletingModel, minScore, setMinScore, minSimilarity, setMinSimilarity, maxResults, setMaxResults, resetSearchTuning, showConfirmClear, setShowConfirmClear, handleClearCache, isClearing, cacheStats, showConfirmClearThumbnails, setShowConfirmClearThumbnails, handleClearThumbnailCache, isClearingThumbnails, handleRebuildVideoThumbnails, isTriggeringRebuildThumbnails, setToast, openRequest, onOpenCharacters, onOpenPeople }) => {
   const { t } = useTranslation('settings');
   // A viewer only gets the groups that are about their own browser: appearance, search and their account.
   const { isOwner, mode } = useSession();
@@ -109,6 +112,18 @@ export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiThe
     clearConfirmations();
     setPageOpen(false);
   };
+  // A link inside a page leads to another group: the link goes away with its page, so the focus moves to the title.
+  const titleRef = useRef(null);
+  const linkedRef = useRef(false);
+  const followLink = (id) => {
+    linkedRef.current = true;
+    selectGroup(id);
+  };
+  useEffect(() => {
+    if (!linkedRef.current) return;
+    linkedRef.current = false;
+    titleRef.current?.focus();
+  }, [activeId]);
 
   // Esc first cancels an open inline confirmation, then goes back from a phone page to the list, then closes.
   const cancelOpenConfirmation = () => {
@@ -155,6 +170,14 @@ export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiThe
         ];
       case 'search':
         return [
+          // Finding pictures by anime character: turned on here, with its download and progress
+          isOwner && (
+            <SectionWrapper key="anime-characters"><AnimeCharactersSection uiTheme={uiTheme} onOpenCharacters={onOpenCharacters} /></SectionWrapper>
+          ),
+          // Finding people by their faces: turned on here, with its download, progress and "Delete all face data"
+          isOwner && (
+            <SectionWrapper key="people"><PeopleSection uiTheme={uiTheme} onOpenPeople={onOpenPeople} setToast={setToast} /></SectionWrapper>
+          ),
           <SectionWrapper key="tuning">
             <SearchTuningSection
               minScore={minScore}
@@ -181,8 +204,8 @@ export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiThe
           </SectionWrapper>,
           // The AI engine of the packaged Windows app (nothing, and so an empty hidden wrapper, elsewhere)
           <SectionWrapper key="runtime"><RuntimeSection /></SectionWrapper>,
-          // Finding pictures by anime character: turned on here, with its download and progress
-          <SectionWrapper key="anime-characters"><AnimeCharactersSection uiTheme={uiTheme} onOpenCharacters={onOpenCharacters} /></SectionWrapper>,
+          // What was on this page in older versions
+          <SectionWrapper key="links"><SettingsLinks onOpen={followLink} /></SectionWrapper>,
           <SectionWrapper key="models">
             <ModelManagementSection
               models={models}
@@ -204,6 +227,12 @@ export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiThe
               isDeletingModel={isDeletingModel}
             />
           </SectionWrapper>,
+        ];
+      case 'downloads':
+        return [
+          <SectionWrapper key="model-source"><ModelDownloadSourceControl /></SectionWrapper>,
+          // Where the AI engine of the packaged Windows app comes from (nothing, and so an empty hidden wrapper, elsewhere)
+          <SectionWrapper key="runtime-source"><RuntimeSourceSection /></SectionWrapper>,
           // How the Windows app reaches the internet for updates, the AI engine and models (nothing, and so an
           // empty hidden wrapper, without the app's bridge)
           <SectionWrapper key="proxy"><ProxyControl /></SectionWrapper>,
@@ -360,9 +389,10 @@ export const SettingsModal = ({ showSettings, setShowSettings, uiTheme, setUiThe
             >
               <ArrowLeft className="w-5 h-5" aria-hidden="true" />
             </button>
-            <h3 className="text-lg font-bold text-neutral-900 dark:text-white">{activeTitle}</h3>
+            <h3 ref={titleRef} tabIndex={-1} className="text-lg font-bold text-neutral-900 outline-none dark:text-white">{activeTitle}</h3>
           </div>
-          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 sm:p-6">
+          {/* Its own element per group, so that each one starts at its top */}
+          <div key={activeId} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 sm:p-6">
             <div className="divide-y divide-gray-100 dark:divide-neutral-800">
               {sectionsOf(activeId)}
             </div>

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import i18n from '../../i18n';
 import { installRuntimeApi, makeRuntimeState } from '../../test/runtimeFixtures';
-import { RuntimeSection } from './RuntimeSection';
+import { RuntimeSection, RuntimeSourceSection } from './RuntimeSection';
 
 const RUNNING = {
   phase: 'running',
@@ -234,9 +234,13 @@ describe('RuntimeSection', () => {
       });
     });
 
-    it('has the download source setting', async () => {
+    it('leaves the download source to the Downloads page, which has it as a section', async () => {
       const { api } = await renderSection();
-      const source = screen.getByTestId('download-source');
+      expect(screen.queryByTestId('download-source')).toBeNull();
+      cleanup();
+      render(<RuntimeSourceSection />);
+      const source = await screen.findByTestId('download-source');
+      expect(within(source).getByRole('heading', { name: 'AI engine download source' })).toBeTruthy();
       fireEvent.click(within(source).getByRole('radio', { name: 'Mirror address' }));
       fireEvent.change(within(source).getByLabelText('Address of the mirror'), { target: { value: 'nope' } });
       api.setDownloadSource.mockRejectedValue(new Error('invalid_url'));

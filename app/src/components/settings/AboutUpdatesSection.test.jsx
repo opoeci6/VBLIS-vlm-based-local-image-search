@@ -155,7 +155,7 @@ describe('AboutUpdatesSection', () => {
   });
 
   const ERRORS = [
-    ['offline', 'Could not reach GitHub. Check your connection, or the proxy under Settings → Models and GPU, and try again.'],
+    ['offline', 'Could not reach GitHub. Check your connection, or the proxy under Settings → Downloads, and try again.'],
     ['unavailable', 'GitHub did not answer as expected. Try again later.'],
     ['unverified', 'The update could not be verified, so it was not downloaded. Download it from the release page instead.'],
     ['no_installer', 'This release has no installer for this version. Download it from the release page.'],
@@ -315,7 +315,7 @@ describe('AboutUpdatesSection', () => {
     it('says in Chinese where to look for the proxy', async () => {
       await i18n.changeLanguage('zh-CN');
       renderSection(makeState({ phase: 'error', error: { code: 'offline' } }));
-      expect(screen.getByRole('alert').textContent).toBe('无法连接 GitHub。请检查网络，或“设置 → 模型与 GPU”中的代理设置，然后重试。');
+      expect(screen.getByRole('alert').textContent).toBe('无法连接 GitHub。请检查网络，或“设置 → 下载”中的代理设置，然后重试。');
     });
   });
 });

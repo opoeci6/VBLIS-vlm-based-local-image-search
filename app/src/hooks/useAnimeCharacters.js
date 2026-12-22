@@ -36,7 +36,7 @@ export const estimateSecondsLeft = (samples, total) => {
 const looksLikeStatus = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
   && ('assets' in value || 'enabled' in value);
 
-// Settings, Models and GPU, "Anime characters": reads GET /characters/status and sends the changes.
+// Settings, Search, "Anime characters": reads GET /characters/status and sends the changes.
 //   status        the last answer (null until the first one arrives); keeps its identity while nothing changes
 //   secondsLeft   the time left of the tagging, or null while it is unknown
 //   loadFailed    the first read failed and there is nothing to show yet

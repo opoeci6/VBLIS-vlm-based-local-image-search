@@ -25,12 +25,15 @@ import {
   removeCharacter as removeFromSelection,
   syncCharacters as syncSelection
 } from '../utils/characterNames';
+import { choosePeople, removeSelectedPerson, syncSelectedPeople } from '../utils/peopleSelection';
 
 // Stands in for the selected places when the session may not use places: the request, the count and the
 // chips are all built from it, so no `places` filter is ever sent without the permission.
 const NO_PLACES = Object.freeze([]);
 // The same for the characters while finding them is not on (or not ready): nothing selected, nothing sent.
 const NO_CHARACTERS = Object.freeze([]);
+// And for the people while People in photos is not ready or the session may not see them.
+const NO_PEOPLE = Object.freeze([]);
 
 const toggleInList = (list, value) => (list.includes(value) ? list.filter(item => item !== value) : [...list, value]);
 
@@ -40,8 +43,9 @@ const toggleInList = (list, value) => (list.includes(value) ? list.filter(item =
 // `activeTaskId` is the id of the running background task; `scanActive` is true while a media
 // details scan (SCAN_MEDIA_INFO) is running or waiting in the queue. `readOnly`: the library is a read-only
 // copy, whose media details can't be read here (the scan is never started). `charactersReady`: finding anime
-// characters is on and ready (status.characters_ready); without it no character is selected or sent.
-export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = false, readOnly = false, charactersReady = false } = {}) => {
+// characters is on and ready (status.characters_ready); without it no character is selected or sent. `peopleReady`:
+// the same for the people (status.people_ready, and the session may see them).
+export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = false, readOnly = false, charactersReady = false, peopleReady = false } = {}) => {
   // Only the filter chips are derived text, so only they need `t`: it changes when the language does,
   // and that is what updates the chips (and the memoized results grid they are passed to).
   const { t } = useTranslation('filters');
@@ -64,6 +68,10 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
   const [selectedCharacters, setSelectedCharacters] = useState(NO_CHARACTERS);
   const selectedCharactersRef = useRef(NO_CHARACTERS);
   const characters = charactersReady ? selectedCharacters : NO_CHARACTERS;
+  // Selected people as { id, name }, at most ten; the ref for the same reason as the characters'.
+  const [selectedPeople, setSelectedPeople] = useState(NO_PEOPLE);
+  const selectedPeopleRef = useRef(NO_PEOPLE);
+  const people = peopleReady ? selectedPeople : NO_PEOPLE;
   const [isOpen, setIsOpen] = useState(false);
 
   const [options, setOptions] = useState(null);
@@ -75,14 +83,16 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
   setToastRef.current = setToast;
 
   const filterState = useMemo(
-    () => ({ mediaType, folders, datePreset, dateFrom, dateTo, orientations, formats, minMegapixels, duplicates, places, characters }),
-    [mediaType, folders, datePreset, dateFrom, dateTo, orientations, formats, minMegapixels, duplicates, places, characters]
+    () => ({ mediaType, folders, datePreset, dateFrom, dateTo, orientations, formats, minMegapixels, duplicates, places, characters, people }),
+    [mediaType, folders, datePreset, dateFrom, dateTo, orientations, formats, minMegapixels, duplicates, places, characters, people]
   );
   // The state of the last render and whether characters count, for requestFiltersWith below.
   const filterStateRef = useRef(filterState);
   filterStateRef.current = filterState;
   const charactersReadyRef = useRef(charactersReady);
   charactersReadyRef.current = charactersReady;
+  const peopleReadyRef = useRef(peopleReady);
+  peopleReadyRef.current = peopleReady;
 
   // Null while nothing is active; the same object while the filter state is unchanged.
   const requestFilters = useMemo(() => buildRequestFilters(filterState), [filterState]);
@@ -97,10 +107,12 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
     setPlaces(prev => togglePlaceSelection(prev, node));
   }, []);
 
-  // The request filters the search will carry once `list` is the selection (the other filters as last rendered).
-  const requestFiltersWith = useCallback((list) => buildRequestFilters({
+  // The request filters the search will carry with the characters and people selected now (the other filters as last
+  // rendered).
+  const currentRequestFilters = useCallback(() => buildRequestFilters({
     ...filterStateRef.current,
-    characters: charactersReadyRef.current ? list : NO_CHARACTERS
+    characters: charactersReadyRef.current ? selectedCharactersRef.current : NO_CHARACTERS,
+    people: peopleReadyRef.current ? selectedPeopleRef.current : NO_PEOPLE
   }), []);
 
   // Changes the selection at once (the ref) and in the state. `change` gets the current list and returns the new
@@ -114,8 +126,8 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
       selectedCharactersRef.current = next;
       setSelectedCharacters(next);
     }
-    return { filters: requestFiltersWith(next), key: charactersKey(next), changed };
-  }, [requestFiltersWith]);
+    return { filters: currentRequestFilters(), key: charactersKey(next), changed };
+  }, [currentRequestFilters]);
 
   // `character` is a suggestion or a node of the filter options ({ id, en, zh, name, own }). Status: 'added',
   // 'present' (it was selected already) or 'full' (ten are selected; says so in a toast).
@@ -150,6 +162,32 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
       setSelectedCharacters(NO_CHARACTERS);
     }
   }, [charactersReady]);
+
+  // Like changeCharacters, for the people: { filters, changed }.
+  const changePeople = useCallback((change) => {
+    const previous = selectedPeopleRef.current;
+    const next = change(previous);
+    const changed = next !== previous;
+    if (changed) {
+      selectedPeopleRef.current = next;
+      setSelectedPeople(next);
+    }
+    return { filters: currentRequestFilters(), changed };
+  }, [currentRequestFilters]);
+
+  // `persons` ({ id, name }) replace the selection.
+  const setPeople = useCallback((persons) => changePeople(() => choosePeople(persons)), [changePeople]);
+  const removePerson = useCallback((id) => changePeople(list => removeSelectedPerson(list, id)), [changePeople]);
+  const clearPeople = useCallback(() => changePeople(list => (list.length === 0 ? list : NO_PEOPLE)), [changePeople]);
+  // `known`: every person there is, read again after a change: new names come along, deleted people go.
+  const syncPeople = useCallback((known) => changePeople(list => syncSelectedPeople(list, known)), [changePeople]);
+
+  useEffect(() => {
+    if (!peopleReady && selectedPeopleRef.current.length > 0) {
+      selectedPeopleRef.current = NO_PEOPLE;
+      setSelectedPeople(NO_PEOPLE);
+    }
+  }, [peopleReady]);
 
   // A preset fills in the dates now (relative presets are fixed to the day they were chosen);
   // 'custom' keeps the dates already shown so the inputs start from the current range.
@@ -196,6 +234,10 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
     if (selectedCharactersRef.current.length > 0) {
       selectedCharactersRef.current = NO_CHARACTERS;
       setSelectedCharacters(NO_CHARACTERS);
+    }
+    if (selectedPeopleRef.current.length > 0) {
+      selectedPeopleRef.current = NO_PEOPLE;
+      setSelectedPeople(NO_PEOPLE);
     }
   }, []);
 
@@ -339,6 +381,7 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
     duplicates,
     places,
     characters,
+    people,
     requestFilters,
     activeCount,
     chips,
@@ -356,6 +399,10 @@ export const useSearchFilters = ({ setToast, activeTaskId = null, scanActive = f
     removeCharacter,
     clearCharacters,
     syncCharacters,
+    setPeople,
+    removePerson,
+    clearPeople,
+    syncPeople,
     clearAll,
     isOpen,
     open,

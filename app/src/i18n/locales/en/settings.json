@@ -71,11 +71,17 @@
       },
       "search": {
         "title": "Search",
-        "description": "Match scores and how many results to show"
+        "description": "Match scores and how many results to show",
+        "descriptionOwner": "Anime characters, people in photos and match scores"
       },
       "models": {
         "title": "Models and GPU",
-        "description": "Models, anime characters and GPU acceleration"
+        "description": "Search models and GPU acceleration"
+      },
+      "downloads": {
+        "title": "Downloads",
+        "description": "Where files are downloaded from",
+        "descriptionDesktop": "Download sources and the proxy"
       },
       "library": {
         "title": "Library",
@@ -100,6 +106,12 @@
       }
     }
   },
+  "links": {
+    "charactersAndPeople": "Anime characters and people in photos are under Search",
+    "characters": "Anime characters are under Search",
+    "downloadsAndProxy": "Download sources and the proxy are under Downloads",
+    "downloads": "The download source is under Downloads"
+  },
   "dangerZone": {
     "confirm": "Are you sure? This cannot be undone.",
     "deleting": "Deleting...",
@@ -113,6 +125,7 @@
     "description": "Each model has its own index. Switching models may require reindexing.",
     "source": {
       "title": "Download models from",
+      "description": "For search models, and for the files of anime characters and people in photos.",
       "huggingface": "Hugging Face (default)",
       "hfMirror": "hf-mirror.com (a mirror that can be reached from mainland China)",
       "custom": "Custom address",
@@ -360,6 +373,88 @@
       "generic": "That did not work. Try again."
     }
   },
+  "people": {
+    "title": "People in photos",
+    "switchLabel": "Find people by their faces",
+    "intro": "VBLIS finds the faces in your photos, so you can name people and search by them.",
+    "unavailable": "Not available in this version yet.",
+    "loading": "Reading the status…",
+    "loadFailed": "Could not read the status of this feature.",
+    "brokenFiles": "Finding faces couldn't start. Restart VBLIS and try again.",
+    "brokenRead": "The downloaded files couldn't be read. Download them again.",
+    "brokenAgain": "Download again",
+    "confirmEnable": {
+      "title": "Turn on People in photos?",
+      "what": "VBLIS looks for faces in your photos and stores a description of each face on this computer.",
+      "whatServer": "VBLIS looks for faces in your photos and stores a description of each face on the computer that runs VBLIS.",
+      "private": "Nothing is sent anywhere.",
+      "download": "About {{size}} are downloaded once.",
+      "downloadNoSize": "About 39 MB are downloaded once.",
+      "filesPresent": "The files it needs are already downloaded.",
+      "deletable": "You can delete everything at any time.",
+      "ownerOnly": "Only you, the owner, see the people.",
+      "ownerOnlyServer": "Only the owner sees people, unless you allow an account to in Accounts.",
+      "button": "Download and turn on",
+      "turnOn": "Turn on"
+    },
+    "download": {
+      "title": "Downloading the face files",
+      "progressLabel": "Download progress",
+      "amount": "{{done}} of {{total}}",
+      "preparing": "Preparing…",
+      "speed": "{{speed}}/s",
+      "eta": "{{time}} left",
+      "missing": "The face files aren't downloaded yet.",
+      "start": "Download",
+      "failed": "The download didn't finish. Check your internet connection and try again.",
+      "cancelled": "The download was cancelled."
+    },
+    "summary": {
+      "photos": "Photos with faces",
+      "people": "People named",
+      "groups": "Groups without a name",
+      "questions": "Questions waiting"
+    },
+    "scan": {
+      "running": "Finding faces ({{done}} of {{total}})",
+      "progressLabel": "Progress of finding faces",
+      "timeLeft": "About {{time}} left",
+      "queued": "Waiting to find faces.",
+      "paused": "Finding faces is paused. Resume it in the task queue.",
+      "done": "All photos have been looked through.",
+      "pending_one": "{{formatted}} photo hasn't been looked through yet.",
+      "pending_other": "{{formatted}} photos haven't been looked through yet.",
+      "unreachable_one": "{{formatted}} photo can't be looked through, because its file isn't there or has changed. Reconnect its drive, or re-sync its folder.",
+      "unreachable_other": "{{formatted}} photos can't be looked through, because their files aren't there or have changed. Reconnect their drive, or re-sync their folder.",
+      "start": "Start now",
+      "failed_one": "{{formatted}} photo couldn't be read.",
+      "failed_other": "{{formatted}} photos couldn't be read.",
+      "retryFailed": "Try again"
+    },
+    "problem": {
+      "broken_file_moved": "The file with your people was damaged. VBLIS set it aside and started a new one.",
+      "newer_version": "Your people were saved by a newer version of VBLIS. Update VBLIS to use them.",
+      "unavailable": "Your people can't be opened or saved right now.",
+      "other": "There is a problem with your saved people."
+    },
+    "open": "Open People",
+    "delete": {
+      "button": "Delete all face data",
+      "hint": "Removes what VBLIS saved about faces. Your photos are not touched.",
+      "question": "Delete all face data? This deletes:",
+      "names": "the names you gave to people",
+      "faces": "the faces found in your photos and their descriptions",
+      "pictures": "the small pictures of faces",
+      "models": "the two downloaded model files",
+      "keeps": "Your photos are not touched. People in photos is turned off. This can't be undone.",
+      "done": "All face data was deleted."
+    },
+    "errors": {
+      "notReady": "The face files aren't ready yet.",
+      "unavailable": "Your people can't be saved right now.",
+      "generic": "That did not work. Try again."
+    }
+  },
   "sharing": {
     "title": "Network sharing",
     "switchLabel": "Share on my network",
@@ -511,7 +606,7 @@
     },
     "errors": {
       "offline": "Could not reach GitHub. Check your connection and try again.",
-      "offlineDesktop": "Could not reach GitHub. Check your connection, or the proxy under Settings → Models and GPU, and try again.",
+      "offlineDesktop": "Could not reach GitHub. Check your connection, or the proxy under Settings → Downloads, and try again.",
       "unavailable": "GitHub did not answer as expected. Try again later.",
       "unverified": "The update could not be verified, so it was not downloaded. Download it from the release page instead.",
       "no_installer": "This release has no installer for this version. Download it from the release page.",

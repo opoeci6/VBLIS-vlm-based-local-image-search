@@ -1,0 +1,229 @@
+{
+  "window": {
+    "title": "People"
+  },
+  "nav": {
+    "label": "What to show",
+    "menuLabel": "Show",
+    "people": "People",
+    "unnamed": "Who is this?",
+    "questions": "Is this also…?",
+    "hidden": "Hidden"
+  },
+  "toolbar": {
+    "search": "Find a person",
+    "clearSearch": "Clear search",
+    "sort": "Sort"
+  },
+  "sort": {
+    "photos": "Most photos",
+    "name": "Name, A to Z"
+  },
+  "count": {
+    "photos_one": "{{formatted}} photo",
+    "photos_other": "{{formatted}} photos",
+    "faces_one": "{{formatted}} face",
+    "faces_other": "{{formatted}} faces"
+  },
+  "card": {
+    "choose": "Choose {{name}}"
+  },
+  "list": {
+    "loading": "Loading people",
+    "failed": "Couldn't load the people.",
+    "refreshFailed": "Couldn't refresh the list of people.",
+    "noMatch": "Nobody is called “{{text}}”."
+  },
+  "empty": {
+    "title": "No people yet",
+    "none": "People you name show up here.",
+    "viewer": "Nobody has been named yet.",
+    "nameThem": "VBLIS has put faces that look alike together. Open “Who is this?” and give them names.",
+    "name": "Name the people",
+    "searching": "VBLIS is still looking for faces in your photos. You can name people once it has found some.",
+    "progress": "{{done}} of {{total}} photos looked through",
+    "paused": "Finding faces is paused. Resume it in the task queue.",
+    "noFaces": "No faces were found in your photos.",
+    "noGroups": "There is no one to name yet. People show up once VBLIS finds the same face in more than one photo."
+  },
+  "footer": {
+    "chosen": "Chosen people",
+    "remove": "Remove {{name}}",
+    "together": "together in one photo",
+    "limit": "You can choose up to {{max}} people.",
+    "clear": "Clear",
+    "show": "Show photos"
+  },
+  "person": {
+    "back": "Back to People",
+    "rename": "Rename",
+    "nameLabel": "Name",
+    "save": "Save",
+    "showPhotos": "Show photos",
+    "merge": "Merge with…",
+    "delete": "Delete person",
+    "tabs": "Which faces to show",
+    "tabAll": "All",
+    "tabConfirmed": "Confirmed by you",
+    "tabAuto": "Found by VBLIS",
+    "tabMaybe": "Maybe",
+    "faces": "Faces",
+    "loading": "Loading the faces",
+    "failed": "Couldn't load the faces.",
+    "more": "Load more",
+    "gone": "This person isn't there any more.",
+    "emptyAll": "There are no photos of this person here.",
+    "emptyConfirmed": "You haven't confirmed any face of this person yet.",
+    "emptyAuto": "VBLIS hasn't found any other face of this person.",
+    "emptyMaybe": "Nothing to check right now."
+  },
+  "source": {
+    "you": "confirmed by you",
+    "auto": "found by VBLIS",
+    "maybe": "maybe"
+  },
+  "face": {
+    "open": "Open photo {{number}} of {{name}}, {{source}}",
+    "openPlain": "Open photo {{number}} of {{name}}",
+    "choose": "Choose face {{number}}",
+    "menu": "Actions for face {{number}}",
+    "not": "This is not {{name}}",
+    "yes": "Yes, this is {{name}}",
+    "cover": "Use as cover",
+    "hide": "Hide this face",
+    "coverTag": "Cover",
+    "yesShort": "Yes",
+    "noShort": "No",
+    "yesLabel": "Yes, face {{number}} is {{name}}",
+    "noLabel": "No, face {{number}} is not {{name}}"
+  },
+  "unnamed": {
+    "groups": "Groups of faces",
+    "intro": "Faces that look alike are together. Give them a name, or hide the people you don't want to name.",
+    "loading": "Loading the faces",
+    "failed": "Couldn't load the faces.",
+    "refreshFailed": "Couldn't refresh the faces.",
+    "openGroup": "Open group {{number}}, {{faces}}",
+    "menu": "Actions for group {{number}}",
+    "hide": "Hide these faces",
+    "emptyTitle": "No faces to name right now",
+    "empty": "Faces that look alike show up here once VBLIS finds them.",
+    "searching": "VBLIS is still looking for faces in your photos. Groups show up here as it goes.",
+    "doneTitle": "All done!",
+    "done": "There is nothing left to name here."
+  },
+  "group": {
+    "back": "Back to the groups",
+    "backToQuestion": "Back to the question",
+    "title": "Who is this?",
+    "announce": "{{faces}} to name",
+    "loading": "Loading the faces",
+    "failed": "Couldn't load the faces.",
+    "gone": "These faces aren't waiting for a name any more.",
+    "hint": "Click a face to open its photo.",
+    "unsure": "Some faces may be someone else, so they are not ticked. Tick the ones that belong.",
+    "tickAll": "Tick all",
+    "tickNone": "Tick none",
+    "faces": "Faces in this group",
+    "open": "Open the photo of face {{number}}",
+    "choose": "Choose face {{number}}",
+    "name": "Name",
+    "suggestions": "People you have named",
+    "assignNone": "Tick at least one face",
+    "assign_one": "Name {{formatted}} face",
+    "assign_other": "Name {{formatted}} faces",
+    "assignNew_one": "Name {{formatted}} face {{name}}",
+    "assignNew_other": "Name {{formatted}} faces {{name}}",
+    "assignExisting_one": "Add {{formatted}} face to {{name}}",
+    "assignExisting_other": "Add {{formatted}} faces to {{name}}",
+    "hide": "Hide"
+  },
+  "questions": {
+    "ask": "Is this also {{name}}?",
+    "announce": "Question {{number}} of {{total}}: {{question}}",
+    "progress": "{{number}} of {{total}}",
+    "known": "Faces of {{name}}",
+    "group": "New faces",
+    "more_one": "and {{formatted}} more",
+    "more_other": "and {{formatted}} more",
+    "yes": "Yes",
+    "no": "No",
+    "skip": "I'm not sure",
+    "look": "Look at the faces",
+    "loading": "Loading the questions",
+    "failed": "Couldn't load the questions.",
+    "refreshFailed": "Couldn't refresh the questions.",
+    "emptyTitle": "No questions right now",
+    "empty": "When some faces look like a person you named, VBLIS asks you here.",
+    "doneTitle": "That was every question",
+    "done": "Thank you. New questions show up here when VBLIS isn't sure."
+  },
+  "hidden": {
+    "intro": "These faces are hidden. Show them again if you want to name them.",
+    "faces": "Hidden faces",
+    "loading": "Loading the hidden faces",
+    "failed": "Couldn't load the hidden faces.",
+    "refreshFailed": "Couldn't refresh the hidden faces.",
+    "empty": "No faces are hidden.",
+    "open": "Open the photo of hidden face {{number}}",
+    "showAgain": "Show again"
+  },
+  "selection": {
+    "label": "Chosen faces",
+    "count_one": "{{formatted}} face chosen",
+    "count_other": "{{formatted}} faces chosen",
+    "hide": "Hide",
+    "clear": "Clear"
+  },
+  "merge": {
+    "title": "Merge {{name}} with another person",
+    "found": "People to merge with",
+    "none": "No other person found.",
+    "confirmTitle": "Merge {{name}} and {{other}}?",
+    "confirm": "Every face of {{from}} moves to {{into}}. The name “{{into}}” stays.",
+    "keep": "Name that stays",
+    "yes": "Merge"
+  },
+  "delete": {
+    "title": "Delete {{name}}?",
+    "text": "Their faces become unnamed again. Your photos stay.",
+    "yes": "Delete"
+  },
+  "duplicate": {
+    "title": "You already have a person called {{name}}",
+    "text": "If they are the same person, you can merge them. Every face of {{from}} then moves to {{into}}, and the name “{{into}}” stays.",
+    "merge": "Merge them"
+  },
+  "toast": {
+    "refused_one": "{{formatted}} face removed from {{name}}",
+    "refused_other": "{{formatted}} faces removed from {{name}}",
+    "confirmed_one": "{{formatted}} face confirmed as {{name}}",
+    "confirmed_other": "{{formatted}} faces confirmed as {{name}}",
+    "hidden_one": "{{formatted}} face hidden",
+    "hidden_other": "{{formatted}} faces hidden",
+    "named_one": "{{formatted}} face named {{name}}",
+    "named_other": "{{formatted}} faces named {{name}}",
+    "added_one": "{{formatted}} face added to {{name}}",
+    "added_other": "{{formatted}} faces added to {{name}}",
+    "notThem_one": "Noted: {{formatted}} face is not {{name}}",
+    "notThem_other": "Noted: {{formatted}} faces are not {{name}}",
+    "shownAgain_one": "{{formatted}} face shown again",
+    "shownAgain_other": "{{formatted}} faces shown again",
+    "cover": "Cover changed",
+    "renamed": "Renamed to {{name}}",
+    "merged": "{{from}} merged into {{into}}",
+    "deleted": "{{name}} deleted"
+  },
+  "undo": {
+    "button": "Undo",
+    "done": "Undone",
+    "tooLate": "This can't be undone any more."
+  },
+  "errors": {
+    "duplicateName": "You already have a person with that name.",
+    "notReady": "People in photos isn't ready yet. Try again in a moment.",
+    "unavailable": "Your people can't be saved right now. Try again in a moment.",
+    "notFound": "That isn't there any more.",
+    "generic": "Couldn't make the change. Try again."
+  }
+}

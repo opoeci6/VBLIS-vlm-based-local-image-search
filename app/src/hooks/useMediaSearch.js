@@ -619,15 +619,26 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
   // Stable. The characters of a file were corrected in the full-size view: every result of that path (the frames of
   // a video included, found or loaded later) shows the new list from now on. Other results keep their identity, and
   // nothing changes at all when the path is not among the results.
-  const setResultCharacters = useCallback((path, characters) => {
+  const patchResults = useCallback((path, fields) => {
     const hasPath = (item) => item.path === path;
-    const withCharacters = (item) => (hasPath(item) ? { ...item, characters } : item);
-    setResults(previous => (previous.some(hasPath) ? previous.map(withCharacters) : previous));
+    const patched = (item) => (hasPath(item) ? { ...item, ...fields } : item);
+    setResults(previous => (previous.some(hasPath) ? previous.map(patched) : previous));
     setExpandedFramesByPath(previous => {
       const entry = previous[path];
       if (!entry?.frames) return previous;
-      return { ...previous, [path]: { ...entry, frames: entry.frames.map(withCharacters) } };
+      return { ...previous, [path]: { ...entry, frames: entry.frames.map(patched) } };
     });
+  }, []);
+  const setResultCharacters = useCallback((path, characters) => patchResults(path, { characters }), [patchResults]);
+  // The same for the people of a photo.
+  const setResultPeople = useCallback((path, people) => patchResults(path, { people }), [patchResults]);
+
+  // Stable. People in photos was turned off or its data deleted: no result keeps a name, so that none comes back when
+  // the feature is turned on again.
+  const dropResultPeople = useCallback(() => {
+    setResults(previous => (previous.some(item => item.people)
+      ? previous.map(item => (item.people ? { ...item, people: undefined } : item))
+      : previous));
   }, []);
 
   // Load every matching frame of one video ("Find more frames"). The search returns only a
@@ -710,6 +721,8 @@ export const useMediaSearch = ({ setToast, onSearchStart, onClose, filters = nul
     expandingVideoPath,
     canExpandVideos,
     setResultCharacters,
+    setResultPeople,
+    dropResultPeople,
     browseSort,
     setBrowseSort,
     isBrowsing,

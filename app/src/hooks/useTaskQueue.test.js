@@ -244,6 +244,24 @@ describe('useTaskQueue', () => {
       expect(setToast).not.toHaveBeenCalled();
     });
 
+    it('says nothing when the search for faces had nothing to look at', async () => {
+      renderHook(() => useTaskQueue(API, setToast));
+      await flush();
+      const done = { id: 'run', type: 'FIND_FACES', title: 'Find faces in photos', status: 'completed', processed_count: 0 };
+      payload = { ...basePayload(), active_task: null, history: [done] };
+      await tick(1200);
+      expect(setToast).not.toHaveBeenCalled();
+    });
+
+    it('tells how many photos the search for faces looked through', async () => {
+      renderHook(() => useTaskQueue(API, setToast));
+      await flush();
+      const done = { id: 'run', type: 'FIND_FACES', title: 'Find faces in photos', status: 'completed', processed_count: 3 };
+      payload = { ...basePayload(), active_task: null, history: [done] };
+      await tick(1200);
+      expect(setToast).toHaveBeenCalledWith({ message: 'Task completed: Find faces in photos (3 items)', type: 'success' });
+    });
+
     it('toasts a failed task by its title', async () => {
       renderHook(() => useTaskQueue(API, setToast));
       await flush();

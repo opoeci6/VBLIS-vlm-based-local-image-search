@@ -157,6 +157,7 @@
       "originals": "Originals",
       "imageSearch": "Picture search",
       "places": "Places",
+      "people": "People",
       "on": "On",
       "actions": "Actions"
     },
@@ -164,6 +165,7 @@
       "originals": "Open and download original files",
       "imageSearch": "Search with a picture",
       "places": "See places and filter by place",
+      "people": "See people and filter by person",
       "on": "Account turned on"
     },
     "permissionFor": "{{permission}} for {{name}}",
@@ -241,6 +243,9 @@
         "originals": "Let {{name}} open and download original files?",
         "imageSearch": "Let {{name}} search with a picture?",
         "places": "Let {{name}} see places and filter by place?",
+        "people": "Let {{name}} see people and filter by person?",
+        "peopleNewTitle": "Let this account see people?",
+        "peopleDesc": "This account will see the names and faces of the people you named, and can filter by them.",
         "desc": "This gives {{name}} more access, so it needs your password. Switching it off again doesn't.",
         "submit": "Allow"
       },

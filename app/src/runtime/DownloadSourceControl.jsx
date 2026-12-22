@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { SectionTitle } from '../components/settings/SectionTitle';
 import { Field, errorClass, primaryButton } from '../components/settings/serverUi';
 
 // "Download source": where the runtime pack comes from, GitHub (the default) or a mirror. Used by the setup
 // screen and by Settings. `source` is the state's downloadSource ({ kind, url, baseUrl }); `api` is
 // window.electronAPI.runtime. The main process checks the address: an invalid one is answered with
-// { success: false, error: 'invalid_url' } (a rejection with that message is handled too).
-export function DownloadSourceControl({ api, source }) {
+// { success: false, error: 'invalid_url' } (a rejection with that message is handled too). `section`: a section of
+// Settings with its title, which says what it is the source of; the setup screen is about the AI engine anyway.
+export function DownloadSourceControl({ api, source, section = false }) {
   const { t } = useTranslation('runtime');
   const [kind, setKind] = useState(source?.kind === 'custom' ? 'custom' : 'github');
   const [url, setUrl] = useState(source?.url ?? '');
@@ -39,12 +41,15 @@ export function DownloadSourceControl({ api, source }) {
     }
   };
 
+  const title = section ? t('source.sectionTitle') : t('source.title');
   const radioClass = 'flex items-center gap-2 text-xs font-semibold text-neutral-700 dark:text-neutral-300 cursor-pointer max-sm:min-h-10';
 
   return (
-    <div className="space-y-2.5" data-testid="download-source">
-      <h4 className="text-xs font-bold text-neutral-700 dark:text-neutral-300">{t('source.title')}</h4>
-      <div role="radiogroup" aria-label={t('source.title')} className="space-y-1.5">
+    <div className={section ? 'space-y-4' : 'space-y-2.5'} data-testid="download-source">
+      {section
+        ? <SectionTitle>{title}</SectionTitle>
+        : <h4 className="text-xs font-bold text-neutral-700 dark:text-neutral-300">{title}</h4>}
+      <div role="radiogroup" aria-label={title} className="space-y-1.5">
         <label className={radioClass}>
           <input
             type="radio"
