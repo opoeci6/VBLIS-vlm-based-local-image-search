@@ -164,7 +164,7 @@ $vblis = "$env:LOCALAPPDATA\Programs\VBLIS\resources"
 & "$vblis\python\python.exe" -I -B "$vblis\api\runtime_boot.py" --data-dir "$env:LOCALAPPDATA\VBLIS" serve
 ```
 
-For the portable version, use the `resources` folder next to its `VBLIS.exe` and its `VBLIS-data` folder. Every command of this guide works the same way (`add-account`, `export-index`, `import-index`, ...). The engine is found in the data folder's `runtime` folder; with another `--data-dir`, add `--vblis-runtime "$env:LOCALAPPDATA\VBLIS\runtime"`. Close the desktop app first: only one VBLIS backend can use a data folder at a time.
+For the portable version, use the `resources` folder next to its `VBLIS.exe` and its `VBLIS-data` folder (or `%LOCALAPPDATA%\VBLIS-portable`, if VBLIS said that it keeps its data there). Every command of this guide works the same way (`add-account`, `export-index`, `import-index`, ...). The engine is found in the data folder's `runtime` folder; with another `--data-dir`, add `--vblis-runtime "$env:LOCALAPPDATA\VBLIS\runtime"`. Close the desktop app first: only one VBLIS backend can use a data folder at a time.
 
 From a source checkout with the web interface built (`cd app && npm ci && npm run build`): `api\.venv\Scripts\python.exe api\main.py --data-dir D:\VBLIS-server serve`, and the same `add-account` and other commands as above. `VBLIS_WEB_DIR` can point at another copy of the built interface.
 
